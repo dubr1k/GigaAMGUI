@@ -645,7 +645,22 @@ def prepare_community_bundle(data_dir, source=None):
     """Stage only an explicitly supplied local bundle in the proof-owned data root."""
     destination = _community_bundle_directory(data_dir)
     if destination.exists() or destination.is_symlink():
-        raise RuntimeError(f"Community-1 proof destination already exists: {destination}")
+        if source is None:
+            raise RuntimeError(f"Community-1 proof destination already exists: {destination}")
+        names = ("export.json", "plda.json", "tract/segmentation.onnx", "tract/embedding.onnx")
+        assets = []
+        for name in names:
+            path = source / name
+            if path.is_symlink() or not path.is_file() or path.stat().st_size == 0:
+                raise RuntimeError(f"Community-1 bundle is incomplete: {path}")
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+            assets.append((path.name, name, path.stat().st_size, digest.hexdigest()))
+        verify_community_assets(source, assets)
+        verify_community_assets(destination, assets)
+        return
     if source is None:
         return
     names = ("export.json", "plda.json", "tract/segmentation.onnx", "tract/embedding.onnx")

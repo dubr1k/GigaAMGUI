@@ -30,8 +30,11 @@ def test_community_bundle_proof_stages_only_local_assets(tmp_path):
     base = "roaming" if proof.UI.sys.platform == "win32" else "data"
     target = root / base / "ru.gigaam.gui.rustliquid/models/pyannote-community"
     assert all((target / name).read_text() == name for name in names)
-    with pytest.raises(RuntimeError, match="already exists"):
+    proof.UI.prepare_community_bundle(root, source)
+    (source / "plda.json").write_text("different")
+    with pytest.raises(RuntimeError, match="wrong size|SHA-256 mismatch"):
         proof.UI.prepare_community_bundle(root, source)
+    assert (target / "plda.json").read_text() == "plda.json"
 
 
 def test_community_bundle_proof_rejects_incomplete_source(tmp_path):
