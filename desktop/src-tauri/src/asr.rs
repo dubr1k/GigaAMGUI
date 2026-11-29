@@ -166,6 +166,7 @@ pub struct JobRequest {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DiarizationModel {
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     Wespeaker,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     Community,
@@ -174,10 +175,20 @@ enum DiarizationModel {
 impl DiarizationModel {
     fn is_community(self) -> bool {
         match self {
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
             Self::Wespeaker => false,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             Self::Community => true,
         }
+    }
+}
+
+#[tauri::command]
+pub fn default_diarization_model() -> &'static str {
+    if cfg!(any(target_os = "linux", target_os = "windows")) {
+        "pyannote-community"
+    } else {
+        "wespeaker_resnet34"
     }
 }
 
@@ -300,9 +311,10 @@ fn validate_request(request: JobRequest) -> Result<ValidatedRequest, String> {
     validate_job_id(&request.job_id)?;
     let (model_id, variant) = find_model(&request.model)?;
     let diarization_model = match request.diarization_model.as_deref() {
-        None | Some("wespeaker_resnet34") => DiarizationModel::Wespeaker,
         #[cfg(any(target_os = "linux", target_os = "windows"))]
-        Some("pyannote-community") => DiarizationModel::Community,
+        None | Some("wespeaker_resnet34") | Some("pyannote-community") => DiarizationModel::Community,
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        None | Some("wespeaker_resnet34") => DiarizationModel::Wespeaker,
         Some(model) => return Err(format!("Неподдерживаемая модель диаризации: {model}")),
     };
     if request.inputs.is_empty() {
@@ -802,14 +814,28 @@ mod tests {
         let plain: JobRequest = serde_json::from_value(request.clone()).unwrap();
         assert!(!validate_request(plain).unwrap().diarization);
         request["diarization"] = serde_json::json!(true);
-        request["diarization_model"] = serde_json::json!("wespeaker_resnet34");
-        let diarized: JobRequest = serde_json::from_value(request.clone()).unwrap();
-        assert!(validate_request(diarized).unwrap().diarization);
+        let default: JobRequest = serde_json::from_value(request.clone()).unwrap();
+        let legacy = {
+            request["diarization_model"] = serde_json::json!("wespeaker_resnet34");
+            serde_json::from_value(request.clone()).unwrap()
+        };
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
+            assert_eq!(default_diarization_model(), "pyannote-community");
+            assert_eq!(validate_request(default).unwrap().diarization_model, DiarizationModel::Community);
+            assert_eq!(validate_request(legacy).unwrap().diarization_model, DiarizationModel::Community);
             request["diarization_model"] = serde_json::json!("pyannote-community");
             let community: JobRequest = serde_json::from_value(request.clone()).unwrap();
             assert_eq!(validate_request(community).unwrap().diarization_model, DiarizationModel::Community);
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        {
+            assert_eq!(default_diarization_model(), "wespeaker_resnet34");
+            assert_eq!(validate_request(default).unwrap().diarization_model, DiarizationModel::Wespeaker);
+            assert_eq!(validate_request(legacy).unwrap().diarization_model, DiarizationModel::Wespeaker);
+            request["diarization_model"] = serde_json::json!("pyannote-community");
+            let unsupported: JobRequest = serde_json::from_value(request.clone()).unwrap();
+            assert!(validate_request(unsupported).is_err());
         }
         for model in ["pyannote", "community-1", "pyannote/speaker-diarization-community-1"] {
             request["diarization_model"] = serde_json::json!(model);

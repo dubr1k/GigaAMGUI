@@ -862,8 +862,9 @@ def test_cached_model_loads_custom_code_offline_into_an_empty_module_cache(
     import json
 
     import requests
-    from safetensors.torch import save_file
     import transformers.dynamic_module_utils as dynamic_modules
+    from safetensors.torch import save_file
+
     from src.core.asr.models import TRANSFORMERS_ASR_FILES, TRANSFORMERS_ASR_MODELS
     from src.utils.model_cache import hf_repo_cache_name
 

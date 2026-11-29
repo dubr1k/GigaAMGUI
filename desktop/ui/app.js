@@ -9,7 +9,7 @@ const defaults = {
   captionLines: "2",
   captionChars: "64",
   showSpeaker: true,
-  diarizationEngine: "Pyannote 3.1",
+  diarizationEngine: "Pyannote Community-1",
   sampleRate: "16000 Hz",
   hfToken: "",
   outputPath: "Выберите после подключения worker",
@@ -262,6 +262,21 @@ function setupProcessing() {
   diarization.addEventListener("change", updateDiarizationControls);
   diarizationModel.addEventListener("change", updateDiarizationControls);
   updateDiarizationControls();
+
+  if (window.__TAURI__) {
+    desktop().core.invoke("default_diarization_model").then((model) => {
+      const selected = [...diarizationModel.options].find((option) => option.value === model);
+      if (!selected) throw new Error(`Неизвестная модель диаризации: ${model}`);
+      for (const option of [...diarizationModel.options]) {
+        if (option !== selected) option.remove();
+      }
+      diarizationModel.value = model;
+      diarization.disabled = false;
+      updateDiarizationControls();
+    }).catch((error) => {
+      showToast(`Не удалось определить модель диаризации: ${error}`);
+    });
+  }
 
   function renderProgress(value) {
     if (Number.isFinite(value)) {

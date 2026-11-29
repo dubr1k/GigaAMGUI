@@ -19,6 +19,7 @@ import anyio  # noqa: E402
 from mcp.client.session import ClientSession  # noqa: E402
 from mcp.shared.memory import create_client_server_memory_streams  # noqa: E402
 
+from src.config import DIARIZATION_BACKEND  # noqa: E402
 from src.services.mcp_backend import BackendError, TranscribeOptions  # noqa: E402
 from src.services.mcp_server import build_server  # noqa: E402
 
@@ -146,6 +147,7 @@ async def test_transcribe_schema_enumerates_formats_and_backends(session):
                           "onnx_provider"}
     assert props["format"]["enum"] == ["text", "json", "verbose", "diarized", "srt", "vtt"]
     assert props["diarization_backend"]["enum"] == ["pyannote", "pyannote-community", "sortformer", "onnx"]
+    assert props["diarization_backend"]["default"] == DIARIZATION_BACKEND
     assert props["format"]["default"] == "json"
     assert tools["summarize"].input_schema["properties"]["mode"]["enum"] == ["summary", "tasks", "terms", "custom"]
 

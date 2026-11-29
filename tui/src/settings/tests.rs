@@ -44,6 +44,28 @@ fn community_diarization_survives_settings_roundtrip() {
 }
 
 #[test]
+fn legacy_pyannote_setting_restores_as_community() {
+    let directory = isolated_config_dir();
+    let main = directory.join("user_settings.json");
+    fs::write(
+        &main,
+        r#"{"diarization_backend":"pyannote","enable_diarization":true}"#,
+    )
+    .unwrap();
+    let mut app = crate::test_support::ready_app();
+    apply_settings(&mut app, load_settings(), None);
+    assert_eq!(app.diarization_backend, "pyannote-community");
+    assert!(app.diarization);
+    assert_eq!(
+        TuiSettings::from(&app).diarization_backend,
+        "pyannote-community"
+    );
+    app.num_speakers = Some(2);
+    save_app_settings(&mut app);
+    assert_eq!(read_json(&main)["diarization_backend"], "pyannote");
+}
+
+#[test]
 fn provider_extras_survive_settings_roundtrip() {
     let mut settings = TuiSettings::default();
     settings

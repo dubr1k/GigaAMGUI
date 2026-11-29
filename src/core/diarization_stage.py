@@ -43,19 +43,15 @@ class DiarizationStageMixin:
         if (
             self._diarization_manager is not None
             and (
-                getattr(self._diarization_manager, "backend", "pyannote") != backend
+                getattr(self._diarization_manager, "backend", backend) != backend
                 or (backend == "onnx" and self._diarization_provider != provider)
                 or (
-                    backend in ("pyannote", "pyannote-community")
+                    backend == "pyannote-community"
                     and (getattr(self._diarization_manager, "hf_token", None) or "") != hf_token
                 )
             )
         ):
             self._diarization_manager = None
-
-        if backend == "pyannote" and not hf_token:
-            self._diarization_manager = None
-            return None
 
         if self._diarization_manager is None:
             try:
@@ -84,18 +80,6 @@ class DiarizationStageMixin:
         """Диаризация с понятной причиной отказа; транскрипт не теряется никогда."""
         if not requested:
             return DiarizationOutcome(utterances)
-
-        if (
-            self._active_diarization_backend == "pyannote"
-            and not os.getenv("HF_TOKEN", "").startswith("hf_")
-        ):
-            token_error = (
-                "Диаризация pyannote требует HuggingFace read-токен "
-                "с префиксом hf_."
-            )
-            self.logger(f"Ошибка: {token_error}")
-            self.logger("Укажите токен в настройках диаризации (определения говорящих).")
-            return DiarizationOutcome(utterances, error=token_error)
 
         if not utterances:
             return DiarizationOutcome(utterances, attempted=True)
@@ -138,16 +122,7 @@ class DiarizationStageMixin:
             # Диаризация не удалась — сохраняем транскрипт БЕЗ фиктивной
             # разметки «Спикер №1» и даём пользователю реальную причину.
             self.logger(f"Не удалось определить говорящих, текст сохранён без разметки по говорящим: {e}")
-            if (
-                self._active_diarization_backend == "pyannote"
-                and not isinstance(e, DiarizationSetupError)
-            ):
-                self.logger("Частая причина: на huggingface.co не приняты условия ВСЕХ моделей —")
-                self.logger("  pyannote/segmentation-3.0, pyannote/speaker-diarization-3.1")
-                self.logger("  и модели эмбеддингов (wespeaker-voxceleb-resnet34-LM),")
-                self.logger("либо у токена нет права read.")
-            else:
-                self.logger("Причина указана выше.")
+            self.logger("Причина указана выше.")
             return DiarizationOutcome(utterances, error=str(e), attempted=True)
 
     def _apply_diarization(
@@ -180,9 +155,7 @@ class DiarizationStageMixin:
                 raise DiarizationSetupError(
                     f"Не удалось подготовить определение говорящих: {type(cause).__name__}: {cause}"
                 ) from cause
-            raise RuntimeError(
-                "Менеджер диаризации недоступен. Проверьте HF_TOKEN (нужен доступ read)."
-            )
+            raise RuntimeError("Менеджер диаризации недоступен.")
 
         try:
             kwargs = {}

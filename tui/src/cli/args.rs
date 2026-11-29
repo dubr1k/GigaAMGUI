@@ -8,7 +8,8 @@ use crate::{
     i18n::Lang,
     options::{
         alternatives, backend_is_supported, is_llm_mode, is_model, llm_mode_ids, model_ids,
-        selectable_backends, AUDIO_MODES, DIARIZATION_BACKENDS, FORMAT_KEYS,
+        normalize_diarization_backend, selectable_backends, AUDIO_MODES, DIARIZATION_BACKENDS,
+        FORMAT_KEYS,
     },
 };
 
@@ -97,7 +98,7 @@ transcribe options (defaults come from the saved settings):
   --formats LIST               comma-separated: txt,txt_timecodes,srt,vtt,md,txt_diarize,txt_diarize_timecodes
   --diarize                    enable speaker diarization
   --speakers N|auto            fixed speaker count or automatic detection
-  --diarization-backend NAME   pyannote|pyannote-community|onnx|sortformer
+  --diarization-backend NAME   pyannote-community|onnx|sortformer (pyannote is a legacy alias)
   --backend NAME               auto|pytorch|mlx|onnx (mlx: macOS only)
   --model ID                   v3_e2e_rnnt|multilingual_ctc|multilingual_large_ctc
   --audio-mode MODE            auto|off|light|denoise
@@ -306,15 +307,15 @@ pub(super) fn parse_headless_args(argv: &[String]) -> Result<HeadlessCommand, St
                     ))
                 }
             },
-            "--diarization-backend" if DIARIZATION_BACKENDS.contains(&value.as_str()) => {
-                args.diarization_backend = Some(value)
-            }
-            "--diarization-backend" => {
-                return Err(format!(
-                    "--diarization-backend must be {}, got `{value}`",
-                    alternatives(&DIARIZATION_BACKENDS)
-                ))
-            }
+            "--diarization-backend" => match normalize_diarization_backend(&value) {
+                Some(backend) => args.diarization_backend = Some(backend.to_owned()),
+                None => {
+                    return Err(format!(
+                        "--diarization-backend must be {}, got `{value}`",
+                        alternatives(&DIARIZATION_BACKENDS)
+                    ))
+                }
+            },
             "--backend" if backend_is_supported(&value.to_ascii_lowercase()) => {
                 args.backend = Some(value.to_ascii_lowercase())
             }

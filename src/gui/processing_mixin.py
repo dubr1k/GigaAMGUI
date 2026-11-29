@@ -22,7 +22,6 @@ from ..core.model_preparation import (
 from ..core.progress import STAGE_LABELS, coerce_progress, stage_label
 from ..core.subtitles import SubtitleOptions
 from ..services import transcription_service
-from ..utils import runtime_manager as rm
 from ..utils.output_naming import find_output_collisions
 
 
@@ -111,37 +110,6 @@ class ProcessingMixin:
         is_alive = getattr(self._processing_thread, "is_alive", None)
         return bool(is_alive and is_alive())
 
-    def _ensure_pyannote_runtime(self) -> bool:
-        if not self.enable_diarization or self.diarization_backend != "pyannote":
-            return True
-        if rm.torch_is_available():
-            return True
-        try:
-            from .device_dialog import ensure_device_ready
-
-            selected_variant = ensure_device_ready(parent=self)
-            if not selected_variant:
-                self.log(self._t(
-                    "Подготовка PyTorch не завершена. Обработка не запущена; выберите устройство и повторите запуск.",
-                    "PyTorch setup did not finish. Processing was not started; choose a device and try again.",
-                ))
-                return False
-            if not rm.switch_runtime(selected_variant):
-                raise RuntimeError("Runtime activation returned false")
-        except Exception as exc:
-            message = self._t(
-                "Не удалось подготовить PyTorch для диаризации. Проверьте подключение к интернету и выбранный вариант устройства, затем повторите запуск.",
-                "Could not prepare PyTorch for diarization. Check your internet connection and selected device, then try again.",
-            )
-            self.log(f"{message} ({exc})")
-            QMessageBox.warning(
-                self,
-                self._t("Ошибка подготовки PyTorch", "PyTorch setup failed"),
-                f"{message}\n\n{exc}",
-            )
-            return False
-        return True
-
     def _start_processing_thread(self):
         if self.is_processing:
             return
@@ -182,8 +150,6 @@ class ProcessingMixin:
                     f"Files with the same base name would overwrite each other's results: {names}. Rename them or use separate folders.",
                 ),
             )
-            return
-        if not self._ensure_pyannote_runtime():
             return
         if hasattr(self, "processing_stack"):
             self.processing_stack.setCurrentWidget(self._processing_start_page)

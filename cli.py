@@ -107,7 +107,7 @@ def process_files_with_progress(
     output_formats: list[str] | None = None,
     enable_diarization: bool = False,
     num_speakers: int | None = None,
-    diarization_backend: str = "pyannote",
+    diarization_backend: str = DIARIZATION_BACKEND,
     audio_preprocessing_mode: str = AUDIO_PREPROCESSING_MODE,
     subtitle_options: SubtitleOptions | None = None,
 ) -> list[dict]:
@@ -312,7 +312,7 @@ def _interrupt_exit_code(func):
     type=click.Choice(["pyannote", "pyannote-community", "sortformer", "onnx"]),
     default=DIARIZATION_BACKEND,
     show_default=True,
-    help='Движок диаризации: ONNX, pyannote, Community-1 или NVIDIA Sortformer v2.1',
+    help='Движок диаризации: Community-1, ONNX или NVIDIA Sortformer v2.1 (pyannote — старый алиас Community-1)',
 )
 @click.option(
     '--speakers', '-s',
@@ -385,15 +385,10 @@ def main(
     # Инициализация логгера
     logger = CLILogger(console, verbose=verbose)
 
-    # Проверка токена нужна только для pyannote. Публичный Sortformer
-    # загружается без HF_TOKEN.
-    if diarize and diarization_backend == "pyannote" and not os.getenv("HF_TOKEN", "").startswith("hf_"):
-        console.print(Panel(
-            "[bold yellow]⚠ Для диаризации pyannote требуется HF_TOKEN с доступом к pyannote/segmentation-3.0.[/bold yellow]",
-            title="Внимание",
-            border_style="yellow",
-        ))
-        sys.exit(1)
+    # Сохранённые команды с прежним именем используют Community-1.
+    from src.core.diarization.names import normalize_diarization_backend
+
+    diarization_backend = normalize_diarization_backend(diarization_backend)
     if diarize and diarization_backend == "sortformer" and speakers is not None:
         raise click.UsageError(
             "NVIDIA Sortformer определяет число спикеров автоматически; не используйте --speakers"

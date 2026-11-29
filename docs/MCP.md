@@ -163,7 +163,7 @@ curl -N -X POST https://gigaam-site.dubr1k.space/mcp \
 | `format` | `text` \| `json` \| `verbose` \| `diarized` \| `srt` \| `vtt` | `json` | Форма ответа (см. ниже). `text` и `json` возвращают один и тот же объект (текст + длительность + `usage`); `text` оставлен для симметрии с REST. |
 | `word_timestamps` | bool | `false` | Добавить `words` в `verbose`. |
 | `diarize` | bool | `false` | Разметить говорящих; для `format="diarized"` включается автоматически. |
-| `diarization_backend` | `pyannote` \| `sortformer` \| `onnx` | `pyannote` | `pyannote` требует `HF_TOKEN` на сервере. |
+| `diarization_backend` | `pyannote-community` \| `sortformer` \| `onnx` | настройка сервера, обычно `pyannote-community` | Для загрузки Community-1 нужны доступ к модели и `HF_TOKEN`; локальная модель работает без токена. Старое имя `pyannote` выбирает Community-1. |
 | `num_speakers` | int ≥ 1 | — | Ожидаемое число говорящих; с `sortformer` не поддерживается. |
 | `audio_preprocessing` | `off` \| `auto` \| `light` \| `denoise` | настройка сервера | Подготовка звука. |
 | `asr_backend` | string | настройка сервера | Движок (`torch`, `onnx`, …). |
@@ -351,7 +351,6 @@ notifications (`notifications/progress` с `progress` 0–100, `total` 100 и
 | `unsupported_parameter` | Неизвестный `diarization_backend`, `audio_preprocessing`, `mode` или `provider`; `num_speakers` < 1 или вместе с `sortformer`; недопустимая пара `asr_backend`/`onnx_provider`. | Взять значение из `list_models` / `list_llm_providers`. |
 | `model_not_found` | `model` не из реестра. | `list_models`. |
 | `model_not_loaded` | ASR-модель на сервере не загружена. | Проверить `server_status().asr`, лог сервера. |
-| `diarization_unavailable` | `pyannote` без `HF_TOKEN` на сервере. | `diarization_backend="sortformer"` или `"onnx"`. |
 | `unsupported_file` | Расширение не поддерживается. | Сконвертировать или указать правильное `filename`. |
 | `file_too_large` | Больше `MAX_FILE_SIZE` (url/path) или `max_inline_mb` (base64). | Передать `url`/`path` вместо base64, порезать файл. |
 | `file_not_found` | `path` не существует или не файл. | Проверить путь на машине **сервера**. |
@@ -382,7 +381,7 @@ notifications (`notifications/progress` с `progress` 0–100, `total` 100 и
 | `MAX_FILE_SIZE` | `2147483648` | Лимит `url`/`path` в байтах (общий с REST API). |
 | `MAX_CONCURRENT_TASKS` | `3` | Ёмкость семафора транскрибации (общий с REST API). |
 | `UPLOAD_DIR` | `uploads` | Куда кладутся временные каталоги `mcp_*` (удаляются после ответа). |
-| `HF_TOKEN` | пусто | Нужен для `diarization_backend=pyannote`. |
+| `HF_TOKEN` | пусто | Read-токен для загрузки Community-1; для локальной модели не обязателен. |
 | `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_URL`, `LLM_API_KEY`, `LLM_TEMPERATURE` | из настроек | Переопределяют настройки LLM для `summarize` (приоритет над `user_settings.json` / `tui_settings.json`). |
 
 ## Деплой за nginx

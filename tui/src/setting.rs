@@ -7,7 +7,9 @@
 use crate::{
     app::{on_off, App},
     i18n::{t, tf, Lang},
-    options::{backend_is_supported, is_model, AUDIO_MODES, DIARIZATION_BACKENDS, ONNX_PROVIDERS},
+    options::{
+        backend_is_supported, is_model, normalize_diarization_backend, AUDIO_MODES, ONNX_PROVIDERS,
+    },
     settings::save_app_settings,
     theme::Theme,
 };
@@ -62,10 +64,10 @@ impl Setting {
                 Ok(Self::AudioMode(argument.into()))
             }
             "/audio-mode" => usage("usage.audio-mode"),
-            "/diarization-backend" if DIARIZATION_BACKENDS.contains(&argument) => {
-                Ok(Self::DiarizationBackend(argument.into()))
-            }
-            "/diarization-backend" => usage("usage.diarization-backend"),
+            "/diarization-backend" => match normalize_diarization_backend(argument) {
+                Some(backend) => Ok(Self::DiarizationBackend(backend.into())),
+                None => usage("usage.diarization-backend"),
+            },
             // Sortformer counts speakers itself: any argument ends up automatic.
             "/speakers" if app.diarization_backend == "sortformer" => {
                 Ok(Self::Speakers(None, String::new()))

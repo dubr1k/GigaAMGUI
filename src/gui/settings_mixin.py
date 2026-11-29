@@ -12,12 +12,14 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from ..config import (
     AUDIO_PREPROCESSING_MODE,
+    DIARIZATION_BACKEND,
     LLM_API_KEY,
     LLM_API_URL,
     LLM_MODEL,
     LLM_TEMPERATURE,
     save_env_value,
 )
+from ..core.diarization.names import normalize_diarization_backend
 from ..data_paths import save_data_dir_selection
 from ..services import cli_tools
 from .llm_mixin import SUMMARY_PROMPT, TASKS_PROMPT
@@ -114,13 +116,17 @@ class SettingsMixin:
         self._update_subtitle_controls_enabled()
 
         diarization_enabled = bool(self.user_settings.get_value("enable_diarization", False))
-        diarization_backend = self.user_settings.get_value("diarization_backend", "pyannote")
+        diarization_backend = self.user_settings.get_value("diarization_backend", DIARIZATION_BACKEND)
+        try:
+            diarization_backend = normalize_diarization_backend(diarization_backend)
+        except ValueError:
+            diarization_backend = DIARIZATION_BACKEND
         num_speakers = int(self.user_settings.get_value("num_speakers", 0) or 0)
         backend_index = self.combo_diarization_backend.findData(diarization_backend)
         self.combo_diarization_backend.blockSignals(True)
         self.combo_diarization_backend.setCurrentIndex(backend_index if backend_index >= 0 else 0)
         self.combo_diarization_backend.blockSignals(False)
-        self.diarization_backend = self.combo_diarization_backend.currentData() or "pyannote"
+        self.diarization_backend = self.combo_diarization_backend.currentData() or DIARIZATION_BACKEND
         self.cb_diarization.blockSignals(True)
         self.cb_diarization.setChecked(diarization_enabled)
         self.cb_diarization.blockSignals(False)

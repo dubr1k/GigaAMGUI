@@ -28,7 +28,6 @@ import numpy as np
 import onnx
 import onnxruntime as ort
 
-
 # Independently pinned, not taken from the downloaded export.json.
 PINNED_ASSETS = {
     "export.json": (2882, "99cf740b8093e4a4c7491fcfdd389887941a470ac651887694384940a2dea7ad"),

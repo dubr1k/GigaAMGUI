@@ -16,6 +16,7 @@ os.environ.setdefault("WEB_USERNAME", "test-user")
 os.environ.setdefault("WEB_PASSWORD", "test-password")
 
 web_app = importlib.import_module("web.web_app")
+from src.config import DIARIZATION_BACKEND  # noqa: E402
 from src.services import transcription_service  # noqa: E402
 from src.utils.atomic_json import load_json, save_json_atomic  # noqa: E402
 from web import jobs  # noqa: E402
@@ -76,13 +77,15 @@ def test_register_task_persists_authenticated_user(web_state):
     index = load_json(str(state.tasks_index_path), {})
     assert index["task-alice"]["user"] == "alice"
     assert index["task-alice"]["filename"] == "voice.mp3"
-    assert index["task-alice"]["diarization_backend"] == "pyannote"
+    assert index["task-alice"]["diarization_backend"] == DIARIZATION_BACKEND
 
 
 def test_web_frontend_posts_selected_diarization_backend():
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     javascript = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
 
+    assert 'option value="pyannote-community"' in html
+    assert 'option value="pyannote"' not in html
     assert 'option value="sortformer"' in html
     assert "formData.append('diarization_backend', diarBackend)" in javascript
 
@@ -449,6 +452,10 @@ def test_health_includes_asr_and_runtime(web_state, monkeypatch):
             transcription_service.available_asr_backends()
         )
         assert options["defaults"]["asr_backend"] == "pytorch"
+        assert options["diarization_default"] == DIARIZATION_BACKEND
+        monkeypatch.setattr(transcribe_routes, "DIARIZATION_BACKEND", "onnx")
+        options = asyncio.run(transcribe_routes.get_asr_options(user="test-user"))
+        assert options["diarization_default"] == "onnx"
 
 
 def test_llm_tools_endpoint_returns_registry_and_statuses(monkeypatch):

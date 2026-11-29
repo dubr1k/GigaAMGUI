@@ -14,7 +14,6 @@ import stat
 import zipfile
 from pathlib import Path
 
-
 MODELS = {
     "v4": (
         "v4_rnnt",

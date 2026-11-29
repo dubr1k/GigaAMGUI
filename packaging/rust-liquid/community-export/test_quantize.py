@@ -14,8 +14,8 @@ import numpy as np
 import onnx
 import onnxruntime as ort
 import quantize
+from google.protobuf.message import DecodeError
 from onnx import TensorProto, helper, numpy_helper
-
 
 SCRIPT = Path(__file__).with_name("quantize.py")
 
@@ -353,7 +353,7 @@ class QuantizeTests(unittest.TestCase):
             for contents in (b"", b"not an ONNX model"):
                 with self.subTest(name=name, contents=contents):
                     path.write_bytes(contents)
-                    with self.assertRaises(Exception):
+                    with self.assertRaises(DecodeError if contents else ValueError):
                         quantize.quantize(self.models, self.calibration, self.output)
                     self.assertFalse(self.output.exists())
             path.write_bytes(original)
@@ -608,7 +608,7 @@ class QuantizeTests(unittest.TestCase):
 
     def test_rejects_corrupt_preserved_fp32_graph(self):
         (self.models / "embedding.onnx").write_bytes(b"not an ONNX model")
-        with self.assertRaises(Exception):
+        with self.assertRaises(DecodeError):
             quantize.quantize(self.models, self.calibration, self.output)
         self.assertFalse(self.output.exists())
 

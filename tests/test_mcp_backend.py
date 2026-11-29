@@ -283,15 +283,22 @@ def test_model_alias_is_accepted(backend, tmp_path):
     assert result["text"]
 
 
-def test_diarization_requires_hf_token_for_pyannote(upload_dir, tmp_path, fake_processor):
+def test_diarization_allows_local_community_without_hf_token(upload_dir, tmp_path, fake_processor):
     src = _wav(tmp_path)
     no_token = _backend(upload_dir, tmp_path, hf_token="")
-    err = _err(no_token.transcribe(path=str(src), opts=TranscribeOptions(format="diarized"), progress=None))
-    assert err.code == "diarization_unavailable" and err.status == 503
-    # sortformer does not need the token
+    result = _run(no_token.transcribe(
+        path=str(src),
+        opts=TranscribeOptions(format="diarized", diarization_backend="pyannote-community"),
+        progress=None,
+    ))
+    assert result["text"]
+    assert fake_processor.calls[-1]["enable_diarization"] is True
+    assert fake_processor.calls[-1]["diarization_backend"] == "pyannote-community"
+    _run(no_token.transcribe(path=str(src), opts=TranscribeOptions(diarize=True, diarization_backend="pyannote"),
+                            progress=None))
+    assert fake_processor.calls[-1]["diarization_backend"] == "pyannote-community"
     ok = _run(no_token.transcribe(path=str(src), opts=TranscribeOptions(diarize=True, diarization_backend="sortformer"),
                                   progress=None))
-    assert fake_processor.calls[-1]["enable_diarization"] is True
     assert fake_processor.calls[-1]["diarization_backend"] == "sortformer"
     assert ok["text"]
 
@@ -316,7 +323,7 @@ def test_processor_options_are_forwarded(backend, tmp_path, fake_processor):
                             progress=None))
     call = fake_processor.calls[0]
     assert call["audio_preprocessing_mode"] == "off" and call["num_speakers"] == 3
-    assert call["diarization_backend"] == "pyannote"
+    assert call["diarization_backend"] == TranscribeOptions().diarization_backend
 
 
 def test_default_audio_preprocessing_comes_from_config(backend, tmp_path, fake_processor, monkeypatch):

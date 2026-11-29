@@ -7,7 +7,7 @@ struct NativeTranscriptionSettings {
     var model = "v3_e2e_rnnt"
     var onnxProvider = "auto"
     var diarization = false
-    var diarizationBackend = "pyannote"
+    var diarizationBackend = SettingsSchema.diarizationEngine(stored: nil)
     var numSpeakers: Int? = nil
     var audioPreprocessingMode = "auto"
     var subtitleSentenceSplit = true

@@ -89,7 +89,7 @@ def test_auto_selects_pytorch_for_multilingual_model_on_macos():
 
     assert isinstance(backend, PyTorchBackend)
     assert backend.model_revision == "multilingual_ctc"
-    assert reason == "Модель multilingual_ctc поддерживается только PyTorch backend"
+    assert reason == "Модель multilingual_ctc недоступна в MLX; использован PyTorch backend"
 
 
 def test_auto_with_failed_mlx_probe_fallback_reason(monkeypatch):
@@ -237,13 +237,21 @@ def test_new_models_auto_select_pytorch_on_apple_silicon(model):
 
 
 @pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
-@pytest.mark.parametrize("requested", ["onnx", "mlx"])
-def test_new_models_reject_unsupported_explicit_backends(model, requested):
-    with pytest.raises(RuntimeError, match="PyTorch"):
-        _auto_arm64(requested_backend=requested, model_name=model, model_revision=model)
+def test_new_models_select_explicit_onnx(model):
+    backend, reason = _auto_arm64(requested_backend="onnx", model_name=model, model_revision=model)
+    assert isinstance(backend, OnnxBackend)
+    assert backend.model_revision == model
+    assert reason is None
 
 
 @pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
-def test_new_models_auto_reject_onnx_only_intel_macos(model):
-    with pytest.raises(RuntimeError, match="macOS Intel"):
-        _auto_arm64(machine_name="x86_64", model_name=model, model_revision=model)
+def test_new_models_reject_explicit_mlx(model):
+    with pytest.raises(RuntimeError, match="PyTorch"):
+        _auto_arm64(requested_backend="mlx", model_name=model, model_revision=model)
+
+
+@pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
+def test_new_models_auto_select_onnx_on_intel_macos(model):
+    backend, reason = _auto_arm64(machine_name="x86_64", model_name=model, model_revision=model)
+    assert isinstance(backend, OnnxBackend)
+    assert reason and "x86_64" in reason

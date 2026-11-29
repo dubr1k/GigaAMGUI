@@ -1,6 +1,6 @@
-"""Tests for ML-backed diarization progress fallback behaviour."""
+"""Tests for the legacy base still used by NeMo Sortformer."""
 
-from src.utils.diarization import DiarizationManager
+from src.core.diarization.pyannote_backend import DiarizationManager
 
 
 class _FakePipelineWithHook:

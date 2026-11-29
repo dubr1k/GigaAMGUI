@@ -13,8 +13,9 @@ use serde_json::{json, Value};
 
 use crate::{
     commands::short_name,
-    options::backend_is_supported,
-    options::is_model,
+    options::{
+        backend_is_supported, is_model, normalize_diarization_backend, DEFAULT_DIARIZATION_BACKEND,
+    },
     settings::{load_settings, TuiSettings},
     signals,
     worker::{llm_settings_from, worker_command},
@@ -42,8 +43,11 @@ pub(super) fn headless_start_payload(settings: &TuiSettings, args: &TranscribeAr
         .unwrap_or_else(|| "v3_e2e_rnnt".into());
     let diarization_backend = args
         .diarization_backend
-        .clone()
-        .unwrap_or_else(|| settings.diarization_backend.clone());
+        .as_deref()
+        .or(Some(settings.diarization_backend.as_str()))
+        .and_then(normalize_diarization_backend)
+        .unwrap_or(DEFAULT_DIARIZATION_BACKEND)
+        .to_owned();
     // Sortformer always detects the speaker count itself (mirrors `/speakers` in the TUI).
     let num_speakers = if diarization_backend == "sortformer" {
         None

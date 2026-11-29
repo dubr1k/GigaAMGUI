@@ -9,7 +9,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-
 spec = importlib.util.spec_from_file_location("community_export", Path(__file__).with_name("export.py"))
 if spec is None or spec.loader is None:
     raise RuntimeError("could not load the local export module")

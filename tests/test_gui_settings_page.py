@@ -118,15 +118,42 @@ def test_settings_page_follows_changes_made_elsewhere(window, monkeypatch):
     assert window.settings_llm_temperature.text() == "0.7"
 
 
-def test_cancelled_hf_token_prompt_does_not_persist_diarization(window, monkeypatch):
+def test_community_can_be_enabled_without_a_token_for_local_models(window, monkeypatch):
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    monkeypatch.setattr(window, "_show_hf_token_dialog", lambda: False)
-    window.combo_diarization_backend.setCurrentIndex(window.combo_diarization_backend.findData("pyannote"))
+    monkeypatch.setattr(window, "_show_hf_token_dialog", lambda: pytest.fail("unexpected token prompt"))
+    window.combo_diarization_backend.setCurrentIndex(
+        window.combo_diarization_backend.findData("pyannote-community")
+    )
 
     window.settings_diarization.setChecked(True)
     window._set_settings_diarization(True)
 
-    assert window.cb_diarization.isChecked() is False
-    assert window.user_settings.get_value("enable_diarization") is False
-    assert window.settings_diarization.isChecked() is False
-    assert window.settings_diarization.text() == "Выключена"
+    assert window.cb_diarization.isChecked()
+    assert window.diarization_backend == "pyannote-community"
+    assert window.user_settings.get_value("enable_diarization") is True
+
+
+@pytest.mark.parametrize("saved, expected", [
+    ("pyannote", "pyannote-community"),
+    ("pyannote-community", "pyannote-community"),
+    ("onnx", "onnx"),
+    ("sortformer", "sortformer"),
+])
+def test_diarization_setting_restores_legacy_alias_and_other_backends(window, saved, expected):
+    window.user_settings.set_value("diarization_backend", saved)
+    window._restore_ui_settings()
+    assert window.combo_diarization_backend.findData("pyannote") == -1
+    assert window.combo_diarization_backend.currentData() == expected
+    assert window.diarization_backend == expected
+    window._save_ui_settings()
+    assert window.user_settings.get_value("diarization_backend") == expected
+
+
+def test_diarization_without_saved_choice_honors_offline_default(window, monkeypatch):
+    from src.gui import settings_mixin
+
+    monkeypatch.setattr(settings_mixin, "DIARIZATION_BACKEND", "onnx")
+    window.user_settings.settings.pop("diarization_backend", None)
+    window._restore_ui_settings()
+    assert window.combo_diarization_backend.currentData() == "onnx"
+    assert window.diarization_backend == "onnx"

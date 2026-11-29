@@ -9,15 +9,15 @@ from typing import Any
 import numpy as np
 
 from ...config import ASR_SEGMENTATION_MODE
-from ...utils.model_cache import OnnxModelLocation, onnx_model_location
+from ...utils.model_cache import OnnxModelLocation
 from .chunking import (
     AudioChunk,
     plan_audio_chunks,
     vad_regions_miss_active_audio,
 )
 from .longform import VadFailureMemo, absolute_words, assemble_segments, call_logger
-from .models import onnx_model_name, onnx_model_repo, validate_asr_model
-from .onnx_loading import load_asr_model
+from .models import onnx_model_name, validate_asr_model
+from .onnx_loading import asr_model_location, load_asr_model
 from .onnx_provider import (
     ProviderSelection,
     available_onnx_providers,
@@ -86,11 +86,7 @@ class OnnxBackend:
 
     def model_location(self) -> OnnxModelLocation:
         """Каталог ASR-модели: подкаталог ONNX_MODEL_DIR, офлайн-набор или HF-кэш."""
-        return onnx_model_location(
-            onnx_model_repo(self.model_revision),
-            root=self.model_dir,
-            accept_flat_root=True,
-        )
+        return asr_model_location(self.model_revision, root=self.model_dir)
 
     def _bundled_download_root(self) -> str | None:
         # Строка: попадает в diagnostics()/health, которые сериализуются в JSON.
@@ -417,6 +413,8 @@ class OnnxBackend:
             segmentation_mode=self.segmentation_mode,
             segmentation_fallback_reason=self.segmentation_fallback_reason,
             provider=selection.providers[0] if selection else None,
-            quantization=self.quantization,
+            quantization=self.quantization or (
+                "int8" if self.model_revision in {"v4_rnnt", "multilingual_v2_rnnt"} else None
+            ),
             provider_fallback_reason=selection.fallback_reason if selection else None,
         )

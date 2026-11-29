@@ -29,7 +29,7 @@ The `gigaam` MCP server runs GigaAM v3 (Russian ASR) either on this machine (std
 | `format` | `json` | `text` / `json` (same object: text + duration + usage), `verbose` (`segments`, `words` with `word_timestamps=true`), `diarized` (`segments` with `speaker` A/B/…), `srt` / `vtt` (`subtitles` string). |
 | `word_timestamps` | `false` | Per-word timestamps in `verbose`. |
 | `diarize` | `false` | Speaker labels; implied by `format="diarized"`. |
-| `diarization_backend` | `pyannote` | `pyannote` needs `HF_TOKEN` on the server; `sortformer` and `onnx` do not. |
+| `diarization_backend` | server setting, normally `pyannote-community` | Community-1 needs gated access and `HF_TOKEN` to download, not for a local model. `pyannote` is a legacy alias; `sortformer` and `onnx` do not need a token. |
 | `num_speakers` | — | Integer ≥ 1; not allowed with `sortformer`. |
 | `audio_preprocessing` | server setting | `off` / `auto` / `light` / `denoise`. |
 | `asr_backend`, `onnx_provider` | server setting | Engine override (`torch`, `onnx`; provider `cpu`, `cuda`, …). |
@@ -61,7 +61,6 @@ Tool errors contain a bracketed code — match `[code]` anywhere in the text, no
 - `[invalid_request]` — not exactly one source, `audio_base64` without `filename` / not base64, empty `text`. Fix the arguments.
 - `[unsupported_parameter]` — bad `diarization_backend`, `audio_preprocessing`, `mode`, `provider`, `num_speakers` (< 1 or with `sortformer`), `asr_backend`/`onnx_provider` pair. Use values from `list_models` / `list_llm_providers`.
 - `[model_not_found]` — unknown `model`; `[model_not_loaded]` — ASR not loaded on the server (see `server_status().asr`).
-- `[diarization_unavailable]` — `pyannote` without `HF_TOKEN`; retry with `diarization_backend="sortformer"` or `"onnx"`.
 - `[unsupported_file]` — extension not supported; `[file_too_large]` — over `max_file_mb` (url/path) or `max_inline_mb` (base64): switch to `url`/`path` or split the file.
 - `[file_not_found]` — `path` missing on the server; `[paths_not_allowed]` — `path` on a remote server: use `url`/`audio_base64`; `[path_outside_root]` — move the file under the allowed root.
 - `[download_failed]` — the URL could not be fetched (message has the reason); verify the link.

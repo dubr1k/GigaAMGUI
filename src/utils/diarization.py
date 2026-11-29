@@ -1,7 +1,7 @@
 """
 Совместимый вход в диаризацию: реализация живёт в ``src.core.diarization``.
 
-- pyannote: ``core.diarization.pyannote_backend``;
+- pyannote Community-1: ``core.diarization.community_backend``;
 - NVIDIA Sortformer через NeMo: ``core.diarization.sortformer_nemo``;
 - ONNX и Sortformer-ONNX: ``core.diarization.onnx_backend`` / ``sortformer_onnx``;
 - выбор backend-а: ``core.diarization.factory.create_diarization_backend``.
@@ -12,7 +12,9 @@
 
 from contextlib import nullcontext  # noqa: F401 — тесты подменяют контекст инференса
 
+from ..config import DIARIZATION_BACKEND
 from ..core.diarization.base import SpeakerSegment  # noqa: F401
+from ..core.diarization.community_backend import CommunityDiarizationManager as DiarizationManager  # noqa: F401
 from ..core.diarization.factory import (  # noqa: F401
     create_diarization_backend,
     should_use_sortformer_onnx,
@@ -25,11 +27,6 @@ from ..core.diarization.mapping import (  # noqa: F401
     SpeakerMappingMixin,
 )
 from ..core.diarization.names import DIARIZATION_BACKENDS, normalize_diarization_backend  # noqa: F401
-from ..core.diarization.pyannote_backend import (  # noqa: F401
-    _DIARIZATION_MODEL_ID,
-    DiarizationManager,
-    _annotation_from_pipeline_output,
-)
 from ..core.diarization.sortformer_nemo import (  # noqa: F401
     _SORTFORMER_MODEL_ID,
     SortformerDiarizationManager,
@@ -39,7 +36,7 @@ from ..core.diarization.sortformer_nemo import (  # noqa: F401
 def get_diarization_manager(
     hf_token: str | None = None,
     device: str = "auto",
-    backend: str = "pyannote",
+    backend: str = DIARIZATION_BACKEND,
     **kwargs,
 ):
     """Старое имя ``create_diarization_backend`` (provider, model_dir, nemo_available …)."""

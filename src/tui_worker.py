@@ -27,7 +27,7 @@ warnings.filterwarnings("ignore", category=FutureWarning, module="transformers")
 warnings.filterwarnings("ignore", message=".*torchaudio.*deprecated.*")
 warnings.filterwarnings("ignore", message=".*speechbrain.pretrained.*deprecated.*")
 
-from src.config import AUDIO_PREPROCESSING_MODE  # noqa: E402
+from src.config import AUDIO_PREPROCESSING_MODE, DIARIZATION_BACKEND  # noqa: E402
 from src.core.subtitles import SubtitleOptions  # noqa: E402
 from src.services.live_worker_service import LiveWorkerService  # noqa: E402
 from src.services.llm_worker_service import LLMWorkerService  # noqa: E402
@@ -284,7 +284,7 @@ class TuiWorker:
                 output_dir,
                 formats,
                 bool(command.get("diarization", False)),
-                command.get("diarization_backend") or "pyannote",
+                command.get("diarization_backend") or DIARIZATION_BACKEND,
                 command.get("num_speakers"),
                 command.get("backend") or "auto",
                 command.get("model") or "v3_e2e_rnnt",

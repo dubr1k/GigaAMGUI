@@ -127,6 +127,16 @@ def test_cli_community_diarization_reaches_processor_without_token(tmp_path, mon
     assert capture["process_kwargs"]["diarization_backend"] == "pyannote-community"
 
 
+@pytest.mark.parametrize("backend", ["pyannote", "pyannote-community"])
+def test_cli_pyannote_aliases_reach_community_without_token(tmp_path, monkeypatch, backend):
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    result, capture, _ = _run_cli_with_fake_loader(
+        tmp_path, monkeypatch, ["--diarize", "--diarization-backend", backend]
+    )
+    assert result.exit_code == 0
+    assert capture["process_kwargs"]["diarization_backend"] == "pyannote-community"
+
+
 def test_cli_forwards_audio_preprocessing_mode(tmp_path, monkeypatch):
     result, capture, _ = _run_cli_with_fake_loader(
         tmp_path,

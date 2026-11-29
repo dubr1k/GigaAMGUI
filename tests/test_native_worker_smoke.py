@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from scripts import native_worker_smoke
-
 from scripts.native_worker_smoke import pcm_chunks
 
 

@@ -24,6 +24,12 @@ The regular archive downloads model files when they are first needed into the
 user cache; the worker's working files (processing statistics) live in
 `~/Library/Application Support/GigaAMLiquid`, never inside the bundle.
 
+Community-1 uses its own isolated Python runtime. On first use it needs a
+compatible CPython 3.10–3.13 on the machine, internet access, disk space, and
+access to the gated Hugging Face model plus a read token. An existing local
+model can be used without a token. Automatic Community-1 runtime installation
+is not supported on Intel macOS; ONNX is the default there.
+
 Running from a source checkout still works: when no embedded worker is found,
 the client looks for `GigaAMWorker.app` beside itself and then for the project's
 Python (`GIGAAM_PYTHON`, `.venv`, `python3`) with `python -m src.tui_worker`;
@@ -35,6 +41,9 @@ continues to use PyQt; the Liquid worker does not bundle Qt.
 The `GigaAMLiquid-macos-arm64-offline-*.zip` asset additionally embeds model
 files under `GigaAMLiquid.app/Contents/Resources/models/hf`; no model downloads
 are required and the worker runs with `HF_HUB_OFFLINE=1`.
+
+Offline bundles default to ONNX diarization. Community-1 can only be selected
+offline when its separate runtime and model are already available locally.
 
 The release app is ad-hoc signed, not notarized. On first launch macOS may ask
 for confirmation in Privacy & Security.

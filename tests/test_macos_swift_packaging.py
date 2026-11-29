@@ -417,7 +417,7 @@ def test_swift_live_page_is_wired_to_live_session_job() -> None:
     assert "#selector(startLive(_:))" in page and "#selector(pauseLive(_:))" in page and "#selector(stopLive(_:))" in page
     assert "#selector(askLive(_:))" in page
     assert "MicrophoneCapture.devices()" in page
-    assert 'popup(SettingsSchema.diarizationEngines, key: "live.diarizationEngine")' in page
+    assert 'popup(SettingsSchema.availableDiarizationEngines, key: "live.diarizationEngine")' in page
     assert '"live.speakers"' not in main  # live diarization never takes a manual speaker count
     # Diarization titles are too long for a half-width column of the 270 pt
     # parameters card ("Диар. + таймкоды" rendered as "Диар. +"): full rows only.
@@ -644,6 +644,9 @@ def test_swift_settings_choices_match_the_worker() -> None:
     assert set(swift_list("backends")) == python_tuple("ASR_BACKENDS")
     assert set(swift_list("onnxProviders")) == python_tuple("ONNX_PROVIDERS")
     assert set(swift_list("audioPreprocessing")) == python_set("AUDIO_PREPROCESSING_MODE not in")
+    diarization_names = Path("src/core/diarization/names.py").read_text(encoding="utf-8")
+    canonical = diarization_names.split("DIARIZATION_BACKENDS = (", 1)[1].split(")", 1)[0]
+    assert set(swift_list("diarizationEngines")) == set(re.findall(r'"([^"]+)"', canonical))
     worker = Path("src/tui_worker.py").read_text(encoding="utf-8")
     assert '{"auto", "off", "light", "denoise"}' in worker
     assert swift_list("backends")[0] == "auto" and swift_list("audioPreprocessing")[0] == "auto"

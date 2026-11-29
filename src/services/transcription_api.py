@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from src.config import AUDIO_PREPROCESSING_MODE, HF_TOKEN
+from src.config import AUDIO_PREPROCESSING_MODE, DIARIZATION_BACKEND, HF_TOKEN
 from src.core.asr.models import ASR_MODELS
 from src.core.progress import coerce_progress
 from src.services import transcript_formats, transcription_service
@@ -52,7 +52,7 @@ class TranscribeOptions:
     format: str = "json"                  # text | json | verbose | diarized | srt | vtt
     word_timestamps: bool = False
     diarize: bool = False
-    diarization_backend: str = "pyannote"
+    diarization_backend: str = DIARIZATION_BACKEND
     num_speakers: int | None = None
     audio_preprocessing: str | None = None
     asr_backend: str | None = None
@@ -122,7 +122,7 @@ def prepare_options(opts: TranscribeOptions, model_loader, *, hf_token: str | No
         diarization_backend = normalize_diarization_backend(opts.diarization_backend)
     except ValueError as exc:
         raise BackendError("unsupported_parameter",
-                           f"Unknown diarization_backend '{opts.diarization_backend}'. Use pyannote, pyannote-community, sortformer or onnx.",
+                           f"Unknown diarization_backend '{opts.diarization_backend}'. Use pyannote-community, sortformer or onnx.",
                            param="diarization_backend") from exc
     if opts.num_speakers is not None and (isinstance(opts.num_speakers, bool)
                                           or not isinstance(opts.num_speakers, int) or opts.num_speakers < 1):
@@ -130,9 +130,6 @@ def prepare_options(opts: TranscribeOptions, model_loader, *, hf_token: str | No
     if diarize and diarization_backend == "sortformer" and opts.num_speakers is not None:
         raise BackendError("unsupported_parameter", "num_speakers cannot be combined with diarization_backend=sortformer.",
                            param="num_speakers")
-    if diarize and diarization_backend == "pyannote" and not (hf_token and hf_token.startswith("hf_")):
-        raise BackendError("diarization_unavailable", "Diarization is unavailable: HF_TOKEN is not configured on the server.",
-                           503)
     if model_loader is None:
         raise BackendError("model_not_loaded", "ASR model is not loaded.", 503)
     try:

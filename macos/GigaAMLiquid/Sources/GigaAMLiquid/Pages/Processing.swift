@@ -163,15 +163,15 @@ extension AppController {
 
     func speakerCountPopup() -> NSPopUpButton {
         let control = popup(Self.speakerCountValues, key: "processing.speakers")
-        control.toolTip = L10n.text("Sortformer определяет спикеров автоматически (до 4); ручное значение доступно для pyannote и ONNX.")
+        control.toolTip = L10n.text("Sortformer определяет спикеров автоматически (до 4); ручное значение доступно для Community-1 и ONNX.")
         return control
     }
 
     /// Sortformer infers the speaker set itself (up to 4); a manual count is only
-    /// meaningful for pyannote and ONNX clustering.
+    /// meaningful for Community-1 and ONNX clustering.
     private var manualSpeakerCountAvailable: Bool {
         enabledOption("settings.diarization", defaultValue: false)
-            && option("settings.diarizationEngine", values: SettingsSchema.diarizationEngines) != "sortformer"
+            && option("settings.diarizationEngine", values: SettingsSchema.availableDiarizationEngines) != "sortformer"
     }
 
     /// Mirrors the PyQt client: a count hidden behind a disabled control must not
@@ -199,7 +199,7 @@ extension AppController {
         settings.model = option("settings.model", values: SettingsSchema.availableModels)
         settings.onnxProvider = option("settings.onnxProvider", values: SettingsSchema.onnxProviders)
         settings.diarization = enabledOption("settings.diarization", defaultValue: false)
-        settings.diarizationBackend = option("settings.diarizationEngine", values: SettingsSchema.diarizationEngines)
+        settings.diarizationBackend = option("settings.diarizationEngine", values: SettingsSchema.availableDiarizationEngines)
         settings.numSpeakers = manualSpeakerCountAvailable ? Int(option("processing.speakers", values: Self.speakerCountValues)) : nil
         settings.audioPreprocessingMode = option("processing.preprocessing", values: SettingsSchema.audioPreprocessing)
         settings.subtitleSentenceSplit = enabledOption("subtitle.sentences", defaultValue: true)

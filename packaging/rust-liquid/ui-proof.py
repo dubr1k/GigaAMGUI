@@ -11,8 +11,8 @@ Linux also requires Xvfb, xdotool and a window manager; on Windows pywinauto.
 
 import argparse
 import base64
-import hashlib
 import ctypes
+import hashlib
 import json
 import os
 import re
@@ -26,10 +26,8 @@ import time
 import traceback
 import urllib.error
 import urllib.request
-
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
-
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
 COMMUNITY_ASSETS = (
@@ -383,7 +381,7 @@ def linux_dialog(title, path, folder):
 
         for index, component in enumerate(components):
             table, row, cell = wait_for(
-                f"GTK folder row {component!r}", lambda: folder_row(component), 30)
+                f"GTK folder row {component!r}", lambda component=component: folder_row(component), 30)
             if index + 1 < len(components):
                 action = cell.queryAction()
                 indices = [i for i in range(action.nActions) if action.getName(i) == "activate"]
@@ -395,7 +393,7 @@ def linux_dialog(title, path, folder):
                 if not table.isRowSelected(row) and not table.addRowSelection(row):
                     raise RuntimeError("Could not select the GTK output folder row")
                 wait_for("the GTK output folder row to be selected",
-                         lambda: table.isRowSelected(row), 15)
+                         lambda table=table, row=row: table.isRowSelected(row), 15)
     else:
         xdotool("key", "--clearmodifiers", "ctrl+l")
 
@@ -751,6 +749,8 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                 driver.click(f'#asr-model option[value="{model}"]')
             if driver.property("#asr-model", "value") != model:
                 raise RuntimeError(f"Expected model {model} to be selected")
+            if diarization:
+                wait_for("diarization controls", lambda: driver.state("#asr-diarization", "enabled"), 30)
             if diarization and not driver.state("#asr-diarization", "selected"):
                 driver.click("label.switch-row")
             if driver.state("#asr-diarization", "selected") != diarization:

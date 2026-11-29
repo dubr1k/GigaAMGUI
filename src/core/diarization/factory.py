@@ -43,9 +43,8 @@ def create_diarization_backend(
     """Создать backend диаризации; тяжёлые зависимости импортируются лениво.
 
     ``onnx`` и Sortformer-ONNX не тянут torch. Community-1 работает в
-    отдельном Python-окружении, не заменяя pyannote 3.1 в основном процессе.
-    ``model_dir`` относится к ONNX; для Community-1 можно передать
-    ``community_model_dir`` в ``pyannote_options``.
+    отдельном Python-окружении. ``model_dir`` относится к ONNX; для
+    Community-1 можно передать ``community_model_dir`` в ``pyannote_options``.
     """
     selected = normalize_diarization_backend(backend)
     if selected == "onnx":
@@ -89,6 +88,4 @@ def create_diarization_backend(
         from .sortformer_nemo import SortformerDiarizationManager
 
         return SortformerDiarizationManager(device=device)
-    from .pyannote_backend import DiarizationManager
-
-    return DiarizationManager(hf_token=hf_token, device=device, **pyannote_options)
+    raise ValueError(f"Неизвестный backend диаризации: {selected!r}")

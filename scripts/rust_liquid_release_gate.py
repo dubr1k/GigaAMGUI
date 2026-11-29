@@ -20,7 +20,6 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-
 PLATFORMS = {
     "linux-x64": "GigaAMGUI-Rust-Liquid-linux-x64.AppImage",
     "windows-x64": "GigaAMGUI-Rust-Liquid-windows-x64-setup.exe",
@@ -379,4 +378,4 @@ if __name__ == "__main__":
         main()
     except (GateError, OSError, ValueError, TypeError) as error:
         print(f"Release gate failed: {error}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None

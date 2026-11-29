@@ -428,10 +428,12 @@ def test_tui_worker_defaults_preprocessing_to_config(tmp_path, monkeypatch):
 
     monkeypatch.setattr("src.tui_worker.threading.Thread", FakeThread)
     monkeypatch.setattr("src.tui_worker.AUDIO_PREPROCESSING_MODE", "light")
+    monkeypatch.setattr("src.tui_worker.DIARIZATION_BACKEND", "onnx")
 
     TuiWorker(output=io.StringIO()).handle({"type": "start", "files": [str(sample)]})
 
     assert captured["args"][-4] == "light"
+    assert captured["args"][4] == "onnx"
 
 
 def test_tui_worker_rejects_explicit_invalid_preprocessing_mode(tmp_path):

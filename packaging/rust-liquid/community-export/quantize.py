@@ -54,7 +54,6 @@ from onnxruntime.quantization import (
     quantize_static,
 )
 
-
 CONTRACTS = {
     "segmentation": (("waveforms",), "scores", ((1, 1, 160000),)),
     "embedding": (("fbank", "mask"), "embedding", ((1, 998, 80), (1, 589))),

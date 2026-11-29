@@ -388,8 +388,7 @@ class PreferencesMixin:
             return
         if hasattr(self, "cb_diarization"):
             self.cb_diarization.setChecked(checked)
-            # Включение pyannote без HF_TOKEN спрашивает токен, и отмена
-            # возвращает флажок назад: сохраняем то, что осталось на деле.
+            # Сохраняем фактическое состояние основного флажка.
             checked = self.cb_diarization.isChecked()
         self.user_settings.set_value("enable_diarization", checked)
         self._sync_support_surface_settings()

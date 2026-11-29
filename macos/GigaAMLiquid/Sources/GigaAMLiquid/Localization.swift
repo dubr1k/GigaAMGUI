@@ -27,6 +27,8 @@ enum L10n {
     ]
 
     private static let english: [String: String] = [
+        "Codex требует явного разрешения инструментов и сессий. Дополнительные аргументы и сторонние CLI могут менять поведение.": "Codex requires explicit permission for tools and sessions. Additional arguments and third-party CLIs may change its behavior.",
+        "Codex запускается только с разрешением инструментов и сессий. Другие CLI и дополнительные аргументы могут менять поведение; проверяйте их настройки. Ключ API хранится в Связке ключей.": "Codex runs only with permission for tools and sessions. Other CLIs and additional arguments may change behavior; check their settings. The API key is stored in Keychain.",
         "Обработка": "Processing",
         "Результат обработки": "Processing result",
         "Результат": "Result",
@@ -92,8 +94,8 @@ enum L10n {
         "Таймкоды": "Timestamps",
         "Диаризация (.txt)": "Diarization (.txt)",
         "Диар. + таймкоды": "Diar. + timestamps",
-        "Sortformer определяет спикеров автоматически (до 4). Pyannote и ONNX принимают известное число спикеров.": "Sortformer detects speakers automatically (up to 4). Pyannote and ONNX accept a known speaker count.",
-        "Sortformer определяет спикеров автоматически (до 4); ручное значение доступно для pyannote и ONNX.": "Sortformer detects speakers automatically (up to 4); a manual count is available for pyannote and ONNX.",
+        "Sortformer определяет спикеров автоматически (до 4). Community-1 и ONNX принимают известное число спикеров.": "Sortformer detects speakers automatically (up to 4). Community-1 and ONNX accept a known speaker count.",
+        "Sortformer определяет спикеров автоматически (до 4); ручное значение доступно для Community-1 и ONNX.": "Sortformer detects speakers automatically (up to 4); a manual count is available for Community-1 and ONNX.",
         "Настройки субтитров": "Subtitle settings",
         "Строк в блоке": "Lines per block",
         "Символов": "Characters",
@@ -318,7 +320,7 @@ enum L10n {
         "Доступны только фактические результаты. LLM-анализ и воспроизведение не подключены.": "Only actual results are available. LLM analysis and playback are not connected.",
         "Устройство и fallback выбирает backend. ONNX provider применяется только к ONNX. Язык определяется моделью.": "The backend selects the device and fallback. ONNX provider applies only to ONNX. The model determines the language.",
         "Метки спикеров добавляются автоматически при включённой диаризации.": "Speaker labels are added automatically when diarization is enabled.",
-        "Pyannote требует токен и принятые лицензии моделей Hugging Face. Пустое поле использует HF_TOKEN из окружения.": "Pyannote requires a token and accepted Hugging Face model licenses. An empty field uses HF_TOKEN from the environment.",
+        "Community-1 использует отдельный runtime; для загрузки модели нужны токен и доступ, для локальной модели токен не нужен. На Intel Mac автоматическая установка runtime недоступна.": "Community-1 uses a separate runtime; downloading the model requires a token and access, but a local model does not. Automatic runtime installation is unavailable on Intel Mac.",
         "Частоту 16000 Hz задаёт конвертер. auto — автоматическая подготовка, off — без неё, light — лёгкая обработка, denoise — шумоподавление.": "The converter sets 16000 Hz. auto — automatic preprocessing, off — none, light — light processing, denoise — noise reduction.",
         "Этот интерфейс — нативный клиент AppKit без отдельного номера релиза. Импорт медиа и распознавание речи используют Python-сервисы проекта. Live и LLM пока не подключены.": "This is a native AppKit client without a separate release number. Media import and speech recognition use the project's Python services. Live and LLM are not connected yet.",
         "Параметр задаёт рабочий сервис; отдельное управление недоступно.": "The processing service controls this setting; separate adjustment is unavailable.",

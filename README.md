@@ -99,8 +99,8 @@ Windows/macOS/Linux, командная строка, REST API, веб-пане�
 
 **Говорящие и субтитры**
 
-- Диаризация тремя способами: pyannote, ONNX (PyAnnote + WeSpeaker) или
-  NVIDIA Streaming Sortformer v2.1.
+- Диаризация тремя способами: pyannote Community-1, ONNX (PyAnnote + WeSpeaker)
+  или NVIDIA Streaming Sortformer v2.1.
 - SRT/VTT режутся на короткие фразы по пунктуации и таймстампам слов;
   число строк и ширина строки настраиваются, не влияя на TXT/MD.
 
@@ -210,10 +210,11 @@ ffmpeg -version
 python app.py
 ```
 
-Для диаризации через pyannote укажите в `.env` токен Hugging Face
-(`HF_TOKEN=…`) и примите условия моделей `pyannote/speaker-diarization-3.1`
-и `pyannote/segmentation-3.0`. ONNX-диаризация и Sortformer токена не
-требуют.
+Для загрузки Community-1 примите условия
+[`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1)
+и укажите read-токен Hugging Face в `.env` (`HF_TOKEN=…`). Для локального
+снимка или уже закэшированной модели токен не обязателен. ONNX-диаризация и
+Sortformer токена не требуют.
 
 Дополнительные наборы зависимостей:
 
@@ -472,9 +473,16 @@ python cli.py -f audio.wav --format srt --format vtt \
 
 | Движок | Особенности |
 |---|---|
-| **pyannote** | Проверенный вариант; нужен `HF_TOKEN` и принятые условия моделей. |
+| **pyannote Community-1** | По умолчанию в обычной Python-сборке, кроме Intel macOS; отдельное окружение устанавливается при первом запуске. Для загрузки модели нужен `HF_TOKEN` и доступ к модели; локальная модель работает без токена. |
 | **ONNX** (PyAnnote + WeSpeaker) | Без PyTorch и токена; сохраняет перекрывающуюся речь, кластеризует embeddings. Используется в офлайн-сборках. |
 | **NVIDIA Sortformer v2.1** | Сам определяет число говорящих (до четырёх); токен не нужен. Лучше на CUDA, на Apple Silicon работает через MPS с автоматическим откатом на CPU. Модель ~470 МБ скачивается при первом использовании. |
+
+Старое значение `pyannote` в настройках и командах теперь выбирает
+Community-1. Офлайн-сборки и Intel macOS по умолчанию
+сохраняют ONNX. Автоматическая установка отдельного runtime Community-1 на
+Intel macOS недоступна; используйте ONNX либо проверенный совместимый Python
+через `GIGAAM_COMMUNITY_PYTHON`. В Rust Liquid Community-1 используется по
+умолчанию на Windows и Linux; на других платформах остаётся WeSpeaker.
 
 Sortformer в полной macOS-сборке уже включён; из исходников ставится через
 `requirements-sortformer.txt` (NeMo 2.7 — версии из Space намеренно не
@@ -519,26 +527,36 @@ python cli.py --audio-preprocessing off -f studio.wav
 |---|---|
 | `auto` | На Apple Silicon — MLX, на macOS Intel — ONNX, на остальных — PyTorch. |
 | `mlx` | [gigaam-mlx](https://github.com/aystream/gigaam-mlx), самый быстрый вариант на Mac. |
-| `onnx` | `onnx-asr`, без PyTorch. Провайдеры: CPU, CUDA, TensorRT, CoreML, DirectML. |
+| `onnx` | ONNX Runtime без PyTorch: старые модели через `onnx-asr`, новые — через отдельный адаптер. Провайдеры: CPU, CUDA, TensorRT, CoreML, DirectML. |
 | `pytorch` | Классический движок; CPU, CUDA, Intel XPU, MPS. |
 
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), русский
 и английский) и `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 язык) используют оригинальные RNN-T веса и форматированный выход `e2e`.
-Им требуется PyTorch: на Apple Silicon выбирайте `auto` или `pytorch`; явные
-`mlx` и `onnx` не поддерживают эти модели. Intel-сборка macOS не содержит
-PyTorch и не предлагает их. Нативный Rust-интерфейс Windows/Linux использует
-другой движок и эти модели пока не поддерживает.
+21 язык) доступны через PyTorch и ONNX; явный `mlx` их не поддерживает.
+На macOS Intel `auto` выбирает ONNX, на Apple Silicon и других платформах
+поведение `auto` остаётся прежним; для ONNX укажите `--backend onnx`.
+Нативный Rust-интерфейс Windows/Linux использует отдельные ONNX-экспорты.
 
-При первом запуске загружаются веса размером 486 276 070 байт для v4 или
-1 574 765 402 байта для multilingual v2, плюс около 5,4 МБ служебных файлов.
-Репозитории включают исполняемый код Transformers; приложение закрепляет
-конкретные версии кода и весов. Офлайн-архив эти модели не содержит: для
-офлайн-работы нужный snapshot должен быть заранее полностью скачан в кэш.
-Зависимости включают PyTorch, torchaudio, Transformers 4.x, sentencepiece,
-ONNX и ONNX Runtime; наличие пакета ONNX не означает поддержку ONNX backend.
-Работа с реальными весами и замороженной macOS-сборкой ещё требует проверки.
+В Python ONNX используются INT8-энкодеры сторонних экспортов
+[guest363 v4](https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx)
+и [DonYin multilingual v2](https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx).
+Их версии и SHA-256 закреплены в приложении; для multilingual дополнительно
+скачивается закреплённый токенизатор из исходного репозитория ai-sage.
+Первичная загрузка — около 247 МБ или 804 МБ соответственно. Для автономной
+работы нужно заранее скачать все файлы нужной модели; стандартный
+офлайн-архив их не содержит. Эти экспорты используют лицензию MIT
+(`licenses/GigaAM-MIT.txt`). Только `int8` и пустое значение `ONNX_QUANTIZATION`
+допустимы для них. У v4 экспорт не отдаёт времён слов: сохраняются только
+границы сегментов; multilingual отдаёт времена токенов. Совместимость реальных
+весов и замороженных сборок следует проверять на целевой платформе.
+Команды для проверки реальных моделей в изолированном временном кэше и через
+собранный portable worker приведены в разделе ASR файла `README_EN.md`.
+
+PyTorch-загрузка использует оригинальные RNN-T веса и форматированный выход
+`e2e`: 486 276 070 байт для v4 или 1 574 765 402 байта для multilingual v2,
+плюс около 5,4 МБ служебных файлов. Эти репозитории содержат исполняемый код
+Transformers; приложение закрепляет версии кода и весов.
 
 ```bash
 python cli.py --backend auto -f audio.wav
@@ -602,7 +620,7 @@ claude mcp add --transport http gigaam https://gigaam-site.dubr1k.space/mcp \
 
 ```bash
 python scripts/benchmark_asr_backends.py corpus/asr.json --backend onnx --backend pytorch --output asr-metrics.json
-python scripts/benchmark_diarization_backends.py corpus/diarization.json --backend onnx --backend pyannote --output diarization-metrics.json
+python scripts/benchmark_diarization_backends.py corpus/diarization.json --backend onnx --backend pyannote-community --output diarization-metrics.json
 ```
 
 ### macOS Intel

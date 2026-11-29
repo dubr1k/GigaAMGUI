@@ -21,7 +21,6 @@ import zlib
 from collections import Counter
 from pathlib import Path
 
-
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("rust_liquid_ui_proof", HERE / "ui-proof.py")
 if SPEC is None or SPEC.loader is None:
@@ -41,8 +40,6 @@ SOURCES = {
     "1673-143397-0002": "3488e3b10940eef9b649712684c8c82a49bf18e9d50f67ffa1e7d27c6325aa82",
     "1673-143397-0003": "48ad9a4b09b06e982c8ab410b726d31b3345f4370bb49f1636b70ef82d2330d8",
 }
-SPEAKER_HASH = "3955447b0499dc9e0a4541a895df08b03c69098eba4e56c02b5603e9f7f4fcbb"
-SEGMENT_HASH = "d5335de334a24470b1f0326f72e513c59e156308a78ba3e1626851f570696ce4"
 
 
 def digest(path):
@@ -99,7 +96,7 @@ def build_fixture(sources, destination):
     spans = {}
     for ident in order:
         start = len(short)
-        short.extend((int(sample) * 3 // 4 for sample in clips[ident]))
+        short.extend(int(sample) * 3 // 4 for sample in clips[ident])
         spans[ident] = (start / RATE, len(short) / RATE)
         short.extend(array.array("h", [0]) * (RATE * 2 // 5))
 
@@ -275,12 +272,9 @@ def model_directory(app_data):
 
 def check_prepared_models(app_data):
     model_dir = model_directory(app_data)
-    segmentation = model_dir / "powerset_fp32_tract.onnx"
-    if not segmentation.is_file() or digest(segmentation) != SEGMENT_HASH:
-        raise RuntimeError(f"Pre-provision the pinned segmentation model in {model_dir}")
-    speakers = [path for path in model_dir.iterdir() if path.is_file() and path.stat().st_size == 26_535_549]
-    if not any(digest(path) == SPEAKER_HASH for path in speakers):
-        raise RuntimeError(f"Pre-provision the pinned WeSpeaker model in {model_dir}")
+    if not model_dir.is_dir():
+        raise RuntimeError(f"Pre-provision the ASR model in {model_dir}")
+    UI.verify_community_assets(UI._community_bundle_directory(app_data), UI.COMMUNITY_ASSETS)
 
 
 def scratch_dirs(cache):

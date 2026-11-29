@@ -113,6 +113,7 @@ hiddenimports += onnx_h
 if not worker_only:
     datas.append((os.path.join(project_root, "assets", "icon.ico"), "."))
 datas.append((os.path.join(project_root, "licenses", "parakeet-rs-MIT.md"), "licenses"))
+datas.append((os.path.join(project_root, "licenses", "GigaAM-MIT.txt"), "licenses"))
 datas += collect_community_runtime_files(project_root, destination="_community_runtime")
 
 bundled_gigaam_dir = os.path.join(project_root, "models", "gigaam")

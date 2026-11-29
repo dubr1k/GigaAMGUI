@@ -156,7 +156,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
             estimated_transcription_ratio: не используется, оставлен для совместимости
             enable_diarization: включить диаризацию спикеров
             num_speakers: количество спикеров (если известно)
-            diarization_backend: backend диаризации (`onnx`, `pyannote` или `sortformer`)
+            diarization_backend: backend диаризации (`onnx`, `pyannote-community` или `sortformer`)
             audio_preprocessing_mode: подготовка аудио (`off`, `auto`, `light` или `denoise`)
             subtitle_options: правила пофразной разбивки SRT/VTT
             cancel_check: вызывается между стадиями, на строках прогресса ffmpeg
@@ -266,6 +266,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
             from .diarization.names import normalize_diarization_backend
 
             self._active_diarization_backend = normalize_diarization_backend(diarization_backend)
+            result["diarization"]["backend"] = self._active_diarization_backend
             self._progress_plan = ProgressPlan(has_diarization=enable_diarization)
             self._update_progress("preparing", 0.0, total_seconds=media_duration, processed_seconds=0.0)
 

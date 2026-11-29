@@ -11,7 +11,9 @@ use std::path::Path;
 use crate::{
     app::App,
     i18n::{t, tf, Lang},
-    options::{backend_is_supported, is_model, AUDIO_MODES, DIARIZATION_BACKENDS, ONNX_PROVIDERS},
+    options::{
+        backend_is_supported, is_model, normalize_diarization_backend, AUDIO_MODES, ONNX_PROVIDERS,
+    },
     theme::Theme,
 };
 
@@ -36,8 +38,8 @@ pub(crate) fn apply_settings(app: &mut App, settings: TuiSettings, lang_override
     if ONNX_PROVIDERS.contains(&settings.onnx_provider.as_str()) {
         app.onnx_provider = settings.onnx_provider;
     }
-    if DIARIZATION_BACKENDS.contains(&settings.diarization_backend.as_str()) {
-        app.diarization_backend = settings.diarization_backend;
+    if let Some(backend) = normalize_diarization_backend(&settings.diarization_backend) {
+        app.diarization_backend = backend.to_owned();
     }
     if is_model(&settings.model) {
         app.model = settings.model;

@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-DIARIZATION_BACKENDS = ("pyannote", "pyannote-community", "sortformer", "onnx")
+DIARIZATION_BACKENDS = ("pyannote-community", "sortformer", "onnx")
 _DIARIZATION_BACKEND_ALIASES = {
-    "pyannote": "pyannote",
+    # Existing settings and API clients used "pyannote" for the old model.
+    "pyannote": "pyannote-community",
     "pyannote-community": "pyannote-community",
     "sortformer": "sortformer",
     "nvidia": "sortformer",
@@ -14,7 +15,7 @@ _DIARIZATION_BACKEND_ALIASES = {
 
 def normalize_diarization_backend(backend: str | None) -> str:
     """Возвращает каноническое имя backend диаризации."""
-    normalized = str(backend or "pyannote").strip().lower()
+    normalized = str(backend or "pyannote-community").strip().lower()
     try:
         return _DIARIZATION_BACKEND_ALIASES[normalized]
     except KeyError as exc:

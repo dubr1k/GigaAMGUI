@@ -32,7 +32,6 @@ import soundfile as sf
 import torch
 import torchaudio
 
-
 # The existing proof producer owns the independently pinned public FP32 assets
 # and loads the public quantizer's validation and no-replace publication helpers.
 _BASE_SCRIPT = Path(__file__).resolve().parent / "int8_ci_bundle.py"

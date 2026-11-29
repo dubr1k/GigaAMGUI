@@ -49,6 +49,7 @@ datas = (
     runtime_d + onnx_d + live_d +
     [(os.path.join(project_root, 'src'), 'src'),
      (os.path.join(project_root, 'assets', 'icon.ico'), '.'),
+     (os.path.join(project_root, 'licenses', 'GigaAM-MIT.txt'), 'licenses'),
      (os.path.join(project_root, 'bin'), 'bin')]
 )
 

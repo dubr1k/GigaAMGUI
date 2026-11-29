@@ -184,6 +184,7 @@ def test_full_liquid_rejects_a_download_missing_a_required_file(tmp_path, monkey
 
 def test_direct_full_liquid_download_uses_local_dir_and_publishes_once(tmp_path, monkeypatch):
     import huggingface_hub
+
     from src.utils.model_cache import hf_repo_cache_name
 
     builder = _load_builder()
@@ -345,8 +346,9 @@ def test_full_liquid_copies_pinned_snapshots_and_keeps_onnx_assets(tmp_path, mon
     # The same resolver used by the frozen worker can find both precisions in
     # each copied snapshot without consulting the network.
     from onnx_asr.loader import create_asr_resolver
-    from src.core.asr.models import onnx_model_name, onnx_model_repo
+
     from src.core.asr.factory import create_backend
+    from src.core.asr.models import onnx_model_name, onnx_model_repo
     from src.core.asr.onnx_backend import OnnxBackend
     from src.utils import model_cache
 

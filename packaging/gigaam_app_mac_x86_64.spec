@@ -45,6 +45,7 @@ packages = [
     "soxr",
     "scipy",
     "onnxruntime",
+    "sentencepiece",
     "yt_dlp",
     "docx",
     "dotenv",
@@ -103,6 +104,7 @@ datas += collect_community_runtime_files(project_root, destination="_community_r
 datas += [
     (os.path.join(project_root, "assets", "icon.ico"), "."),
     (os.path.join(project_root, "licenses", "parakeet-rs-MIT.md"), "licenses"),
+    (os.path.join(project_root, "licenses", "GigaAM-MIT.txt"), "licenses"),
 ]
 
 bin_dir = os.path.join(project_root, "bin")

@@ -37,7 +37,6 @@ from .types import BackendCapabilities, TranscriptionSegment, TranscriptionWord,
 from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device
 
 
-
 def gigaam_checkpoint_files(revision: object) -> tuple[str, ...]:
     """Файлы, которые ``gigaam.load_model`` ищет в download_root для revision.
 

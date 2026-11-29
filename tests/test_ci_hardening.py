@@ -38,5 +38,11 @@ def test_every_checkout_drops_persisted_credentials():
         for index, line in enumerate(lines):
             if "uses: actions/checkout@" not in line:
                 continue
-            window = "\n".join(lines[index + 1 : index + 4])
-            assert "persist-credentials: false" in window, f"{path.name}:{index + 1}"
+            following = lines[index + 1 :]
+            end = next(
+                (i for i, value in enumerate(following) if re.match(r"^\s*-\s+(?:name|uses|run|id):", value)),
+                len(following),
+            )
+            assert re.search(r"^\s+persist-credentials:\s*false\s*$", "\n".join(following[:end]), re.M), (
+                f"{path.name}:{index + 1}"
+            )

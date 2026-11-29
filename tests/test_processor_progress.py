@@ -8,7 +8,6 @@ from src.core.processor import TranscriptionProcessor
 from src.core.progress import ProgressEvent
 from src.core.subtitles import SubtitleOptions
 
-
 _HF_TOKEN = "hf_test"
 
 
@@ -60,7 +59,7 @@ class DummyLoaderEmpty:
 
 
 class DummyDiarizationManager:
-    backend = "pyannote"
+    backend = "pyannote-community"
     hf_token = _HF_TOKEN
 
     def __init__(self):
@@ -81,7 +80,7 @@ class DummyDiarizationManager:
 
 
 class EmptyDiarizationManager:
-    backend = "pyannote"
+    backend = "pyannote-community"
     hf_token = _HF_TOKEN
 
     def __init__(self):
@@ -115,7 +114,7 @@ class DummyLoaderChunks:
 
 
 class FailingDiarizationManager:
-    backend = "pyannote"
+    backend = "pyannote-community"
     hf_token = _HF_TOKEN
 
     def diarize(self, audio_path, num_speakers=None, progress_callback=None):
@@ -511,12 +510,17 @@ def test_injected_pyannote_manager_is_replaced_after_token_change(monkeypatch):
     assert not calls
     monkeypatch.setenv("HF_TOKEN", "hf_changed")
     assert processor.diarization_manager is replacement_manager
-    assert calls == [("pyannote", "hf_changed")]
+    assert calls == [("pyannote-community", "hf_changed")]
 
 
-def test_missing_hf_token_is_exposed_in_result_metadata(monkeypatch, tmp_path):
+def test_legacy_pyannote_uses_local_community_without_hf_token(monkeypatch, tmp_path):
     path = _prepare_inputs(tmp_path)
-    processor = TranscriptionProcessor(DummyLoaderWithValue(), DummyStats())
+    manager = DummyDiarizationManager()
+    manager.hf_token = None
+    processor = TranscriptionProcessor(
+        DummyLoaderWithValue(), DummyStats(),
+        diarization_manager=manager, diarization_backend="pyannote",
+    )
     monkeypatch.delenv("HF_TOKEN", raising=False)
     monkeypatch.setattr(processor.audio_converter, "convert_to_wav", lambda *args, **kwargs: str(path))
     monkeypatch.setattr("src.core.processor.AudioConverter.get_media_duration", lambda _path: 3.0)
@@ -531,7 +535,7 @@ def test_missing_hf_token_is_exposed_in_result_metadata(monkeypatch, tmp_path):
     assert result["success"]
     assert result["diarization"] == {
         "requested": True,
-        "applied": False,
-        "backend": "pyannote",
-        "error": "Диаризация pyannote требует HuggingFace read-токен с префиксом hf_.",
+        "applied": True,
+        "backend": "pyannote-community",
+        "error": None,
     }

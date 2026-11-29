@@ -26,6 +26,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from src import __version__
+from src.config import DIARIZATION_BACKEND
 from src.services import mcp_backend
 from src.services.mcp_backend import BackendError, ProgressFn, TranscribeOptions
 
@@ -178,7 +179,7 @@ def build_server(backend, *, name: str = "GigaAM", version: str | None = None) -
         diarize: Annotated[bool, Field(description=(
             "Label speakers; enabled automatically for `format=\"diarized\"`."))] = False,
         diarization_backend: Annotated[DiarizationBackend, Field(description=(
-            "`pyannote`, `pyannote-community`, `sortformer` or `onnx`; Community-1 requires its separate runtime and gated model access."))] = "pyannote",
+            "`pyannote-community`, `sortformer` or `onnx`; `pyannote` is a legacy alias for Community-1. Community-1 uses a separate runtime and needs gated access to download."))] = DIARIZATION_BACKEND,
         num_speakers: Annotated[int | None, Field(description=(
             "Expected number of speakers (>= 1). Not supported with `sortformer`."))] = None,
         audio_preprocessing: Annotated[Preprocessing | None, Field(description=(

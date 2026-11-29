@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final
 
+from src.config import DIARIZATION_BACKEND
 from src.services import task_store, transcription_service
 from src.utils.atomic_json import load_json, save_json_atomic
 from web.state import WebState, state
@@ -53,7 +54,7 @@ class WebTaskStore:
                 "stage": "",
                 "output_formats": [],
                 "enable_diarization": False,
-                "diarization_backend": "pyannote",
+                "diarization_backend": DIARIZATION_BACKEND,
                 "num_speakers": None,
                 "user": user,
                 **asr_fields,

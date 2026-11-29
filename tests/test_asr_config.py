@@ -161,5 +161,36 @@ def test_unfrozen_checkout_keeps_auto_backend_defaults(monkeypatch):
 
         assert config.ONNX_ONLY_BUILD is False
         assert config.ASR_BACKEND == "auto"
-        assert config.DIARIZATION_BACKEND == "pyannote"
+        assert config.DIARIZATION_BACKEND == "onnx"
+    importlib.reload(config)
+
+
+@pytest.mark.parametrize(
+    ("platform_name", "machine", "configured", "expected"),
+    [
+        ("darwin", "arm64", None, "pyannote-community"),
+        ("linux", "x86_64", None, "pyannote-community"),
+        ("darwin", "x86_64", "pyannote", "pyannote-community"),
+        ("darwin", "arm64", "onnx", "onnx"),
+    ],
+)
+def test_diarization_default_and_legacy_environment_setting(monkeypatch, platform_name, machine, configured, expected):
+    import platform as platform_module
+
+    with monkeypatch.context() as env:
+        import dotenv
+
+        from src import data_paths
+
+        env.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
+        env.setattr(data_paths, "load_data_dir_selection", lambda **kwargs: None)
+        env.delattr(sys, "frozen", raising=False)
+        env.setattr(sys, "platform", platform_name)
+        env.setattr(platform_module, "machine", lambda: machine)
+        if configured is None:
+            env.delenv("DIARIZATION_BACKEND", raising=False)
+        else:
+            env.setenv("DIARIZATION_BACKEND", configured)
+        importlib.reload(config)
+        assert config.DIARIZATION_BACKEND == expected
     importlib.reload(config)

@@ -11,16 +11,15 @@ from collections.abc import Callable, Iterable
 from src.core.asr.models import (
     ONNX_ASR_MODELS,
     onnx_model_name,
-    onnx_model_repo,
     validate_asr_model,
 )
+from src.core.asr.onnx_loading import asr_model_location
 from src.core.asr.onnx_provider import (
     available_onnx_providers,
     onnx_session_providers,
     resolve_onnx_providers,
 )
 from src.data_paths import apply_data_dir
-from src.utils.model_cache import onnx_model_location
 
 DEFAULT_ONNX_MODELS = tuple(ONNX_ASR_MODELS)
 
@@ -60,7 +59,7 @@ def download_onnx_models(
     failed: list[str] = []
     for requested in models:
         model = validate_asr_model(requested)
-        location = onnx_model_location(onnx_model_repo(model), root=model_dir, accept_flat_root=True)
+        location = asr_model_location(model, root=model_dir)
         kwargs = {
             "path": location.path,
             "quantization": quantization,

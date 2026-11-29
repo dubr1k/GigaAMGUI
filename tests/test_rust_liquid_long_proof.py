@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "rust_liquid_long_ui_proof", ROOT / "packaging/rust-liquid/long-ui-proof.py"
@@ -67,6 +66,17 @@ def community_test_assets(root):
         path.write_bytes(content)
         assets.append((path.name, relative, len(content), hashlib.sha256(content).hexdigest()))
     return tuple(assets)
+
+def test_long_proof_requires_the_verified_community_bundle(tmp_path, monkeypatch):
+    root = tmp_path / "app-data"
+    proof.model_directory(root).mkdir(parents=True)
+    bundle = proof.UI._community_bundle_directory(root)
+    assets = community_test_assets(bundle)
+    monkeypatch.setattr(proof.UI, "COMMUNITY_ASSETS", assets)
+    proof.check_prepared_models(root)
+    (bundle / "tract/embedding.onnx").write_bytes(b"corrupted")
+    with pytest.raises(RuntimeError, match="wrong size|SHA-256 mismatch"):
+        proof.check_prepared_models(root)
 
 
 def test_community_download_proof_verifies_all_files(tmp_path):

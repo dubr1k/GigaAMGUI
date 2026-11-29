@@ -19,10 +19,14 @@ def test_diarization_protocol_is_structural():
     assert isinstance(_Backend(), DiarizationBackend)
 
 
-def test_legacy_manager_satisfies_protocol_without_loading_model():
-    from src.utils.diarization import DiarizationManager
+def test_public_manager_is_community_without_loading_model():
+    from src.utils import DiarizationManager
+    from src.utils.diarization import DiarizationManager as DirectManager
 
-    assert isinstance(DiarizationManager(hf_token="hf_test", device="cpu"), DiarizationBackend)
+    manager = DiarizationManager(hf_token="hf_test", device="cpu")
+    assert DiarizationManager is DirectManager
+    assert isinstance(manager, DiarizationBackend)
+    assert manager.backend == "pyannote-community"
 
 
 def test_factory_routes_onnx_without_loading_legacy_stack():

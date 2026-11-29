@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from src.core.diarization import pyannote_backend
+from src.core.diarization import community_backend, pyannote_backend
 from src.core.model_preparation import (
     ModelPreparationPlan,
     PreparationError,
@@ -13,7 +13,6 @@ from src.core.model_preparation import (
     PreparationStep,
 )
 from src.core.processor import TranscriptionProcessor
-from src.utils import diarization
 
 
 class _Stats:
@@ -24,15 +23,16 @@ def test_processor_recreates_manager_when_hf_token_changes(monkeypatch):
     created = []
 
     class FakeManager:
-        def __init__(self, hf_token, device):
+        backend = "pyannote-community"
+
+        def __init__(self, hf_token, device, model_dir=None):
             self.hf_token = hf_token
             self.device = device
             created.append(self)
 
-    # Фабрика создаёт pyannote-менеджер из core.diarization.pyannote_backend.
-    monkeypatch.setattr(pyannote_backend, "DiarizationManager", FakeManager)
+    monkeypatch.setattr(community_backend, "CommunityDiarizationManager", FakeManager)
     monkeypatch.setenv("HF_TOKEN", "hf_first")
-    processor = TranscriptionProcessor(object(), _Stats())
+    processor = TranscriptionProcessor(object(), _Stats(), diarization_backend="pyannote")
 
     first = processor.diarization_manager
     monkeypatch.setenv("HF_TOKEN", "hf_second")
@@ -116,7 +116,7 @@ def test_pipeline_uses_runtime_token_for_all_huggingface_downloads(monkeypatch):
             return self
 
     _install_pipeline_dependencies(monkeypatch, FakePipeline)
-    manager = diarization.DiarizationManager(hf_token="hf_runtime", device="cpu")
+    manager = pyannote_backend.DiarizationManager(hf_token="hf_runtime", device="cpu")
 
     assert manager._load_pipeline() is not None
     assert calls == [("pyannote/speaker-diarization-3.1", "hf_runtime", "hf_runtime")]
@@ -134,7 +134,7 @@ def test_pipeline_preserves_internal_type_error_without_legacy_retry(monkeypatch
 
     _install_pipeline_dependencies(monkeypatch, FakePipeline)
     monkeypatch.setattr(pyannote_backend, "diagnose_hf_access", lambda _token: "all repos OK")
-    manager = diarization.DiarizationManager(hf_token="hf_runtime", device="cpu")
+    manager = pyannote_backend.DiarizationManager(hf_token="hf_runtime", device="cpu")
 
     with pytest.raises(ValueError, match="missing packaged pipeline component"):
         manager._load_pipeline()
@@ -145,7 +145,7 @@ def test_pipeline_preserves_internal_type_error_without_legacy_retry(monkeypatch
 def test_pyannote_prepare_eagerly_loads_pipeline(monkeypatch):
     pipeline = object()
     events = []
-    manager = diarization.DiarizationManager(hf_token="hf_test", device="cpu")
+    manager = pyannote_backend.DiarizationManager(hf_token="hf_test", device="cpu")
     monkeypatch.setattr(manager, "_load_pipeline", lambda: pipeline)
 
     prepared = manager.prepare(
@@ -171,7 +171,7 @@ def test_pipeline_reports_the_dependency_that_breaks_pyannote_import(monkeypatch
             name="_soundfile",
         ),
     )
-    manager = diarization.DiarizationManager(hf_token="hf_runtime", device="cpu")
+    manager = pyannote_backend.DiarizationManager(hf_token="hf_runtime", device="cpu")
     plan = ModelPreparationPlan([PreparationStep("diarization", manager.prepare)])
 
     with pytest.raises(PreparationError) as raised:
@@ -192,7 +192,7 @@ def test_pipeline_names_pinned_requirements_when_pyannote_is_missing(monkeypatch
         "pyannote.audio",
         ModuleNotFoundError("No module named 'pyannote.audio'", name="pyannote.audio"),
     )
-    manager = diarization.DiarizationManager(hf_token="hf_runtime", device="cpu")
+    manager = pyannote_backend.DiarizationManager(hf_token="hf_runtime", device="cpu")
 
     with pytest.raises(ImportError) as raised:
         manager._load_pipeline()

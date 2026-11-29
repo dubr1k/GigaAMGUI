@@ -179,15 +179,25 @@ ONNX_ONLY_BUILD = bool(
 # офлайн-вариант. Явная настройка пользователя по-прежнему главнее.
 _DEFAULT_ASR_BACKEND = "onnx" if (BUNDLED_MODELS_DIR or ONNX_ONLY_BUILD) else "auto"
 ASR_BACKEND = validate_backend_name(os.getenv("ASR_BACKEND", _DEFAULT_ASR_BACKEND))
-# По той же причине диаризация по умолчанию тоже ONNX: pyannote требует torch
-# и токен HuggingFace, которых в офлайн-наборе нет.
-_DEFAULT_DIARIZATION_BACKEND = "onnx" if (BUNDLED_MODELS_DIR or ONNX_ONLY_BUILD) else "pyannote"
+# Офлайн-сборки и Intel macOS сохраняют автономную ONNX-диаризацию:
+# отдельный runtime Community-1 автоматически на Intel macOS не ставится.
+_DEFAULT_DIARIZATION_BACKEND = (
+    "onnx"
+    if (
+        BUNDLED_MODELS_DIR
+        or ONNX_ONLY_BUILD
+        or (sys.platform == "darwin" and platform.machine().lower() in {"x86_64", "amd64"})
+    )
+    else "pyannote-community"
+)
 DIARIZATION_BACKEND = (
     os.getenv("DIARIZATION_BACKEND", _DEFAULT_DIARIZATION_BACKEND)
     .strip()
     .lower()
-    or "pyannote"
+    or _DEFAULT_DIARIZATION_BACKEND
 )
+if DIARIZATION_BACKEND == "pyannote":
+    DIARIZATION_BACKEND = "pyannote-community"
 ASR_MODEL = os.getenv("ASR_MODEL", MODEL_REVISION)
 ASR_ALLOW_FALLBACK = parse_bool(os.getenv("ASR_ALLOW_FALLBACK"), default=True)
 ASR_SEGMENTATION_MODE = os.getenv("ASR_SEGMENTATION_MODE", "vad").strip().lower()

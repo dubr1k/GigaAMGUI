@@ -111,25 +111,8 @@ class FilesMixin:
         super().keyPressEvent(event)
 
     def _toggle_diarization(self, state):
-        if self._diarization_prompt_open:
-            return
         enabling = (state == Qt.CheckState.Checked.value)
-        backend = self.combo_diarization_backend.currentData() or "pyannote"
-        if enabling and backend == "pyannote" and not os.getenv("HF_TOKEN", "").startswith("hf_"):
-            self._diarization_prompt_open = True
-            self.cb_diarization.setEnabled(False)
-            try:
-                if not self._show_hf_token_dialog():
-                    self.cb_diarization.blockSignals(True)
-                    self.cb_diarization.setChecked(False)
-                    self.cb_diarization.blockSignals(False)
-                    self.enable_diarization = False
-                    self.entry_num_speakers.setEnabled(False)
-                    self._sync_diarization_format_controls(controls_enabled=True)
-                    return
-            finally:
-                self.cb_diarization.setEnabled(True)
-                self._diarization_prompt_open = False
+        backend = self.combo_diarization_backend.currentData() or "pyannote-community"
         self.enable_diarization = enabling
         self.diarization_backend = backend
         self._update_diarization_backend_controls()
@@ -141,20 +124,14 @@ class FilesMixin:
             self.log("Диаризация спикеров: ВЫКЛЮЧЕНА")
 
     def _change_diarization_backend(self, _index=None):
-        self.diarization_backend = self.combo_diarization_backend.currentData() or "pyannote"
+        self.diarization_backend = self.combo_diarization_backend.currentData() or "pyannote-community"
         if self.diarization_backend == "sortformer":
             self.entry_num_speakers.setValue(0)
-        if (
-            self.enable_diarization
-            and self.diarization_backend == "pyannote"
-            and not os.getenv("HF_TOKEN", "").startswith("hf_")
-        ):
-            self.cb_diarization.setChecked(False)
         self._update_diarization_backend_controls()
 
     def _update_diarization_backend_controls(self):
         is_sortformer = self.diarization_backend == "sortformer"
-        is_pyannote = self.diarization_backend in ("pyannote", "pyannote-community")
+        is_pyannote = self.diarization_backend == "pyannote-community"
         is_onnx = self.diarization_backend == "onnx"
         self.btn_hf_token.setEnabled(is_pyannote and not self.is_processing)
         self.entry_num_speakers.setEnabled(
@@ -174,11 +151,6 @@ class FilesMixin:
             else self._t(
                 "Community-1: отдельный runtime; токен нужен для загрузки, локальная модель работает без него",
                 "Community-1: separate runtime; a token is required to download, not for a local model",
-            )
-            if self.diarization_backend == "pyannote-community"
-            else self._t(
-                "Pyannote: автоопределение спикеров (требуется HF_TOKEN)",
-                "Pyannote: automatic speaker detection (HF_TOKEN required)",
             )
         )
 
@@ -449,28 +421,24 @@ class FilesMixin:
         dlg.setMinimumWidth(self._px(520))
         layout = QVBoxLayout(dlg)
         layout.setSpacing(self._px(10))
-        community = self.combo_diarization_backend.currentData() == "pyannote-community"
-        repos = (
-            ("pyannote/speaker-diarization-community-1",)
-            if community
-            else ("pyannote/speaker-diarization-3.1", "pyannote/segmentation-3.0")
-        )
-        links = "".join(
-            f"&nbsp;&nbsp;&nbsp;<a href='https://huggingface.co/{repo}'>{repo}</a><br>"
-            for repo in repos
+        links = (
+            "&nbsp;&nbsp;&nbsp;<a href='https://huggingface.co/pyannote/speaker-diarization-community-1'>"
+            "pyannote/speaker-diarization-community-1</a><br>"
         )
         info = QLabel(
             self._t(
-                "<b>Диаризация спикеров требует HuggingFace токен</b><br><br>"
+                "<b>Для загрузки Community-1 нужен HuggingFace токен</b><br>"
+                "Для локальной или уже закэшированной модели токен не обязателен.<br><br>"
                 "1. Создайте аккаунт на <a href='https://huggingface.co'>huggingface.co</a><br>"
                 "2. Получите токен: <a href='https://huggingface.co/settings/tokens'>huggingface.co/settings/tokens</a><br>"
-                "3. Примите условия доступа к моделям:<br>"
+                "3. Примите условия доступа к модели:<br>"
                 f"{links}<br>"
                 "Вставьте ваш токен ниже (начинается с <b>hf_</b>):",
-                "<b>Speaker diarization requires a HuggingFace token</b><br><br>"
+                "<b>Downloading Community-1 requires a HuggingFace token</b><br>"
+                "A local or already cached model does not require a token.<br><br>"
                 "1. Create an account at <a href='https://huggingface.co'>huggingface.co</a><br>"
                 "2. Get a token: <a href='https://huggingface.co/settings/tokens'>huggingface.co/settings/tokens</a><br>"
-                "3. Accept the access terms for the models:<br>"
+                "3. Accept the access terms for the model:<br>"
                 f"{links}<br>"
                 "Paste your token below (it starts with <b>hf_</b>):"
             )

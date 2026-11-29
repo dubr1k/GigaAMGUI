@@ -9,7 +9,6 @@ import urllib.parse
 import zipfile
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("rust_liquid_release_gate", ROOT / "scripts/rust_liquid_release_gate.py")
 gate = importlib.util.module_from_spec(SPEC)

@@ -21,17 +21,19 @@ def _isolate_environment(monkeypatch, request):
             monkeypatch.delenv(name, raising=False)
 
 
-def test_community_factory_is_distinct_from_legacy_and_onnx_model_dir(tmp_path):
+@pytest.mark.parametrize("backend", ["pyannote-community", "pyannote"])
+def test_community_factory_migrates_old_name_and_keeps_onnx_model_dir_separate(tmp_path, backend):
     snapshot = tmp_path / "community"
     manager = create_diarization_backend(
-        "pyannote-community",
+        backend,
         hf_token="test-token",
         device="cpu",
         model_dir=str(tmp_path / "onnx"),
         community_model_dir=str(snapshot),
     )
     assert normalize_diarization_backend("pyannote-community") == "pyannote-community"
-    assert normalize_diarization_backend(None) == "pyannote"
+    assert normalize_diarization_backend(None) == "pyannote-community"
+    assert normalize_diarization_backend("pyannote") == "pyannote-community"
     assert manager.backend == "pyannote-community"
     assert isinstance(manager, DiarizationBackend)
     assert manager.model_dir == snapshot

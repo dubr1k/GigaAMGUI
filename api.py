@@ -30,7 +30,7 @@ warnings.filterwarnings("ignore", category=UserWarning)
 
 # Импорты проекта
 from src import __version__
-from src.config import HF_TOKEN, SUPPORTED_FORMATS
+from src.config import DIARIZATION_BACKEND, HF_TOKEN, SUPPORTED_FORMATS
 from src.core.model_loader import ModelLoader
 from src.services import (  # noqa: I001
     file_policy,
@@ -435,7 +435,7 @@ async def create_transcription(
     known_speaker_references: list[str] | None = Form(None, alias="known_speaker_references[]"),
     # --- GigaAM extensions ---
     diarize: str | None = Form(None, description="GigaAM extension: speaker diarization"),
-    diarization_backend: str = Form("pyannote", description="GigaAM extension: pyannote | sortformer"),
+    diarization_backend: str = Form(DIARIZATION_BACKEND, description="GigaAM extension: pyannote-community | sortformer | onnx (pyannote is a legacy alias)"),
     num_speakers: int | None = Form(None, ge=1, description="GigaAM extension"),
     asr_backend: str | None = Form(None, description="GigaAM extension: auto | pytorch | onnx | mlx"),
     onnx_provider: str | None = Form(None, description="GigaAM extension"),

@@ -37,6 +37,7 @@ gigaam_d,       gigaam_b,       gigaam_h       = collect_required('gigaam')
 hf_d,           hf_b,           hf_h           = collect_required('huggingface_hub')
 safetensors_d,  safetensors_b,  safetensors_h  = collect_required('safetensors')
 tokenizers_d,   tokenizers_b,   tokenizers_h   = collect_required('tokenizers')
+sentencepiece_d, sentencepiece_b, sentencepiece_h = collect_required('sentencepiece')
 pyqt6_d,        pyqt6_b,        pyqt6_h        = collect_required('PyQt6')
 einops_d,       einops_b,       einops_h       = collect_required('einops')
 omegaconf_d,    omegaconf_b,    omegaconf_h    = collect_required('omegaconf')
@@ -47,12 +48,13 @@ ptl_d,          ptl_b,          ptl_h          = collect_required('pytorch_light
 
 datas = list(
     transformers_d + gigaam_d + hf_d +
-    safetensors_d + tokenizers_d +
+    safetensors_d + tokenizers_d + sentencepiece_d +
     pyqt6_d + einops_d + omegaconf_d + accelerate_d + pyannote_d + lightning_d + ptl_d +
     runtime_d + onnx_d + live_d +
     [(os.path.join(project_root, 'src'), 'src'),
      (os.path.join(project_root, 'assets', 'icon.ico'), '.'),
-     (os.path.join(project_root, 'licenses', 'parakeet-rs-MIT.md'), 'licenses')]
+     (os.path.join(project_root, 'licenses', 'parakeet-rs-MIT.md'), 'licenses'),
+     (os.path.join(project_root, 'licenses', 'GigaAM-MIT.txt'), 'licenses')]
 )
 datas.append((os.path.join(project_root, "requirements-community.txt"), "src/core/diarization"))
 
@@ -87,7 +89,7 @@ for _libdir in [os.path.join(sys.base_prefix, 'Library', 'bin'),
 
 binaries = (
     transformers_b + gigaam_b + hf_b +
-    safetensors_b + tokenizers_b +
+    safetensors_b + tokenizers_b + sentencepiece_b +
     pyqt6_b + einops_b + omegaconf_b + accelerate_b + pyannote_b + lightning_b + ptl_b +
     runtime_b + onnx_b + live_b +
     _extra_bins
@@ -95,7 +97,7 @@ binaries = (
 
 hiddenimports = list(set(
     transformers_h + gigaam_h + hf_h +
-    safetensors_h + tokenizers_h +
+    safetensors_h + tokenizers_h + sentencepiece_h +
     pyqt6_h + einops_h + omegaconf_h + accelerate_h + pyannote_h + lightning_h + ptl_h +
     runtime_h + onnx_h + live_h + [
     'gigaam',

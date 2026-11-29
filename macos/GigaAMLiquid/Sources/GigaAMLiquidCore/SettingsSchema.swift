@@ -16,7 +16,23 @@ public enum SettingsSchema {
         #endif
     }
     public static let onnxProviders = ["auto", "cpu", "cuda", "tensorrt", "coreml", "directml"]
-    public static let diarizationEngines = ["pyannote", "onnx", "sortformer", "pyannote-community"]
+    public static let diarizationEngines = ["pyannote-community", "onnx", "sortformer"]
+    /// The automatic Community-1 runtime install is not supported on Intel macOS.
+    public static var availableDiarizationEngines: [String] {
+        #if arch(x86_64)
+        return ["onnx"] + diarizationEngines.filter { $0 != "onnx" }
+        #else
+        return diarizationEngines
+        #endif
+    }
+
+    /// Old pyannote settings now select Community-1; explicit other choices survive.
+    public static func diarizationEngine(stored: String?, offline: Bool = false) -> String {
+        if stored == "pyannote" { return "pyannote-community" }
+        if let stored, diarizationEngines.contains(stored) { return stored }
+        if offline { return "onnx" }
+        return availableDiarizationEngines[0]
+    }
     public static let audioPreprocessing = ["auto", "off", "light", "denoise"]
     /// Subtitle block lines and characters per line, as popup titles.
     public static let subtitleLines = ["2", "1", "3", "4"]

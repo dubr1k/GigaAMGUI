@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 /// Persistence.swift). Members used across those files are internal.
 final class AppController: NSObject, NSApplicationDelegate {
     let defaults = UserDefaults.standard
+    lazy var offlineModelsAvailable = (try? PythonRuntime.resolve())?.environment["HF_HUB_OFFLINE"] == "1"
     var window: NSWindow!
     private var mainSurface: GlassView!
     private var pageTitle: NSTextField!

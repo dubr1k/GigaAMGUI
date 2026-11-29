@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from src.config import DIARIZATION_BACKEND
 from src.live.asr import asr_scheduler_factory
 from src.live.asr_backend import LazyModelBackend
 from src.live.capture.push import PushCaptureAdapter
@@ -95,7 +96,7 @@ class LiveWorkerService:
             self._error("live_start", f"Unknown diarization mode: {command.get('diarization_mode')!r}")
             return
         self._sample_rate = int(command.get("sample_rate") or 16_000)
-        diarization_backend = str(command.get("diarization_backend") or "pyannote")
+        diarization_backend = str(command.get("diarization_backend") or DIARIZATION_BACKEND)
         record_mic = bool(command.get("record_mic", True))
         record_system = bool(command.get("record_system", True))
         settings = LiveSettings.for_sources(

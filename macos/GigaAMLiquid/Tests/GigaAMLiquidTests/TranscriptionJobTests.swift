@@ -84,6 +84,12 @@ import Testing
         let hello = worker.received.first
         #expect(hello?["client"] as? String == "liquid")
         #expect(hello?["features"] as? [String] == ["compact_completed"])
+        let start = worker.received.first { $0["type"] as? String == "start" }
+        #if arch(x86_64)
+        #expect(start?["diarization_backend"] as? String == "onnx")
+        #else
+        #expect(start?["diarization_backend"] as? String == "pyannote-community")
+        #endif
         // file_completed stays full: the transcript and the JSON tab come from it.
         let result = log.events.compactMap { if case .fileCompleted(let result) = $0 { return result } else { return nil } }.first
         #expect(result?.transcript == "Тестовый транскрипт")

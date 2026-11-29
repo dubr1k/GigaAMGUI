@@ -97,7 +97,9 @@ def test_models_list_shape(client):
     body = client.get("/v1/models", headers=BEARER).json()
     assert body["object"] == "list"
     ids = [m["id"] for m in body["data"]]
-    assert ids == ["v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc"]
+    assert ids == [
+        "v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt"
+    ]
     default = body["data"][0]
     assert default["object"] == "model" and default["owned_by"] == "gigaam" and default["created"] == 0
     assert default["default"] is True and "whisper-1" in default["aliases"]
@@ -315,10 +317,17 @@ def test_bad_asr_backend_400(client, fake_processor):
     assert r.status_code == 400 and _error(r)["param"] == "asr_backend"
 
 
-def test_diarization_without_hf_token_503(client, fake_processor, monkeypatch):
+@pytest.mark.parametrize("backend", [None, "pyannote", "pyannote-community"])
+def test_community_diarization_without_hf_token_reaches_processor(client, fake_processor, monkeypatch, backend):
     monkeypatch.setattr(api, "HF_TOKEN", "")
-    r = _post(client, {"diarize": "true"})
-    assert r.status_code == 503 and _error(r)["code"] == "diarization_unavailable"
+    data = {"diarize": "true"}
+    if backend is not None:
+        data["diarization_backend"] = backend
+    r = _post(client, data)
+    assert r.status_code == 200
+    assert fake_processor.calls[-1]["diarization_backend"] == (
+        api.DIARIZATION_BACKEND if backend is None else "pyannote-community"
+    )
 
 
 def test_processor_failure_is_server_error_and_cleans_up(client, fake_processor, monkeypatch):

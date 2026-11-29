@@ -9,15 +9,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_rust_liquid_int8_ci_bundle import _make_source, _pin_fixture, _save_graph
+
 np = pytest.importorskip("numpy")
 onnx = pytest.importorskip("onnx")
 pytest.importorskip("onnxruntime")
 sf = pytest.importorskip("soundfile")
 torch = pytest.importorskip("torch")
 torchaudio = pytest.importorskip("torchaudio")
-
-from tests.test_rust_liquid_int8_ci_bundle import _make_source, _pin_fixture, _save_graph
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / "packaging/rust-liquid/ami_int8_ci_bundle.py"
 

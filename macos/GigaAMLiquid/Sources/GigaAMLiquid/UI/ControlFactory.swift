@@ -274,8 +274,7 @@ extension AppController {
         let popup = GlassPopupButton()
         popup.cell = GlassPopupCell(textCell: "", pullsDown: false)
         popup.addItems(withTitles: values)
-        let stored = defaults.string(forKey: key)
-        if let stored, values.contains(stored) { popup.selectItem(withTitle: stored) }
+        popup.selectItem(withTitle: option(key, values: values))
         popup.target = self
         popup.action = #selector(popupChanged(_:))
         popup.identifier = NSUserInterfaceItemIdentifier(key)

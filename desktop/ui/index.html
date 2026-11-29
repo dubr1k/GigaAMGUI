@@ -79,18 +79,18 @@
                 <article class="card settings-card">
                   <h2>Настройки обработки</h2>
                   <label class="field"><span>Модель</span><select id="asr-model"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
-                  <label class="switch-row"><input id="asr-diarization" type="checkbox" /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
+                  <label class="switch-row"><input id="asr-diarization" type="checkbox" disabled /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
                   <label class="field" for="asr-diarization-model">
                     <span>Модель диаризации</span>
-                    <select id="asr-diarization-model" aria-describedby="asr-diarization-wespeaker-help" disabled>
-                      <option value="wespeaker_resnet34">WeSpeaker</option>
+                    <select id="asr-diarization-model" aria-describedby="asr-diarization-community-help" disabled>
                       <option value="pyannote-community">pyannote Community-1</option>
+                      <option value="wespeaker_resnet34">WeSpeaker</option>
                     </select>
                   </label>
-                  <p id="asr-diarization-wespeaker-help" class="muted">WeSpeaker: дополнительная модель загружается при необходимости.</p>
-                  <div id="asr-diarization-community-help" hidden>
+                  <p id="asr-diarization-wespeaker-help" class="muted" hidden>WeSpeaker: дополнительная модель загружается при необходимости.</p>
+                  <div id="asr-diarization-community-help">
                     <div class="field">
-                      <p class="muted">Экспериментально, только Windows и Linux; качество разделения говорящих может быть нестабильным. При первой обработке с выбранной Community-1 закреплённая версия модели FP32 загружается автоматически — требуется интернет.</p>
+                      <p class="muted">Community-1 поддерживается в Rust Liquid для Windows и Linux; качество разделения говорящих может быть нестабильным. При первой обработке закреплённая версия модели FP32 загружается автоматически — требуется интернет.</p>
                       <p class="muted">Возможное наложение помечается [SPEAKER_OVERLAP]: участники не перечисляются, отдельные голоса и тексты не восстанавливаются.</p>
                       <details class="muted">
                         <summary>Расположение и ручная подготовка пакета</summary>

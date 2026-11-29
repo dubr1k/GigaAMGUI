@@ -35,7 +35,7 @@ Russian speech-to-text transcription for audio and video powered by **GigaAM-v3*
 - With diarization, SRT names a speaker only when the speaker changes
   (`Спикер №1:`), while VTT keeps a standard `<v Спикер №1>` voice span on every
   cue.
-- Selectable diarization through `pyannote`, ONNX PyAnnote + WeSpeaker, or NVIDIA Streaming Sortformer v2.1.
+- Selectable diarization through `pyannote-community`, ONNX PyAnnote + WeSpeaker, or NVIDIA Streaming Sortformer v2.1.
 - Automatic quality diagnostics, conservative cleanup, and timeline-safe fallback.
 - MLX RNN-T on Apple Silicon; CPU, CUDA, Intel XPU, and MPS support.
 - LLM summaries, action items, and custom prompts.
@@ -55,13 +55,15 @@ python -m pip install -r requirements.txt
 ffmpeg -version
 ```
 
-### 2. Set a Hugging Face token
+### 2. Set a Hugging Face token for downloading Community-1
 
 ```env
 HF_TOKEN=your_huggingface_token_here
 ```
 
-For diarization, accept the terms for `pyannote/speaker-diarization-3.1` and `pyannote/segmentation-3.0`.
+Accept the terms for [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1). A local or already cached model does not require a token; ONNX and Sortformer do not require one.
+
+Community-1 is the normal Python default and installs its runtime separately on first use. Existing `pyannote` settings and commands now select Community-1. Offline builds and Intel macOS retain ONNX by default; automatic Community-1 runtime installation is not supported on Intel macOS. Rust Liquid defaults to Community-1 on Windows and Linux and retains WeSpeaker on other platforms.
 
 ### Optional: live capture
 
@@ -412,26 +414,74 @@ python cli.py --audio-preprocessing auto -f noisy.wav
 
 ## ASR backend
 
-On macOS Apple Silicon, `auto` uses [gigaam-mlx](https://github.com/aystream/gigaam-mlx) and falls back to PyTorch when necessary. On other platforms, `auto` currently keeps PyTorch as the validated default. The new `onnx` backend uses `onnx-asr==0.12.0`, does not import PyTorch, and supports CPU, CUDA, TensorRT, CoreML, and DirectML.
+On macOS Apple Silicon, `auto` uses [gigaam-mlx](https://github.com/aystream/gigaam-mlx) when supported and falls back to PyTorch; on macOS Intel it uses ONNX, and on other platforms it keeps PyTorch as the validated default. The ONNX backend uses `onnx-asr==0.12.0` for older models and a separate ONNX Runtime adapter for the newer exports; no PyTorch is needed for ONNX.
 
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), Russian
 and English) and `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 languages) use the original RNN-T weights and formatted `e2e` output. They
-require PyTorch: on Apple Silicon select `auto` or `pytorch`; explicit `mlx` and
-`onnx` do not support them. The Intel macOS bundle has no PyTorch and does not
-offer these models. The native Rust Windows/Linux interface uses a different
-engine and does not yet support them.
+21 languages) support PyTorch and ONNX, but not explicit MLX. Select `onnx`
+explicitly unless using `auto` on macOS Intel. The native Rust Windows/Linux
+interface uses separate ONNX exports.
 
-The initial download includes 486,276,070 bytes of weights for v4 or
-1,574,765,402 bytes for multilingual v2, plus about 5.4 MB of supporting files.
-These repositories contain executable Transformers code; the application pins
-both code and weights to specific revisions. The offline archive does not
-include these models, so offline use requires a complete snapshot already in
-the cache. Dependencies include PyTorch, torchaudio, Transformers 4.x,
-sentencepiece, ONNX and ONNX Runtime; the ONNX package is not an ONNX backend
-for these models. Real-weight inference and the frozen macOS bundle still need
-verification.
+Python ONNX uses third-party INT8 encoder exports
+[guest363 v4](https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx)
+and [DonYin multilingual v2](https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx).
+Revisions and SHA-256 hashes are pinned; multilingual also downloads the pinned
+tokenizer from the original ai-sage repository. The initial downloads are about
+247 MB and 804 MB respectively. Offline use requires all corresponding files to
+be cached beforehand; the standard offline archive does not include them. Both
+exports are MIT licensed (`licenses/GigaAM-MIT.txt`). Only `int8` and the unset
+value of `ONNX_QUANTIZATION` are supported for these exports. The v4 graph does
+not expose word timings, so only segment boundaries are available; multilingual
+provides token timings. Real-weight and frozen-bundle compatibility must still be
+verified on each target platform.
+
+The PyTorch path loads the original RNN-T weights with formatted `e2e` output:
+486,276,070 bytes for v4 or 1,574,765,402 bytes for multilingual v2, plus about
+5.4 MB of supporting files. These repositories contain executable Transformers
+code; the application pins both code and weights to specific revisions.
+
+**Real-model source and frozen smoke.** From the repository root, with the
+Python runtime requirements and `pytest` installed, use a fresh temporary cache.
+The first command downloads about 1.1 GB from public Hugging Face repositories;
+no token is needed. The test is a short correctness smoke, not a WER benchmark.
+It checks actual pinned files, CPU inference on `liquid_smoke.wav`, and v4
+segment-only versus multilingual word timestamps:
+
+```bash
+set -e
+unset HF_TOKEN HUGGING_FACE_HUB_TOKEN HUGGINGFACE_HUB_TOKEN HF_TOKEN_PATH
+unset HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HF_HUB_CACHE HUGGINGFACE_HUB_CACHE TRANSFORMERS_CACHE
+export ASR_SMOKE_HOME="$(python -c 'import os,tempfile; print(tempfile.mkdtemp(prefix="gigaam-asr-", dir=os.getenv("RUNNER_TEMP") or None))')"
+export GIGAAM_DATA_DIR="$ASR_SMOKE_HOME/data" GIGAAM_CONFIG_DIR="$ASR_SMOKE_HOME/config"
+export HF_HOME="$ASR_SMOKE_HOME/hf" ONNX_MODEL_DIR="$ASR_SMOKE_HOME/onnx"
+export HF_HUB_DISABLE_IMPLICIT_TOKEN=1 ASR_SEGMENTATION_MODE=fixed_chunks AUDIO_PREPROCESSING_MODE=off
+python download_models.py --backend onnx --provider cpu --skip-vad \
+  --model-dir "$ONNX_MODEL_DIR" --model v4_rnnt --model multilingual_v2_rnnt
+export HF_HUB_OFFLINE=1
+GIGAAM_TEST_REAL_ONNX=1 python -m pytest -q \
+  tests/test_zapformer_onnx.py::test_real_pinned_model_on_speech_when_requested
+```
+
+For the actual PyInstaller portable application, run the same cached models
+through its frozen JSONL worker, on each target OS/architecture. In the existing
+GitHub Actions portable build matrix this can be a bash step immediately after
+`Build (PyInstaller, portable spec)` with `BIN="${{ matrix.built }}"`:
+
+```bash
+# Keep the temporary environment and offline cache from the preceding block.
+: "${BIN:?Set BIN to the built portable executable}"
+for model in v4_rnnt multilingual_v2_rnnt; do
+  python scripts/native_worker_smoke.py "$BIN" tests/fixtures/liquid_smoke.wav \
+    "$ASR_SMOKE_HOME/frozen-$model" --backend onnx --model "$model"
+done
+```
+
+The worker smoke requires a successful completion and non-empty transcript,
+but does not measure accuracy. It uses provider `auto`; a CPU-only runner proves
+CPU execution, not CUDA/CoreML compatibility. Check accelerated providers
+separately on suitable hardware. Give this CI step an outer job timeout: the
+worker helper's own timeout does not interrupt a blocked stdout read.
 
 Portable 1.3.1 builds align ONNX acceleration with the selected device:
 
@@ -513,13 +563,13 @@ ONNX diarization is also available without PyTorch or an HF token:
 python cli.py --backend onnx --diarize --diarization-backend onnx -f audio.wav
 ```
 
-It preserves overlapping-speech powerset classes, extracts WeSpeaker embeddings, and performs constrained clustering. Pyannote and Sortformer remain validated fallback backends; ONNX becomes the default only after the local WER/CER and DER/JER quality gates pass. Native Windows always routes Sortformer through ONNX without NeMo. Linux/macOS use native NeMo when it is installed and otherwise select portable ONNX automatically. ONNX Sortformer uses CUDA→CPU on Windows/Linux and CoreML→CPU on macOS.
+It preserves overlapping-speech powerset classes, extracts WeSpeaker embeddings, and performs constrained clustering. Native Windows always routes Sortformer through ONNX without NeMo. Linux/macOS use native NeMo when it is installed and otherwise select portable ONNX automatically. ONNX Sortformer uses CUDA→CPU on Windows/Linux and CoreML→CPU on macOS.
 
 Run comparisons on a local licensed corpus:
 
 ```bash
 python scripts/benchmark_asr_backends.py corpus/asr.json --backend onnx --backend pytorch --output asr-metrics.json
-python scripts/benchmark_diarization_backends.py corpus/diarization.json --backend onnx --backend pyannote --output diarization-metrics.json
+python scripts/benchmark_diarization_backends.py corpus/diarization.json --backend onnx --backend pyannote-community --output diarization-metrics.json
 ```
 
 ## Offline builds

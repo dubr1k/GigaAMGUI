@@ -20,7 +20,6 @@ import torch
 from huggingface_hub import snapshot_download
 from transformers import AutoModel
 
-
 MODELS = {
     "v4": (
         "ai-sage/GigaAM-v4",

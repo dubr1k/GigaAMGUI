@@ -35,7 +35,6 @@ import shutil
 from importlib import metadata
 from pathlib import Path
 
-
 PINNED_PACKAGES = {
     "numpy": "2.2.6",
     "onnx": "1.19.1",

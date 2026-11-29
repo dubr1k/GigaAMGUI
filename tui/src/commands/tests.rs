@@ -351,14 +351,23 @@ fn subtitle_commands_validate_and_update_limits() {
 }
 
 #[test]
-fn diarization_backend_command_offers_both_backends() {
+fn diarization_backend_command_offers_current_backends() {
     let mut app = crate::test_support::ready_app();
 
     assert!(open_command_menu(&mut app, "/diarization-backend"));
     assert_eq!(
         command_menu_options(&app),
-        vec!["pyannote", "pyannote-community", "onnx", "sortformer", BACK_MENU_OPTION]
+        vec!["pyannote-community", "onnx", "sortformer", BACK_MENU_OPTION,]
     );
+}
+
+#[test]
+fn legacy_diarization_command_selects_community() {
+    let _config = isolated_config_dir();
+    let mut app = crate::test_support::ready_app();
+    app.input.replace("/diarization-backend pyannote".into());
+    run_command(&mut app);
+    assert_eq!(app.diarization_backend, "pyannote-community");
 }
 
 #[test]

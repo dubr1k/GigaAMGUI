@@ -44,7 +44,7 @@ const I18N = {
         diarizationBackend: 'Движок:',
         speakersCount: 'Кол-во спикеров:',
         speakersAutoPlaceholder: 'Пусто = авто',
-        diarizationHint: 'Автоматическое определение спикеров (требуется HF_TOKEN)',
+        diarizationHint: 'Community-1: отдельный runtime; токен нужен для загрузки, локальная модель работает без него',
         cardFormats: '4. Форматы вывода',
         subtitleSentenceSplit: 'Разбивать по предложениям',
         subtitleMaxLines: 'Строк в блоке:',
@@ -134,7 +134,7 @@ const I18N = {
         diarizationBackend: 'Backend:',
         speakersCount: 'Speakers count:',
         speakersAutoPlaceholder: 'Empty = auto',
-        diarizationHint: 'Automatic speaker detection (HF_TOKEN required)',
+        diarizationHint: 'Community-1: separate runtime; a token is required to download, not for a local model',
         cardFormats: '4. Output formats',
         subtitleSentenceSplit: 'Split by sentences',
         subtitleMaxLines: 'Lines per cue:',
@@ -354,6 +354,11 @@ async function loadAsrOptions() {
             backend.value = data.defaults.asr_backend;
             model.value = data.defaults.asr_model;
             provider.value = data.defaults.onnx_provider;
+            const diarization = document.getElementById('diarization-backend');
+            if ([...diarization.options].some(option => option.value === data.diarization_default)) {
+                diarization.value = data.diarization_default;
+                diarization.dispatchEvent(new Event('change'));
+            }
         }
     } catch (e) {
         addLog(`${currentLang === 'ru' ? 'Настройки ASR недоступны' : 'ASR settings unavailable'}: ${e}`, 'error');

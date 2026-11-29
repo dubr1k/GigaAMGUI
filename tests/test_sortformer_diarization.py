@@ -16,8 +16,8 @@ class _Stats:
 
 
 def test_normalize_diarization_backend_accepts_public_aliases():
-    assert diarization.normalize_diarization_backend(None) == "pyannote"
-    assert diarization.normalize_diarization_backend("pyannote") == "pyannote"
+    assert diarization.normalize_diarization_backend(None) == "pyannote-community"
+    assert diarization.normalize_diarization_backend("pyannote") == "pyannote-community"
     assert diarization.normalize_diarization_backend("nvidia") == "sortformer"
     assert diarization.normalize_diarization_backend("sortformer") == "sortformer"
     assert diarization.normalize_diarization_backend("onnx") == "onnx"

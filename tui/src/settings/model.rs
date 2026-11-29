@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::theme::DEFAULT_THEME;
+use crate::{options::DEFAULT_DIARIZATION_BACKEND, theme::DEFAULT_THEME};
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(default)]
@@ -49,7 +49,7 @@ impl Default for TuiSettings {
             mouse: true,
             backend: "auto".into(),
             onnx_provider: "auto".into(),
-            diarization_backend: "pyannote".into(),
+            diarization_backend: DEFAULT_DIARIZATION_BACKEND.into(),
             model: "v3_e2e_rnnt".into(),
             subtitle_sentence_split: true,
             subtitle_max_lines: 2,

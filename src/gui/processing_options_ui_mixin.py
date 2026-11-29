@@ -57,7 +57,7 @@ class ProcessingOptionsUiMixin:
         token_row = QHBoxLayout()
         token_row.setSpacing(self._px(12))
         self.cb_diarization = QCheckBox("Включить диаризацию спикеров")
-        self.cb_diarization.setToolTip("Определять, кто из спикеров говорит (нужен HF_TOKEN)")
+        self.cb_diarization.setToolTip("Определять, кто из спикеров говорит")
         self.cb_diarization.stateChanged.connect(self._toggle_diarization)
         token_row.addWidget(self.cb_diarization)
         token_row.addStretch()
@@ -73,7 +73,6 @@ class ProcessingOptionsUiMixin:
         self.lbl_diarization_backend = QLabel("Движок:")
         backend_layout.addWidget(self.lbl_diarization_backend)
         self.combo_diarization_backend = QComboBox()
-        self.combo_diarization_backend.addItem("Pyannote 3.1", "pyannote")
         self.combo_diarization_backend.addItem("Pyannote Community-1", "pyannote-community")
         self.combo_diarization_backend.addItem("ONNX (PyAnnote + WeSpeaker)", "onnx")
         self.combo_diarization_backend.addItem("NVIDIA Sortformer v2.1", "sortformer")
@@ -101,7 +100,7 @@ class ProcessingOptionsUiMixin:
         speakers_layout.addStretch()
         layout.addLayout(speakers_layout)
 
-        self.lbl_diarization_info = QLabel("Автоматическое определение спикеров (требуется HF_TOKEN)")
+        self.lbl_diarization_info = QLabel("Community-1: отдельный runtime; токен нужен для загрузки модели")
         self.lbl_diarization_info.setStyleSheet(
             self._transparent_label_style(self._colors()["text_mute2"], font_pt=9)
         )
@@ -114,7 +113,7 @@ class ProcessingOptionsUiMixin:
         if not hasattr(self, "grp_diarization"):
             return
         self.cb_diarization.setText("Вкл. диаризацию" if is_ru else "Enable diarization")
-        self.cb_diarization.setToolTip("Определять, кто из спикеров говорит (нужен HF_TOKEN)" if is_ru else "Detect which speaker is talking (HF_TOKEN required)")
+        self.cb_diarization.setToolTip("Определять, кто из спикеров говорит" if is_ru else "Detect which speaker is talking")
         self.btn_hf_token.setText("HF")
         self.btn_hf_token.setToolTip("Открыть настройку токена HuggingFace для диаризации" if is_ru else "Open the HuggingFace token setting for diarization")
         self.lbl_audio_preprocessing_mode.setText("Режим:" if is_ru else "Mode:")

@@ -27,8 +27,23 @@ pub(crate) const ONNX_PROVIDERS: [&str; 6] =
 
 pub(crate) const AUDIO_MODES: [&str; 4] = ["auto", "off", "light", "denoise"];
 
-pub(crate) const DIARIZATION_BACKENDS: [&str; 4] =
-    ["pyannote", "pyannote-community", "onnx", "sortformer"];
+pub(crate) const DIARIZATION_BACKENDS: [&str; 3] = ["pyannote-community", "onnx", "sortformer"];
+
+pub(crate) const DEFAULT_DIARIZATION_BACKEND: &str =
+    if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        "onnx"
+    } else {
+        "pyannote-community"
+    };
+
+/// Preserve old desktop settings and commands without exposing a second choice.
+pub(crate) fn normalize_diarization_backend(value: &str) -> Option<&str> {
+    match value {
+        "pyannote" => Some("pyannote-community"),
+        value if DIARIZATION_BACKENDS.contains(&value) => Some(value),
+        _ => None,
+    }
+}
 
 /// The `/speakers` menu: automatic or a fixed count.
 pub(crate) const SPEAKER_CHOICES: [&str; 9] = ["auto", "1", "2", "3", "4", "5", "6", "7", "8"];

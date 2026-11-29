@@ -15,10 +15,9 @@ import stat
 from pathlib import Path
 
 import onnx
+from export import MIT_LICENSE, MODELS
 from google.protobuf.descriptor import FieldDescriptor
 from onnx import TensorProto
-
-from export import MIT_LICENSE, MODELS
 
 MAX_PART = 1_900_000_000
 MAX_PARTS = 128

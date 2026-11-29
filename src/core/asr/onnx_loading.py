@@ -15,6 +15,23 @@ from pathlib import Path
 from typing import Any
 
 
+def asr_model_location(model: str, *, root: str | Path | None):
+    """Resolve a model root, including flat Zapformer exports without config.json."""
+    from ...utils.model_cache import OnnxModelLocation, onnx_model_location
+    from .models import onnx_model_name, onnx_model_repo
+    from .zapformer_onnx import EXPORTS
+
+    name = onnx_model_name(model)
+    if name in EXPORTS:
+        if root is not None and any(
+            asset.filename.endswith(".onnx") and (Path(root) / asset.filename).is_file()
+            for asset in EXPORTS[name]
+        ):
+            return OnnxModelLocation(Path(root))
+        return onnx_model_location(onnx_model_repo(model), root=root)
+    return onnx_model_location(onnx_model_repo(model), root=root, accept_flat_root=True)
+
+
 def load_asr_model(
     model: str,
     path: str | Path | None = None,
@@ -24,6 +41,12 @@ def load_asr_model(
     providers: list[str] | None = None,
     preprocessor_config: dict | None = None,
 ) -> Any:
+    from .zapformer_onnx import EXPORTS, load_zapformer  # noqa: PLC0415
+
+    if model in EXPORTS:
+        return load_zapformer(
+            model, path=path, offline=offline, quantization=quantization, providers=providers
+        )
     if offline is None:
         import onnx_asr  # noqa: PLC0415
 

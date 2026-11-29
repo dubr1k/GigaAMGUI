@@ -1,9 +1,9 @@
 """Atomic, isolated Community-1 environment preparation."""
 
 import json
-import subprocess
 import runpy
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import aiofiles
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
 
-from src.config import MEDIA_EXTENSIONS, OUTPUT_FORMATS
+from src.config import DIARIZATION_BACKEND, MEDIA_EXTENSIONS, OUTPUT_FORMATS
 from src.core.asr.models import ASR_MODELS
 from src.core.subtitles import SubtitleOptions
 from src.services import file_policy, transcription_service
@@ -100,6 +100,7 @@ async def get_asr_options(user: str = Depends(auth.require_auth)):
         "backends": transcription_service.available_asr_backends(),
         "models": ASR_MODELS,
         "onnx_providers": list(transcription_service.ONNX_PROVIDERS),
+        "diarization_default": DIARIZATION_BACKEND,
         "defaults": transcription_service.normalize_asr_selection(state.model_loader).as_dict(),
         "active": state.model_loader.diagnostics(),
     }
@@ -201,7 +202,7 @@ async def upload_files(
     files: list[UploadFile] = File(...),
     output_formats: str = Form("txt,txt_timecodes"),
     enable_diarization: bool = Form(False),
-    diarization_backend: str = Form("pyannote"),
+    diarization_backend: str = Form(DIARIZATION_BACKEND),
     num_speakers: str = Form(""),
     asr_backend: str = Form(""),
     asr_model: str = Form(""),
@@ -276,7 +277,7 @@ async def download_from_url(
     url: str = Form(...),
     output_formats: str = Form("txt,txt_timecodes"),
     enable_diarization: bool = Form(False),
-    diarization_backend: str = Form("pyannote"),
+    diarization_backend: str = Form(DIARIZATION_BACKEND),
     num_speakers: str = Form(""),
     asr_backend: str = Form(""),
     asr_model: str = Form(""),

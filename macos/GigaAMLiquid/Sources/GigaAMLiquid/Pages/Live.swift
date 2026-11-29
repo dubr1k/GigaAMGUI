@@ -21,7 +21,7 @@ extension AppController {
         let diarizationMode = popup(SettingsSchema.liveDiarizationModes.map(\.title), key: "live.diarizationMode")
         diarizationMode.toolTip = L10n.text("Оценка спикеров во время записи пока недоступна: спикеры размечаются после остановки.")
         sourceBody.addArrangedSubview(compactField("Диаризация", control: diarizationMode))
-        sourceBody.addArrangedSubview(compactField("Движок", control: popup(SettingsSchema.diarizationEngines, key: "live.diarizationEngine")))
+        sourceBody.addArrangedSubview(compactField("Движок", control: popup(SettingsSchema.availableDiarizationEngines, key: "live.diarizationEngine")))
         source.heightAnchor.constraint(equalToConstant: 306).isActive = true
 
         let recorder = card("Запись")
@@ -206,7 +206,7 @@ extension AppController {
         let device = defaults.string(forKey: "live.microphone") ?? "default"
         settings.microphoneDeviceID = device == "default" ? nil : device
         settings.diarizationMode = SettingsSchema.liveDiarizationMode(stored: defaults.string(forKey: "live.diarizationMode"))
-        settings.diarizationBackend = option("live.diarizationEngine", values: SettingsSchema.diarizationEngines)
+        settings.diarizationBackend = option("live.diarizationEngine", values: SettingsSchema.availableDiarizationEngines)
         settings.recordMic = enabledOption("live.recordMic", defaultValue: true)
         settings.recordSystem = enabledOption("live.recordSystem", defaultValue: false)
         settings.exports = liveExports

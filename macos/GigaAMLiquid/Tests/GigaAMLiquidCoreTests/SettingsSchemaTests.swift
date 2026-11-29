@@ -5,7 +5,23 @@ import Testing
     @Test func storedChoiceIsKeptOnlyWhenItIsOneOfTheChoices() {
         #expect(SettingsSchema.choice("onnx", in: SettingsSchema.backends) == "onnx")
         #expect(SettingsSchema.choice("gpu", in: SettingsSchema.backends) == "auto")
-        #expect(SettingsSchema.choice(nil, in: SettingsSchema.diarizationEngines) == "pyannote")
+        #expect(SettingsSchema.choice(nil, in: SettingsSchema.diarizationEngines) == "pyannote-community")
+    }
+
+    @Test func diarizationChoiceMigratesLegacySettingsAndKeepsOtherBackends() {
+        #expect(!SettingsSchema.diarizationEngines.contains("pyannote"))
+        #expect(SettingsSchema.diarizationEngine(stored: "pyannote") == "pyannote-community")
+        #expect(SettingsSchema.diarizationEngine(stored: "pyannote-community") == "pyannote-community")
+        #expect(SettingsSchema.diarizationEngine(stored: "onnx") == "onnx")
+        #expect(SettingsSchema.diarizationEngine(stored: "sortformer") == "sortformer")
+        #expect(SettingsSchema.diarizationEngine(stored: nil, offline: true) == "onnx")
+        #expect(SettingsSchema.diarizationEngine(stored: "unknown", offline: true) == "onnx")
+        #expect(SettingsSchema.diarizationEngine(stored: "pyannote", offline: true) == "pyannote-community")
+        #if arch(x86_64)
+        #expect(SettingsSchema.diarizationEngine(stored: nil) == "onnx")
+        #else
+        #expect(SettingsSchema.diarizationEngine(stored: nil) == "pyannote-community")
+        #endif
     }
 
     /// No diarization backend implements live estimates; the worker reports the

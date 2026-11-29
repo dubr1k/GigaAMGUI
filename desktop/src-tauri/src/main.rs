@@ -18,6 +18,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             asr::list_models,
+            asr::default_diarization_model,
             asr::transcribe,
             asr::cancel_transcription,
             llm::llm_process,

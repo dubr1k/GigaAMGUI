@@ -241,6 +241,27 @@ def test_overlap_chunks_remove_repeated_text_and_words(tmp_path):
     assert len(model.recognize_calls) == 2
 
 
+def test_v4_overlap_stitches_text_without_inventing_word_timestamps(tmp_path):
+    wav_path = tmp_path / "v4-overlap.wav"
+    sf.write(wav_path, np.zeros(25 * 16000, dtype=np.float32), 16000)
+    model = _FakeTimestampModel([
+        SimpleNamespace(text="первая общая фраза", tokens=None, timestamps=None),
+        SimpleNamespace(text="общая фраза финал", tokens=None, timestamps=None),
+    ])
+    backend = OnnxBackend(
+        model="v4_rnnt", segmentation_mode="overlap_chunks",
+        model_factory=lambda *args, **kwargs: model,
+        available_provider_probe=lambda: ("CPUExecutionProvider",),
+    )
+    assert backend.load()
+
+    segments = backend.transcribe_longform(str(wav_path))
+
+    assert [segment["transcription"] for segment in segments] == ["первая общая фраза", "финал"]
+    assert all("words" not in segment for segment in segments)
+    assert len(model.recognize_calls) == 2
+
+
 def test_overlap_chunks_bound_issue_33_words_to_nominal_timeline(tmp_path, monkeypatch):
     wav_path = tmp_path / "issue-33.wav"
     sf.write(wav_path, np.zeros(20 * 16000, dtype=np.float32), 16000)

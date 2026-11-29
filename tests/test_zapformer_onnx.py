@@ -1,0 +1,258 @@
+"""Exercise the public ONNX backend with real small ORT graphs and tokenizers.
+
+The fixtures are deliberately tiny; they check the graph interface and data flow,
+not the accuracy or provider compatibility of the published model weights.
+"""
+
+import hashlib
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+from src.core.asr import zapformer_onnx
+from src.core.asr.onnx_backend import OnnxBackend
+
+
+@pytest.fixture(params=["v4_rnnt", "multilingual_v2_rnnt"])
+def tiny_export(request, tmp_path, monkeypatch):
+    onnx = pytest.importorskip("onnx")
+    pytest.importorskip("onnxruntime")
+    spm = pytest.importorskip("sentencepiece")
+    from onnx import TensorProto, helper, numpy_helper
+
+    from src.core.asr.models import onnx_model_name
+    from src.utils import model_cache
+
+    model = request.param
+    name = onnx_model_name(model)
+    multilingual = model == "multilingual_v2_rnnt"
+    root = tmp_path / "models"
+    directory = root / name.replace("/", "--")
+    directory.mkdir(parents=True)
+
+    corpus = tmp_path / "corpus.txt"
+    corpus.write_text(("hello world\ngoodbye world\n" * 20), encoding="utf-8")
+    prefix = str(tmp_path / "tokenizer")
+    spm.SentencePieceTrainer.train(
+        input=str(corpus), model_prefix=prefix, model_type="word", vocab_size=12,
+        hard_vocab_limit=False, bos_id=-1, eos_id=-1, minloglevel=2,
+    )
+    tokenizer = spm.SentencePieceProcessor(model_file=prefix + ".model")
+    tokenizer_name = "e2e_tokenizer.model" if multilingual else "rnnt_e2e_tokenizer.model"
+    (directory / tokenizer_name).write_bytes(Path(prefix + ".model").read_bytes())
+    if multilingual:
+        lines = [f"{tokenizer.id_to_piece(i)} {i}" for i in range(tokenizer.get_piece_size())]
+        lines.append(f"<blk> {tokenizer.get_piece_size()}")
+        (directory / "multilingual_v2_rnnt_e2e_vocab.txt").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
+
+    def constant(name, value):
+        return helper.make_node("Constant", [], [name], value=numpy_helper.from_array(np.asarray(value)))
+
+    heads = 2 if multilingual else 1
+    encoder_inputs = [
+        helper.make_tensor_value_info("audio_signal", TensorProto.FLOAT, [1, 64, "frames"]),
+        helper.make_tensor_value_info("length", TensorProto.INT64, [1]),
+    ]
+    nodes = [
+        constant("encoded_len", np.array([8], dtype=np.int64)),
+        helper.make_node("ReduceMean", ["audio_signal"], ["mean"], keepdims=0),
+    ]
+    if multilingual:
+        encoder_inputs.append(helper.make_tensor_value_info("language_vector", TensorProto.FLOAT, [1, 32]))
+        nodes += [
+            constant("slot", np.array(0, dtype=np.int64)),
+            constant("one", np.array(1.0, dtype=np.float32)),
+            constant("silence", np.array(-20.0, dtype=np.float32)),
+            helper.make_node("Gather", ["language_vector", "slot"], ["auto_slot"], axis=1),
+            helper.make_node("ReduceSum", ["auto_slot"], ["auto_value"], keepdims=0),
+            helper.make_node("Equal", ["auto_value", "one"], ["auto_enabled"]),
+            helper.make_node("Where", ["auto_enabled", "mean", "silence"], ["score"]),
+        ]
+    else:
+        nodes.append(helper.make_node("Identity", ["mean"], ["score"]))
+    nodes += [
+        constant("template", np.ones((heads, 1, 8, 320), dtype=np.float32)),
+        helper.make_node("Mul", ["score", "template"], ["head"]),
+    ]
+    encoder_outputs = [
+        helper.make_tensor_value_info("encoded_len", TensorProto.INT64, [1]),
+        helper.make_tensor_value_info("head", TensorProto.FLOAT, [heads, 1, 8, 320]),
+    ]
+    graph = helper.make_graph(nodes, "encoder", encoder_inputs, encoder_outputs)
+    encoder = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
+    encoder_name = "multilingual_v2_rnnt_encoder.int8.onnx" if multilingual else "rnnt_encoder.onnx"
+    onnx.save(encoder, directory / encoder_name)
+
+    good = tokenizer.encode("hello world", out_type=int)
+    quiet = tokenizer.encode("goodbye world", out_type=int)
+    assert len(good) == len(quiet) == 2
+    good_rows = np.full((2, heads, 1), -1, dtype=np.int64)
+    quiet_rows = good_rows.copy()
+    good_rows[:, 0, 0] = good
+    quiet_rows[:, 0, 0] = quiet
+    advance_nodes = [
+        constant("threshold", np.array(-10.0, dtype=np.float32)),
+        constant("good", good_rows),
+        constant("quiet", quiet_rows),
+        helper.make_node("ReduceMean", ["projected"], ["score"], keepdims=0),
+        helper.make_node("Greater", ["score", "threshold"], ["speech"]),
+        helper.make_node("Where", ["speech", "good", "quiet"], ["tokens"]),
+    ]
+    advance_outputs = [helper.make_tensor_value_info("tokens", TensorProto.INT64, [2, heads, 1])]
+    if multilingual:
+        frames = np.full((2, heads, 1), -1, dtype=np.int64)
+        frames[:, 0, 0] = [2, 5]
+        advance_nodes.append(constant("token_frames", frames))
+        advance_outputs.append(helper.make_tensor_value_info("token_frames", TensorProto.INT64, [2, heads, 1]))
+    graph = helper.make_graph(
+        advance_nodes, "advance",
+        [helper.make_tensor_value_info("projected", TensorProto.FLOAT, [heads, 1, 8, 320]),
+         helper.make_tensor_value_info("lengths", TensorProto.INT64, [1])],
+        advance_outputs,
+    )
+    advance = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
+    advance_name = "multilingual_v2_rnnt_advance.onnx" if multilingual else "rnnt_advance.onnx"
+    onnx.save(advance, directory / advance_name)
+
+    specs = tuple(
+        replace(asset, sha256=hashlib.sha256((directory / asset.filename).read_bytes()).hexdigest())
+        for asset in zapformer_onnx.EXPORTS[name]
+    )
+    monkeypatch.setitem(zapformer_onnx.EXPORTS, name, specs)
+    monkeypatch.setattr(model_cache, "resolve_bundled_snapshot", lambda *_a, **_kw: None)
+    monkeypatch.setattr(model_cache, "hf_repo_is_cached", lambda *_a, **_kw: False)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    return model, root, directory
+
+
+def make_backend(model, root):
+    return OnnxBackend(
+        model=model, provider="cpu", model_dir=str(root), segmentation_mode="fixed_chunks",
+        available_provider_probe=lambda: ("CPUExecutionProvider",),
+    )
+
+
+def test_real_frontend_encoder_decoder_and_longform(tiny_export, tmp_path):
+    model, root, _directory = tiny_export
+    backend = make_backend(model, root)
+    assert backend.load()
+    assert backend.capabilities().quantization == "int8"
+    rng = np.random.default_rng(42)
+    audio = rng.normal(0, 0.2, 32_000).astype(np.float32)
+    path = tmp_path / "speech.wav"
+    sf.write(path, audio, 16_000, subtype="FLOAT")
+    segments = backend.transcribe_longform(str(path))
+    assert len(segments) == 1
+    assert segments[0]["transcription"] == "hello world"
+    assert segments[0]["boundaries"] == (0.0, 2.0)
+    if model == "v4_rnnt":
+        assert "words" not in segments[0]
+    else:
+        assert [word["text"] for word in segments[0]["words"]] == ["hello", "world"]
+        assert segments[0]["words"][0]["start"] == pytest.approx(0.08)
+        assert segments[0]["words"][1]["start"] == pytest.approx(0.2)
+    # The output comes from actual frontend values, not a canned model response.
+    silent = backend.transcribe_window(np.zeros(16_000, dtype=np.float32), 16_000, 0)
+    assert silent[0]["transcription"] == "goodbye world"
+
+
+def test_corrupt_or_missing_local_asset_fails_closed(tiny_export):
+    model, root, directory = tiny_export
+    asset = zapformer_onnx.EXPORTS[zapformer_onnx._V4 if model == "v4_rnnt" else zapformer_onnx._MULTI][0]
+    path = directory / asset.filename
+    path.write_bytes(b"not the pinned graph")
+    logs = []
+    assert not make_backend(model, root).load(logger=logs.append)
+    assert any("SHA-256" in line for line in logs)
+    path.unlink()
+    # A flat directory is a complete user-supplied export, never a network target.
+    logs.clear()
+    assert not make_backend(model, directory).load(logger=logs.append)
+    assert any("Missing ONNX model file" in line for line in logs)
+
+
+def test_non_int8_quantization_is_rejected(tiny_export):
+    model, root, _directory = tiny_export
+    backend = OnnxBackend(model=model, provider="cpu", quantization="fp16", model_dir=str(root),
+                          available_provider_probe=lambda: ("CPUExecutionProvider",))
+    logs = []
+    assert not backend.load(logger=logs.append)
+    assert any("INT8" in line for line in logs)
+
+
+def test_managed_download_pins_all_assets_and_reuses_them_offline(tiny_export, tmp_path, monkeypatch):
+    import shutil
+
+    import huggingface_hub
+
+    from src.core.asr.models import onnx_model_name
+
+    model, _root, source = tiny_export
+    target_root = tmp_path / "downloaded"
+    calls = []
+
+    def download(*, repo_id, revision, filename, local_dir, local_files_only):
+        calls.append((repo_id, revision, filename, local_files_only))
+        destination = Path(local_dir) / filename
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / filename, destination)
+        return str(destination)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    assert make_backend(model, target_root).load()
+    expected = zapformer_onnx.EXPORTS[onnx_model_name(model)]
+    assert calls == [(a.repo, a.revision, a.filename, False) for a in expected]
+
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda **_kwargs: pytest.fail("network requested"))
+    backend = make_backend(model, target_root)
+    assert backend.load()
+    result = backend.transcribe_window(np.zeros(16_000, dtype=np.float32), 16_000, 0)
+    assert result[0]["transcription"] == "goodbye world"
+
+
+def test_download_command_loads_selected_export(tiny_export):
+    from download_models import download_onnx_models
+
+    model, root, _directory = tiny_export
+    downloaded, failed = download_onnx_models(
+        [model], model_dir=str(root), provider="cpu",
+        available_provider_probe=lambda: ("CPUExecutionProvider",),
+    )
+    assert downloaded == [model]
+    assert failed == []
+
+
+def test_frozen_and_tui_requirements_include_sentencepiece():
+    portable = Path("packaging/gigaam_app_portable.spec").read_text(encoding="utf-8")
+    intel = Path("packaging/gigaam_app_mac_x86_64.spec").read_text(encoding="utf-8")
+    assert "collect_required('sentencepiece')" in portable
+    assert '"sentencepiece"' in intel
+    for requirement in ("requirements.txt", "requirements-tui.txt", "requirements-macos-x86_64.txt"):
+        assert "sentencepiece==0.2.1" in Path(requirement).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
+def test_real_pinned_model_on_speech_when_requested(model):
+    import os
+
+    if os.environ.get("GIGAAM_TEST_REAL_ONNX") != "1":
+        pytest.skip("set GIGAAM_TEST_REAL_ONNX=1 to run the real pinned graphs")
+    backend = OnnxBackend(
+        model=model, provider="cpu", model_dir=os.environ.get("ONNX_MODEL_DIR"),
+        segmentation_mode="fixed_chunks",
+    )
+    logs = []
+    assert backend.load(logger=logs.append), "\n".join(logs)
+    segments = backend.transcribe_longform("tests/fixtures/liquid_smoke.wav")
+    assert segments and any(segment["transcription"].strip() for segment in segments)
+    if model == "v4_rnnt":
+        assert all("words" not in segment for segment in segments)
+    else:
+        assert any(segment.get("words") for segment in segments)

@@ -122,11 +122,12 @@ def _full_liquid_model_specs():
 def fetch_full_liquid_models(source_hub: Path) -> None:
     """Download the pinned extra model files, not other revisions or repository assets."""
     from huggingface_hub import snapshot_download
+
     from src.core.asr.models import snapshot_missing_files
     from src.utils.model_cache import hf_repo_cache_name
 
     for repo_id, revision, files in _full_liquid_model_specs():
-        def download() -> None:
+        def download(repo_id=repo_id, revision=revision, files=files) -> None:
             snapshot_download(
                 repo_id=repo_id,
                 revision=revision,
@@ -171,6 +172,7 @@ def _copy_full_liquid_models(source_hub: Path, target_hub: Path) -> None:
 def _validate_base_offline_models(target_hub: Path) -> None:
     """Check the existing ONNX chain with the same offline resolvers as the worker."""
     from onnx_asr.loader import create_asr_resolver, create_se_resolver, create_vad_resolver
+
     from src.utils.model_cache import _resolve_snapshot_from_hub
 
     models = (
@@ -219,6 +221,7 @@ def copy_without_blobs(source_hub: Path, target_hub: Path, *, include_transforme
 def build_full_liquid_direct(source_hub: Path, target_hub: Path) -> int:
     """Stage baseline and pinned extras once, publishing the complete hub atomically."""
     from huggingface_hub import snapshot_download
+
     from src.core.asr.models import snapshot_missing_files
     from src.utils.model_cache import hf_repo_cache_name
 
@@ -233,7 +236,7 @@ def build_full_liquid_direct(source_hub: Path, target_hub: Path) -> int:
         for repo_id, revision, files in _full_liquid_model_specs():
             snapshot = staged_hub / hf_repo_cache_name(repo_id) / "snapshots" / revision
 
-            def download() -> None:
+            def download(repo_id=repo_id, revision=revision, files=files, snapshot=snapshot) -> None:
                 snapshot_download(
                     repo_id=repo_id,
                     revision=revision,

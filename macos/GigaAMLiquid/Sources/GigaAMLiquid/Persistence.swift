@@ -5,7 +5,11 @@ import GigaAMLiquidCore
 /// its identifier (secrets go to the Keychain through SecureStore).
 extension AppController {
     func option(_ key: String, values: [String]) -> String {
-        SettingsSchema.choice(defaults.string(forKey: key), in: values)
+        let stored = defaults.string(forKey: key)
+        if key == "settings.diarizationEngine" || key == "live.diarizationEngine" {
+            return SettingsSchema.diarizationEngine(stored: stored, offline: offlineModelsAvailable)
+        }
+        return SettingsSchema.choice(stored, in: values)
     }
 
     func enabledOption(_ key: String, defaultValue: Bool) -> Bool {

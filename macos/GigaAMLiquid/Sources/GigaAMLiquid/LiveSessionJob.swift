@@ -6,7 +6,7 @@ struct LiveSessionSettings {
     var sources: [LiveSource]
     var microphoneDeviceID: String?
     var diarizationMode = "off"
-    var diarizationBackend = "pyannote"
+    var diarizationBackend = SettingsSchema.diarizationEngine(stored: nil)
     var recordMic = true
     var recordSystem = true
     var exports: [String: Any] = ["txt": true]

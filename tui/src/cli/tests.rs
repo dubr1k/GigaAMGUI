@@ -98,6 +98,38 @@ fn headless_transcribe_args_override_settings() {
 }
 
 #[test]
+fn headless_legacy_diarization_alias_and_setting_use_community() {
+    let args = |values: &[&str]| values.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let HeadlessCommand::Transcribe(parsed) = parse_headless_args(&args(&[
+        "transcribe",
+        "/tmp/a.wav",
+        "--diarization-backend",
+        "pyannote",
+    ]))
+    .unwrap() else {
+        panic!("transcribe")
+    };
+    assert_eq!(
+        parsed.diarization_backend.as_deref(),
+        Some("pyannote-community")
+    );
+
+    let settings = TuiSettings {
+        diarization_backend: "pyannote".into(),
+        ..TuiSettings::default()
+    };
+    let HeadlessCommand::Transcribe(defaults) =
+        parse_headless_args(&args(&["transcribe", "/tmp/a.wav"])).unwrap()
+    else {
+        panic!("transcribe")
+    };
+    assert_eq!(
+        headless_start_payload(&settings, &defaults)["diarization_backend"],
+        "pyannote-community"
+    );
+}
+
+#[test]
 fn headless_args_reject_unknown_flags_and_missing_files() {
     let args = |list: &[&str]| list.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     assert!(parse_headless_args(&args(&["transcribe"]))
