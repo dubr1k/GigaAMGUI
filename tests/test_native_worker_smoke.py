@@ -1,6 +1,8 @@
 import base64
 import io
 import json
+import subprocess
+import sys
 from array import array
 from pathlib import Path
 
@@ -97,3 +99,27 @@ def test_worker_start_message_contains_requested_model(tmp_path, monkeypatch, li
     start = json.loads(process.stdin.sent.splitlines()[0])
     assert start["type"] == ("live_start" if live else "start")
     assert start["model"] == model
+
+
+def test_worker_utf8_output_is_decoded_under_non_utf8_locale(tmp_path, monkeypatch, capfd):
+    output = tmp_path / "output"
+    output.mkdir()
+    clip = tmp_path / "clip.wav"
+    clip.touch()
+    (output / "clip.txt").write_text("speech", encoding="utf-8")
+    lines = (
+        json.dumps({"type": "log", "message": "Привет"}, ensure_ascii=False) + "\n"
+        + json.dumps({"type": "completed", "success": True}) + "\n"
+    ).encode("utf-8")
+    original_popen = subprocess.Popen
+    monkeypatch.setattr(subprocess, "_text_encoding", lambda: "cp1252")
+    monkeypatch.setattr(
+        native_worker_smoke.subprocess,
+        "Popen",
+        lambda _args, **kwargs: original_popen(
+            [sys.executable, "-c", f"import sys; sys.stdin.readline(); sys.stdout.buffer.write({lines!r}); sys.stdout.flush()"],
+            **kwargs,
+        ),
+    )
+    assert native_worker_smoke.run_smoke(tmp_path / "worker", clip, output) == 0
+    assert "Привет" in capfd.readouterr().out

@@ -68,6 +68,7 @@ def run_smoke(
         cwd=companion.parent,
         env=env,
         text=True,
+        encoding="utf-8",
         bufsize=1,
     )
     assert proc.stdin is not None and proc.stdout is not None
@@ -209,6 +210,7 @@ def run_live_smoke(
         cwd=companion.parent,
         env=env,
         text=True,
+        encoding="utf-8",
         bufsize=1,
     )
     assert proc.stdin is not None and proc.stdout is not None

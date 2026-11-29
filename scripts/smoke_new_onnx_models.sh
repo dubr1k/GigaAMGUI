@@ -8,6 +8,7 @@ unset HF_HUB_OFFLINE TRANSFORMERS_OFFLINE HF_HUB_CACHE HUGGINGFACE_HUB_CACHE TRA
 export ASR_SMOKE_HOME="$RUNNER_TEMP/gigaam-new-onnx-smoke"
 export GIGAAM_DATA_DIR="$ASR_SMOKE_HOME/data" GIGAAM_CONFIG_DIR="$ASR_SMOKE_HOME/config"
 export HF_HOME="$ASR_SMOKE_HOME/hf" ONNX_MODEL_DIR="$ASR_SMOKE_HOME/onnx"
+export PYTHONIOENCODING=utf-8
 export HF_HUB_DISABLE_IMPLICIT_TOKEN=1 HF_HUB_DISABLE_XET=1 ASR_SEGMENTATION_MODE=fixed_chunks AUDIO_PREPROCESSING_MODE=off
 python download_models.py --backend onnx --provider cpu --skip-vad \
   --model-dir "$ONNX_MODEL_DIR" --model v4_rnnt --model multilingual_v2_rnnt
