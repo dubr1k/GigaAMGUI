@@ -32,6 +32,19 @@ from PyQt6.QtWidgets import (
 from ..core.asr.models import ASR_MODELS
 
 
+class _WrappingPathLabel(QLabel):
+    """Reserve the full wrapped height even inside a form-layout row."""
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setMinimumHeight(max(0, self.heightForWidth(event.size().width())))
+
+    def setText(self, text):
+        super().setText(text)
+        if self.width() > 0:
+            self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+
+
 class PreferencesMixin:
     """Build the desktop preferences surface."""
 
@@ -116,11 +129,11 @@ class PreferencesMixin:
         scroll.setWidget(content)
         return scroll, layout
 
-    def _form_row(self, form: QFormLayout, label, control: QWidget) -> None:
+    def _form_row(self, form: QFormLayout, label, control: QWidget | QHBoxLayout) -> None:
         label_widget = QLabel()
         self._settings_text(label_widget.setText, label)
         label_widget.setObjectName("settings_field_label")
-        if not control.objectName():
+        if isinstance(control, QWidget) and not control.objectName():
             control.setObjectName("settings_field_control")
         form.addRow(label_widget, control)
 
@@ -152,11 +165,9 @@ class PreferencesMixin:
         paths_title.setObjectName("settings_section_label")
         paths_title.setFont(self._font(11))
         form.addRow(paths_title)
-        data_control = QWidget()
-        data_control.setObjectName("settings_path_control")
-        data_row = QHBoxLayout(data_control)
+        data_row = QHBoxLayout()
         data_row.setContentsMargins(0, 0, 0, 0)
-        self.settings_data_dir_value = QLabel(os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default")))
+        self.settings_data_dir_value = _WrappingPathLabel(os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default")))
         self.settings_data_dir_value.setObjectName("settings_path_value")
         self.settings_data_dir_value.setWordWrap(True)
         data_row.addWidget(self.settings_data_dir_value, 1)
@@ -165,13 +176,11 @@ class PreferencesMixin:
         choose_data.setObjectName("settings_path_button")
         choose_data.clicked.connect(self._select_data_directory)
         data_row.addWidget(choose_data)
-        self._form_row(form, ("Данные и модели", "Data and models"), data_control)
+        self._form_row(form, ("Данные и модели", "Data and models"), data_row)
 
-        output_control = QWidget()
-        output_control.setObjectName("settings_path_control")
-        output_row = QHBoxLayout(output_control)
+        output_row = QHBoxLayout()
         output_row.setContentsMargins(0, 0, 0, 0)
-        self.settings_output_dir_value = QLabel()
+        self.settings_output_dir_value = _WrappingPathLabel()
         self.settings_output_dir_value.setObjectName("settings_path_value")
         self.settings_output_dir_value.setWordWrap(True)
         output_row.addWidget(self.settings_output_dir_value, 1)
@@ -180,7 +189,7 @@ class PreferencesMixin:
         choose_output.setObjectName("settings_path_button")
         choose_output.clicked.connect(self._select_settings_output_folder)
         output_row.addWidget(choose_output)
-        self._form_row(form, ("Результаты", "Results"), output_control)
+        self._form_row(form, ("Результаты", "Results"), output_row)
         layout.addLayout(form)
         layout.addStretch()
         return page

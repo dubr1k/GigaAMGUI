@@ -750,6 +750,18 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                     raise
 
             wait_for("processing page", processing_ready, 30)
+            driver.click('.nav-item[data-page-target="settings"]')
+            for section in ("models", "processing", "diarization", "audio", "llm", "api", "paths", "interface", "experimental"):
+                driver.click(f'.settings-nav [data-settings-section="{section}"]')
+                if not driver.state(f'[data-settings-panel~="{section}"]', "displayed"):
+                    raise RuntimeError(f"Settings section {section} did not display its content")
+                if section != "interface" and driver.state('[data-settings-panel~="interface"]', "displayed"):
+                    raise RuntimeError(f"Appearance remained visible in settings section {section}")
+            driver.click('.settings-nav [data-settings-section="general"]')
+            if not driver.state('[data-settings-panel~="interface"]', "displayed"):
+                raise RuntimeError("General settings did not restore appearance")
+            driver.click('.nav-item[data-page-target="processing"]')
+            wait_for("processing page after settings", processing_ready, 30)
             if model != "v3_e2e_rnnt":
                 def model_available():
                     try:
