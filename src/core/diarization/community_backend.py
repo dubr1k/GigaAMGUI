@@ -71,6 +71,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
         emit = report or (lambda _state, **_kwargs: None)
         cancelled = cancel_check or (lambda: False)
         python = ensure_runtime(emit, cancelled)
+        self._python = python
         if self.model_dir is None and not hf_repo_is_cached(_COMMUNITY_MODEL_ID):
             emit(PreparationState.DOWNLOADING, message=_COMMUNITY_MODEL_ID)
         emit(PreparationState.LOADING, message=_COMMUNITY_MODEL_ID)
@@ -149,7 +150,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
                 if message.get("event") == "error":
                     detail = self._redact(str(message.get("message", "Ошибка Community-1")))
                     if message.get("kind") == "runtime":
-                        detail += "\n" + install_hint()
+                        detail += f"\nИспользованный интерпретатор: {self._python}\n" + install_hint()
                     raise RuntimeError(detail)
                 if message.get("event") == "result":
                     return message.get("value")

@@ -51,8 +51,9 @@ def install_hint() -> str:
     return (
         "Установите отдельный Community-1 runtime (Python 3.10–3.13, рекомендуется 3.11):\n"
         f"{command}\n"
-        "Укажите путь к интерпретатору в GIGAAM_COMMUNITY_PYTHON; "
-        "если переменная задана неверно, исправьте её или удалите."
+        "Если GIGAAM_COMMUNITY_PYTHON указывает на неполное окружение, удалите эту "
+        "переменную и полностью перезапустите приложение для автоматической установки. "
+        "Указанное пользователем окружение не изменяется автоматически."
     )
 
 
@@ -74,13 +75,54 @@ def isolated_environment() -> dict[str, str]:
 def _bootstrap_python(cancel_check) -> str | None:
     if not getattr(sys, "frozen", False) and (3, 10) <= sys.version_info[:2] <= (3, 13):
         return sys.executable
-    search_path = os.pathsep.join(filter(None, (os.environ.get("PATH"), "/opt/homebrew/bin", "/usr/local/bin")))
-    names = ("python3.11", "python3.12", "python3.10", "python3.13", "python3")
+    search_path = os.environ.get("PATH", "")
+    if sys.platform == "win32":
+        # Python 3.11's shutil.which prepends the current directory on Windows,
+        # even with path= supplied. Never run an executable from an implicit or
+        # relative PATH entry when probing a frozen application.
+        directories = [
+            entry for entry in search_path.split(os.pathsep)
+            if os.path.isabs(entry) and (os.name != "nt" or os.path.splitdrive(entry)[0])
+        ]
+
+        def find_python(name: str) -> str | None:
+            for directory in directories:
+                candidate = os.path.join(directory, f"{name}.exe")
+                if os.path.isfile(candidate):
+                    return candidate
+            return None
+
+        launcher = find_python("py")
+        if launcher:
+            for version in ("3.11", "3.12", "3.10", "3.13"):
+                if cancel_check():
+                    raise PreparationCancelled("Установка Community-1 отменена")
+                try:
+                    result = subprocess.run(
+                        [launcher, f"-{version}", "-I", "-c", "import sys; print(sys.executable)"],
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.DEVNULL,
+                        text=True,
+                        env=isolated_environment(),
+                        timeout=3,
+                        check=False,
+                    )
+                except (OSError, subprocess.TimeoutExpired):
+                    continue
+                if result.returncode == 0 and result.stdout.strip():
+                    return result.stdout.strip()
+    else:
+        search_path = os.pathsep.join(filter(None, (search_path, "/opt/homebrew/bin", "/usr/local/bin")))
+
+        def find_python(name: str) -> str | None:
+            return shutil.which(name, path=search_path)
+    names = ("python3.11", "python3.12", "python3.10", "python3.13", "python3", "python")
     seen = set()
     for name in names:
         if cancel_check():
             raise PreparationCancelled("Установка Community-1 отменена")
-        python = shutil.which(name, path=search_path)
+        python = find_python(name)
         if not python or python in seen:
             continue
         seen.add(python)
@@ -134,12 +176,35 @@ def _terminate_install(process: subprocess.Popen) -> None:
         process.wait()
 
 
+def _managed_runtime_usable(python: Path) -> bool:
+    """Reject incomplete managed environments without modifying them."""
+    if not python.is_file():
+        return False
+    try:
+        result = subprocess.run(
+            [str(python), "-I", "-c",
+             "import importlib.metadata as m; assert m.version('pyannote.audio') == '4.0.7'"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=isolated_environment(),
+            timeout=15,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
 def ensure_runtime(report, cancel_check) -> Path:
     python = runtime_python()
-    if python.is_file():
-        return python
     if os.environ.get("GIGAAM_COMMUNITY_PYTHON"):
+        if python.is_file():
+            return python
         raise RuntimeError(f"Community-1 runtime не найден: {python}\n{install_hint()}")
+    if _managed_runtime_usable(python):
+        return python
     if sys.platform == "darwin" and platform.machine().lower() in ("x86_64", "amd64"):
         raise RuntimeError(
             "Автоматическая установка Community-1 на Intel macOS не поддерживается: "
@@ -163,7 +228,7 @@ def ensure_runtime(report, cancel_check) -> Path:
             continue
     try:
         python = runtime_python()
-        if python.is_file():
+        if _managed_runtime_usable(python):
             return python
         bootstrap = _bootstrap_python(cancel_check)
         if not bootstrap:

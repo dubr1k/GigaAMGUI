@@ -1,11 +1,13 @@
 """Atomic, isolated Community-1 environment preparation."""
 
 import json
+import os
 import runpy
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +19,7 @@ def test_runtime_install_publishes_only_completed_venv(tmp_path, monkeypatch):
     monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
     monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
     monkeypatch.setattr(community_runtime, "_bootstrap_python", lambda _cancel: "/test/python")
+    monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda python: python.is_file())
     calls = []
 
     class Installer:
@@ -77,6 +80,43 @@ def test_cancelled_install_terminates_child_and_leaves_no_published_venv(tmp_pat
     assert not (tmp_path / "community-1" / "current.json").exists()
 
 
+def test_incomplete_managed_runtime_is_replaced_without_modifying_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+    old = community_runtime._venv_python(tmp_path / "community-1")
+    old.parent.mkdir(parents=True)
+    old.write_text("incomplete environment")
+    monkeypatch.setattr(community_runtime, "_bootstrap_python", lambda _cancel: sys.executable)
+    monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda python: python != old and python.is_file())
+
+    class Installer:
+        def __init__(self, command, **_kwargs):
+            python = community_runtime._venv_python(Path(command[-1]))
+            python.parent.mkdir(parents=True)
+            python.touch()
+
+        def wait(self, timeout=None):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(community_runtime.subprocess, "Popen", Installer)
+    result = community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False)
+    assert result != old and result.is_file()
+    assert old.read_text() == "incomplete environment"
+    assert community_runtime.runtime_python() == result
+
+
+def test_explicit_runtime_is_never_repaired_or_replaced(tmp_path, monkeypatch):
+    override = tmp_path / "user-python"
+    override.write_text("user-managed")
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(override))
+    monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda _python: pytest.fail("must not probe"))
+    assert community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False) == override
+    assert override.read_text() == "user-managed"
+
+
 def test_missing_override_never_replaces_user_environment(tmp_path, monkeypatch):
     override = tmp_path / "custom" / "python"
     monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
@@ -85,6 +125,50 @@ def test_missing_override_never_replaces_user_environment(tmp_path, monkeypatch)
         community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False)
     assert not override.exists()
     assert not (tmp_path / "community-1" / "current.json").exists()
+
+
+def test_windows_frozen_install_discovers_python_exe_on_path(tmp_path, monkeypatch):
+    python = tmp_path / "python.exe"
+    python.touch()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(community_runtime, "sys", SimpleNamespace(platform="win32", frozen=True))
+    monkeypatch.setattr(community_runtime.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0))
+
+    assert community_runtime._bootstrap_python(lambda: False) == str(python)
+
+
+def test_windows_frozen_install_discovers_registered_python_with_launcher(tmp_path, monkeypatch):
+    (tmp_path / "py.exe").touch()
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(community_runtime, "sys", SimpleNamespace(platform="win32", frozen=True))
+    monkeypatch.setattr(
+        community_runtime.subprocess, "run",
+        lambda *args, **kwargs: SimpleNamespace(returncode=0, stdout="C:\\Python311\\python.exe\n"),
+    )
+
+    assert community_runtime._bootstrap_python(lambda: False) == r"C:\Python311\python.exe"
+
+
+def test_windows_bootstrap_ignores_current_and_relative_path_entries(tmp_path, monkeypatch):
+    current = tmp_path / "current"
+    current.mkdir()
+    (current / "py.exe").touch()
+    (current / "python.exe").touch()
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    trusted = installed / "python.exe"
+    trusted.touch()
+    monkeypatch.chdir(current)
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", "relative", str(installed)]))
+    monkeypatch.setattr(community_runtime, "sys", SimpleNamespace(platform="win32", frozen=True))
+    commands = []
+    monkeypatch.setattr(
+        community_runtime.subprocess, "run",
+        lambda args, **kwargs: (commands.append(args) or SimpleNamespace(returncode=0)),
+    )
+
+    assert community_runtime._bootstrap_python(lambda: False) == str(trusted)
+    assert [command[0] for command in commands] == [str(trusted)]
 
 
 def test_missing_bootstrap_python_is_reported_without_creating_a_venv(tmp_path, monkeypatch):

@@ -178,7 +178,9 @@ def test_community_worker_errors_redact_token_and_explain_missing_runtime(tmp_pa
 
     assert "sensitive-test-token" not in str(error.value)
     assert "[REDACTED]" in str(error.value)
+    assert f"Использованный интерпретатор: {sys.executable}" in str(error.value)
     assert "install_community_runtime.py" in str(error.value)
+    assert "удалите эту переменную" in str(error.value)
 
 
 @pytest.mark.skipif(
