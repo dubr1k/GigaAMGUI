@@ -200,6 +200,9 @@ function activateSettingsSection(section) {
   document.querySelectorAll("[data-settings-section]").forEach((button) => {
     button.classList.toggle("active", button.dataset.settingsSection === section);
   });
+  document.querySelectorAll("[data-settings-panel]").forEach((panel) => {
+    panel.hidden = !panel.dataset.settingsPanel.split(" ").includes(section);
+  });
   const status = document.querySelector("#settings-status");
   if (status) status.textContent = `${sectionLabel(section)}: изменения сохраняются на этом устройстве.`;
 }

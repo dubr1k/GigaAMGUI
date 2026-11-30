@@ -34,6 +34,22 @@ def window():
     app.processEvents()
 
 
+def test_settings_long_paths_are_not_vertically_clipped(window, monkeypatch):
+    path = "/Users/example/Documents/" + "long-directory-name/" * 6
+    monkeypatch.setenv("GIGAAM_DATA_DIR", path)
+    window.output_dir = path
+    window._show_tab("settings")
+    window.settings_categories.setCurrentRow(0)
+    window._sync_support_surface_settings()
+    window.resize(1100, 800)
+    window.show()
+    QApplication.processEvents()
+    for label in (window.settings_data_dir_value, window.settings_output_dir_value):
+        assert label.text() == path
+        assert label.width() > 0
+        assert label.height() >= label.heightForWidth(label.width())
+
+
 def test_language_switch_keeps_running_llm_and_status_bar_messages(window):
     window.lbl_llm_status.setText("Ошибка LLM: Неверный API key")
     window._set_status("Обработка 3 файлов…")
