@@ -760,6 +760,15 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
             driver.click('.settings-nav [data-settings-section="general"]')
             if not driver.state('[data-settings-panel~="interface"]', "displayed"):
                 raise RuntimeError("General settings did not restore appearance")
+            driver.click('.nav-item[data-page-target="api"]')
+            titles = ("Быстрый старт", "Эндпоинты", "Параметры", "Примеры", "Форматы ответов")
+            for index, title in enumerate(titles, start=1):
+                driver.click(f".documentation-list button:nth-child({index})")
+                if not driver.state("#api-documentation", "displayed") or driver.text("#api-documentation-title") != title:
+                    raise RuntimeError(f"API documentation section did not open: {title}")
+            driver.click("#api-documentation button")
+            if driver.state("#api-documentation", "displayed"):
+                raise RuntimeError("API documentation did not close")
             driver.click('.nav-item[data-page-target="processing"]')
             wait_for("processing page after settings", processing_ready, 30)
             if model != "v3_e2e_rnnt":
@@ -920,6 +929,12 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
             paths = driver.text("#result-content ul")
             if not any(same_path(line, result) for line in paths.splitlines()):
                 raise RuntimeError("The application did not list the saved file on the result page")
+            driver.click('.nav-item[data-page-target="history"]')
+            if fixture.name not in driver.text(".history-row") or "Готово" not in driver.text(".history-row"):
+                raise RuntimeError("Completed transcription is missing from history")
+            driver.click(".history-open")
+            if not driver.state('[data-page="result"]', "displayed") or driver.text("#result-content pre").strip() != saved:
+                raise RuntimeError("History did not reopen the saved transcription")
             result_name = result.name
             result_size = result.stat().st_size
         except Exception:
