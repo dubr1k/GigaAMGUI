@@ -1,3 +1,4 @@
+mod api_schema;
 mod asr;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod asr_zapformer;
@@ -48,6 +49,7 @@ fn main() {
         .manage(media_import::MediaImportState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            api_schema::api_schema_download,
             asr::list_models,
             asr::default_diarization_model,
             asr::transcribe,
@@ -70,9 +72,9 @@ fn main() {
 mod startup_tests {
     use super::*;
 
-    fn context_with_varied_windows() -> tauri::Context {
-        let mut context: tauri::Context = tauri::generate_context!();
-        let mut enabled = context.config().app.windows[0].clone();
+    fn context_with_varied_windows() -> tauri::Config {
+        let mut config = tauri::Config::default();
+        let mut enabled = tauri::utils::config::WindowConfig::default();
         enabled.label = "enabled".into();
         enabled.drag_drop_enabled = true;
 
@@ -84,28 +86,28 @@ mod startup_tests {
         deferred.label = "deferred".into();
         deferred.create = false;
 
-        context.config_mut().app.windows = vec![enabled, disabled, deferred];
-        context
+        config.app.windows = vec![enabled, disabled, deferred];
+        config
     }
 
     #[test]
     fn non_wine_preserves_the_entire_configuration() {
-        let mut context = context_with_varied_windows();
-        let expected = context.config().clone();
-        configure_wine_drag_drop(context.config_mut(), false);
-        assert_eq!(*context.config(), expected);
+        let mut config = context_with_varied_windows();
+        let expected = config.clone();
+        configure_wine_drag_drop(&mut config, false);
+        assert_eq!(config, expected);
     }
 
     #[test]
     fn wine_disables_drag_drop_for_each_window_without_other_changes() {
-        let mut context = context_with_varied_windows();
-        let mut expected = context.config().clone();
+        let mut config = context_with_varied_windows();
+        let mut expected = config.clone();
         for window in &mut expected.app.windows {
             window.drag_drop_enabled = false;
         }
 
-        configure_wine_drag_drop(context.config_mut(), true);
-        assert_eq!(*context.config(), expected);
+        configure_wine_drag_drop(&mut config, true);
+        assert_eq!(config, expected);
     }
 
     #[cfg(target_os = "windows")]

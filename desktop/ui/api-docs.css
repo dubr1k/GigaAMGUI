@@ -1,0 +1,20 @@
+.api-docs-note, .api-docs-status { overflow-wrap: anywhere; }
+.api-docs-status:empty { display: none; }
+
+.documentation-list button[aria-expanded="true"],
+:root[data-theme="dark"] .documentation-list button[aria-expanded="true"] {
+  color: var(--ink);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.documentation-list button[aria-disabled="true"] { cursor: wait; opacity: 0.65; }
+
+.api-documentation { max-width: 878px; margin-top: 16px; }
+.api-documentation[hidden] { display: none; }
+.api-documentation-content { display: flex; min-width: 0; flex-direction: column; gap: 12px; overflow-wrap: anywhere; }
+.api-documentation-content h3 { margin-top: 4px; font-size: 14px; }
+.api-documentation-content ul { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
+.api-documentation-content pre { width: 100%; overflow-wrap: normal; }
+.api-documentation-content pre:focus-visible,
+.api-documentation h2:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.api-documentation-source { padding-top: 12px; border-top: 1px solid var(--line-soft); }

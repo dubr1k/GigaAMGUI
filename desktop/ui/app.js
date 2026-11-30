@@ -1,4 +1,5 @@
 import { setupHistory } from "./history.js";
+import { setupApiDocumentation } from "./api-docs.js";
 
 const defaults = {
   language: "ru",
@@ -726,9 +727,6 @@ function setupApi() {
   });
   document.querySelector("#copy-api-url").addEventListener("click", () => copyText("http://127.0.0.1:8000", "URL скопирован."));
   document.querySelector("#copy-api-code").addEventListener("click", () => copyText(code.textContent, "Пример скопирован."));
-  document.querySelectorAll(".documentation-list button").forEach((button) => {
-    button.addEventListener("click", () => showToast(`«${button.firstChild.textContent.trim()}» станет доступно после подключения локального API.`));
-  });
 }
 
 function setupSettings() {
@@ -753,11 +751,6 @@ function setupSettings() {
   });
 }
 
-function setupNotices() {
-  document.querySelectorAll("[data-notice]").forEach((button) => {
-    button.addEventListener("click", () => showToast(button.dataset.notice));
-  });
-}
 
 applySettings();
 const history = setupHistory({ showToast, onOpenResult: (result) => { renderResult(result); showPage("result"); } });
@@ -767,6 +760,6 @@ setupProcessing();
 setupLive();
 setupLlm();
 setupApi();
+setupApiDocumentation(showToast);
 setupSettings();
-setupNotices();
 renderSelectedFiles();
