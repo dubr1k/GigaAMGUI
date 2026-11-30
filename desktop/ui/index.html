@@ -6,6 +6,8 @@
     <meta name="theme-color" content="#f6f8fb" />
     <title>GigaAMGUI</title>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./history.css" />
+    <link rel="stylesheet" href="./api-docs.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -19,13 +21,13 @@
         </div>
 
         <nav class="sidebar-nav" aria-label="Разделы приложения">
-          <button id="processing" class="nav-item active" type="button" data-page-target="processing"><span aria-hidden="true">⇪</span>Обработка</button>
-          <button id="result" class="nav-item" type="button" data-page-target="result"><span aria-hidden="true">▤</span>Результат</button>
-          <button id="live" class="nav-item" type="button" data-page-target="live"><span aria-hidden="true">●</span>Live</button>
-          <button id="llm" class="nav-item" type="button" data-page-target="llm"><span aria-hidden="true">✦</span>LLM</button>
-          <button id="api" class="nav-item" type="button" data-page-target="api"><span aria-hidden="true">⌘</span>API</button>
-          <button id="history" class="nav-item" type="button" data-page-target="history"><span aria-hidden="true">◷</span>Журнал</button>
-          <button id="settings" class="nav-item" type="button" data-page-target="settings"><span aria-hidden="true">⚙</span>Настройки</button>
+          <button id="processing" class="nav-item active" type="button" data-page-target="processing"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/></svg></span>Обработка</button>
+          <button id="result" class="nav-item" type="button" data-page-target="result"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7"/></svg></span>Результат</button>
+          <button id="live" class="nav-item" type="button" data-page-target="live"><span aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3m-3 0h6"/></svg></span>Live</button>
+          <button id="llm" class="nav-item" type="button" data-page-target="llm"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.8 5 2.5 6.7 7 8-4.5 1.3-6.2 3-7 8-.8-5-2.5-6.7-7-8 4.5-1.3 6.2-3 7-8z"/></svg></span>LLM</button>
+          <button id="api" class="nav-item" type="button" data-page-target="api"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-13-2 16"/></svg></span>API</button>
+          <button id="history" class="nav-item" type="button" data-page-target="history"><span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>Журнал</button>
+          <button id="settings" class="nav-item" type="button" data-page-target="settings"><span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg></span>Настройки</button>
         </nav>
 
         <div class="sidebar-footer">
@@ -37,13 +39,13 @@
       <main class="workspace glass-surface">
         <header class="toolbar" aria-label="Панель инструментов">
           <label class="search-field" for="global-search">
-            <span aria-hidden="true">⌕</span>
+            <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span>
             <input id="global-search" type="search" placeholder="Поиск разделов..." autocomplete="off" />
             <kbd>Ctrl K</kbd>
           </label>
           <div class="toolbar-actions">
-            <button class="icon-button" id="search-focus" type="button" aria-label="Открыть поиск">⌕</button>
-            <button class="icon-button" id="appearance-button" type="button" aria-label="Изменить вид">◌</button>
+            <button class="icon-button" id="search-focus" type="button" aria-label="Открыть поиск"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
+            <button class="icon-button" id="appearance-button" type="button" aria-label="Изменить вид"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg></button>
             <span class="language-pill" aria-label="Язык интерфейса">RU</span>
           </div>
         </header>
@@ -183,9 +185,9 @@
           </section>
 
           <section class="page" data-page="api" aria-labelledby="api-title" hidden>
-            <div class="page-heading"><h1 id="api-title">API</h1><p>Рабочая документация и примеры запросов внутри приложения.</p></div>
+            <div class="page-heading"><h1 id="api-title">API</h1><p>Справка и примеры для отдельного Python REST API.</p></div>
             <div class="api-grid">
-              <article class="card api-examples-card"><h2>Примеры запросов</h2><div class="api-status"><span class="status-dot inactive" aria-hidden="true"></span><div><span class="eyebrow">Статус API</span><strong>Не подключен</strong><p>Проверка локального API появится после подключения worker.</p></div></div><div class="action-row"><button class="button" id="copy-api-url" type="button">Скопировать URL</button><button class="button button-dark" type="button" data-notice="Документация откроется после подключения локального API.">Открыть документацию</button></div><div class="segmented" role="tablist" aria-label="Язык примера"><button class="active" type="button" data-code-language="python">Python</button><button type="button" data-code-language="curl">cURL</button><button type="button" data-code-language="javascript">JavaScript</button></div><pre id="api-code"><code># POST /v1/audio/transcriptions (Authorization: Bearer &lt;key&gt;)
+              <article class="card api-examples-card"><h2>Примеры запросов</h2><div class="api-status"><div><strong>Отдельный Python API</strong><p>Rust Liquid не запускает этот сервер. Для запросов и скачивания схемы запустите Python API отдельно; адрес по умолчанию указан ниже.</p></div></div><div class="action-row"><button class="button" id="copy-api-url" type="button">Скопировать URL</button><button class="button button-dark" id="open-api-docs" type="button">Открыть документацию</button></div><div class="segmented" role="tablist" aria-label="Язык примера"><button class="active" type="button" data-code-language="python">Python</button><button type="button" data-code-language="curl">cURL</button><button type="button" data-code-language="javascript">JavaScript</button></div><pre id="api-code"><code># POST /v1/audio/transcriptions (Authorization: Bearer &lt;key&gt;)
 from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="gam_...")
 with open("meeting.mp3", "rb") as f:

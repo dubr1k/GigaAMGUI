@@ -1,3 +1,6 @@
+import { setupHistory } from "./history.js";
+import { setupApiDocumentation } from "./api-docs.js";
+
 const defaults = {
   language: "ru",
   theme: "system",
@@ -238,6 +241,36 @@ function setupNavigation() {
   });
 }
 
+function renderResult(result) {
+  currentTranscript = result.files.map((file) => file.transcript).join("\n\n");
+  const content = document.querySelector("#result-content");
+  content.className = "";
+  const text = document.createElement("pre");
+  text.className = "transcript-text";
+  text.textContent = currentTranscript;
+  const files = document.createElement("ul");
+  for (const file of result.files) for (const item of file.outputs) {
+    const row = document.createElement("li");
+    row.textContent = item.path;
+    files.append(row);
+  }
+  content.replaceChildren(text, files);
+  const speakerKinds = new Set();
+  for (const file of result.files) for (const segment of file.segments ?? []) {
+    if (["known", "unknown", "overlap"].includes(segment.speaker_status)) speakerKinds.add(segment.speaker_status);
+  }
+  const speakerExplanations = [];
+  if (speakerKinds.has("known")) speakerExplanations.push("[SPEAKER_n] — предполагаемый говорящий");
+  if (speakerKinds.has("unknown")) speakerExplanations.push("[SPEAKER_UNKNOWN] — говорящий не определён");
+  if (speakerKinds.has("overlap")) speakerExplanations.push("[SPEAKER_OVERLAP] — возможное наложение речи");
+  const speakerLegend = document.querySelector("#result-speaker-legend");
+  speakerLegend.textContent = speakerExplanations.length ? `Метки приблизительны: ${speakerExplanations.join("; ")}.${speakerKinds.has("known") ? " Номера говорящих относятся к одному файлу." : ""}` : "";
+  speakerLegend.hidden = !speakerExplanations.length;
+  document.querySelector("#result-status").textContent = `Обработано файлов: ${result.files.length}`;
+  document.querySelector("#copy-result").disabled = !currentTranscript;
+  document.querySelector("#result-to-llm").disabled = !currentTranscript;
+}
+
 function setupProcessing() {
   const output = document.querySelector("#output-directory");
   const start = document.querySelector("#start-processing");
@@ -450,45 +483,20 @@ function setupProcessing() {
         const pendingCompletion = payload.stage !== "completed" && Number.isFinite(payload.percent) && payload.percent >= 100;
         renderProgress(pendingCompletion ? null : payload.percent);
       });
+      history.start(jobId, selectedFiles, importedFiles);
       const result = await tauri.core.invoke("transcribe", { request: {
         job_id: jobId, inputs: selectedFiles, model: document.querySelector("#asr-model").value,
         output_dir: output.value, formats, diarization: diarizationEnabled,
         ...(diarizationEnabled ? { diarization_model: diarizationModelId } : {}),
       } });
-      currentTranscript = result.files.map((file) => file.transcript).join("\n\n");
-      const content = document.querySelector("#result-content");
-      content.className = "";
-      const text = document.createElement("pre");
-      text.className = "transcript-text";
-      text.textContent = currentTranscript;
-      const files = document.createElement("ul");
-      for (const file of result.files) for (const item of file.outputs) {
-        const row = document.createElement("li");
-        row.textContent = item.path;
-        files.append(row);
-      }
-      content.replaceChildren(text, files);
-      const speakerKinds = new Set();
-      for (const file of result.files) for (const segment of file.segments ?? []) {
-        if (["known", "unknown", "overlap"].includes(segment.speaker_status)) {
-          speakerKinds.add(segment.speaker_status);
-        }
-      }
-      const speakerExplanations = [];
-      if (speakerKinds.has("known")) speakerExplanations.push("[SPEAKER_n] — предполагаемый говорящий");
-      if (speakerKinds.has("unknown")) speakerExplanations.push("[SPEAKER_UNKNOWN] — говорящий не определён");
-      if (speakerKinds.has("overlap")) speakerExplanations.push("[SPEAKER_OVERLAP] — возможное наложение речи");
-      const speakerLegend = document.querySelector("#result-speaker-legend");
-      speakerLegend.textContent = speakerExplanations.length ? `Метки приблизительны: ${speakerExplanations.join("; ")}.${speakerKinds.has("known") ? " Номера говорящих относятся к одному файлу." : ""}` : "";
-      speakerLegend.hidden = !speakerExplanations.length;
-      document.querySelector("#result-status").textContent = `Обработано файлов: ${result.files.length}`;
-      document.querySelector("#copy-result").disabled = !currentTranscript;
-      document.querySelector("#result-to-llm").disabled = !currentTranscript;
+      history.complete(jobId, result);
+      renderResult(result);
       renderProgress(100);
       status.textContent = "Готово";
       showPage("result");
       completed = true;
     } catch (error) {
+      history.fail(jobId, error, { cancelRequested: activeJobCancelRequested });
       renderProgress(null);
       let message = String(error);
       for (const path of selectedFiles) if (importedFiles.has(path)) message = message.split(path).join("временный импорт");
@@ -719,9 +727,6 @@ function setupApi() {
   });
   document.querySelector("#copy-api-url").addEventListener("click", () => copyText("http://127.0.0.1:8000", "URL скопирован."));
   document.querySelector("#copy-api-code").addEventListener("click", () => copyText(code.textContent, "Пример скопирован."));
-  document.querySelectorAll(".documentation-list button").forEach((button) => {
-    button.addEventListener("click", () => showToast(`«${button.firstChild.textContent.trim()}» станет доступно после подключения локального API.`));
-  });
 }
 
 function setupSettings() {
@@ -746,27 +751,15 @@ function setupSettings() {
   });
 }
 
-function setupNotices() {
-  document.querySelectorAll("[data-notice]").forEach((button) => {
-    button.addEventListener("click", () => showToast(button.dataset.notice));
-  });
-  document.querySelectorAll(".filters button").forEach((button) => {
-    button.addEventListener("click", () => {
-      document.querySelectorAll(".filters button").forEach((item) => item.classList.toggle("active", item === button));
-    });
-  });
-  document.querySelector("#history-search").addEventListener("input", (event) => {
-    if (event.target.value) showToast("Записей для поиска пока нет.");
-  });
-}
 
 applySettings();
+const history = setupHistory({ showToast, onOpenResult: (result) => { renderResult(result); showPage("result"); } });
 setupModels();
 setupNavigation();
 setupProcessing();
 setupLive();
 setupLlm();
 setupApi();
+setupApiDocumentation(showToast);
 setupSettings();
-setupNotices();
 renderSelectedFiles();
