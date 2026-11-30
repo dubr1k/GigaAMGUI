@@ -27,9 +27,9 @@ from PyInstaller.utils.hooks import (
 
 #: Тег релиза показывается в About; macOS требует числовой маркетинговый
 #: номер и не более трёх компонентов в CFBundleVersion.
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.0.1"
 APP_MARKETING_VERSION = APP_VERSION.split("-", 1)[0]
-APP_BUILD_VERSION = "3.0.0"
+APP_BUILD_VERSION = "3.0.1"
 
 def collect_community_runtime_files(project_root, destination="src/core/diarization"):
     """Collect the standalone Community-1 worker, installer, and requirements."""
