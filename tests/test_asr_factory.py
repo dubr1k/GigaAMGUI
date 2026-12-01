@@ -122,7 +122,7 @@ def test_mlx_request_on_non_mac_raises():
 
 
 def test_explicit_mlx_rejects_multilingual_model():
-    with pytest.raises(RuntimeError, match="только через PyTorch"):
+    with pytest.raises(RuntimeError, match="недоступна в MLX"):
         create_backend_from_config(
             requested_backend="mlx",
             model_name="multilingual_large_ctc",
@@ -228,12 +228,37 @@ def test_auto_selects_onnx_on_macos_x86_64():
     assert reason is not None and "x86_64" in reason
 
 
-@pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
-def test_new_models_auto_select_pytorch_on_apple_silicon(model):
+def test_multilingual_v2_auto_selects_pytorch_on_apple_silicon():
+    model = "multilingual_v2_rnnt"
     backend, reason = _auto_arm64(model_name=model, model_revision=model)
     assert isinstance(backend, PyTorchBackend)
     assert backend.model_revision == model
     assert reason and "PyTorch" in reason
+
+
+@pytest.mark.parametrize("requested", ["mlx", "auto"])
+def test_v4_uses_its_own_mlx_weights_on_apple_silicon(requested):
+    backend, reason = _auto_arm64(
+        requested_backend=requested, model_revision="v4_rnnt", offline=False,
+    )
+    assert backend.name == "mlx"
+    assert backend.repo_id == "aystream/GigaAM-v4-e2e-rnnt-mlx"
+    assert backend.model_name == "v4_e2e_rnnt"
+    assert reason is None
+
+
+@pytest.mark.parametrize("mlx_cached", [False, True])
+def test_v4_auto_checks_the_v4_mlx_cache_before_onnx(mlx_cached):
+    from src.core.asr.models import ONNX_ASR_REPOS
+
+    def cached(repo):
+        return repo in {"repo/mlx", ONNX_ASR_REPOS["v4_rnnt"]} or (
+            mlx_cached and repo == "aystream/GigaAM-v4-e2e-rnnt-mlx"
+        )
+
+    backend, reason = _auto_arm64(model_revision="v4_rnnt", offline=True, repo_is_cached=cached)
+    assert backend.name == ("mlx" if mlx_cached else "onnx")
+    assert (reason is None) == mlx_cached
 
 
 @pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
@@ -244,10 +269,9 @@ def test_new_models_select_explicit_onnx(model):
     assert reason is None
 
 
-@pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])
-def test_new_models_reject_explicit_mlx(model):
-    with pytest.raises(RuntimeError, match="PyTorch"):
-        _auto_arm64(requested_backend="mlx", model_name=model, model_revision=model)
+def test_multilingual_v2_rejects_explicit_mlx():
+    with pytest.raises(RuntimeError, match="недоступна в MLX"):
+        _auto_arm64(requested_backend="mlx", model_revision="multilingual_v2_rnnt")
 
 
 @pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])

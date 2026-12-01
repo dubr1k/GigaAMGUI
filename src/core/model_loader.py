@@ -342,7 +342,7 @@ class ModelLoader:
             "quantization": quantization,
             "provider_fallback_reason": provider_fallback_reason,
             "cache_root": self._bundle_download_root,
-            "repo": self._mlx_model_repo,
+            "repo": getattr(self._backend, "repo_id", self._mlx_model_repo),
             "loader_loaded": self.is_loaded(),
             "error": self._factory_error,
         }
@@ -354,8 +354,7 @@ class ModelLoader:
     def configure_model(self, model_revision: str) -> None:
         """Select an ASR model for the next load."""
         selected = validate_asr_model(model_revision)
-        # Фабрика передаёт MLX именно model_name: если обновить только
-        # revision, MLX грузил прежнюю модель, падал и молча уступал PyTorch.
+        # Следующий backend должен получить обе части выбора модели.
         self._model_name = selected
         if selected != self._model_revision:
             self._model_revision = selected

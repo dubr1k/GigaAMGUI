@@ -539,9 +539,10 @@ python cli.py --audio-preprocessing off -f studio.wav
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), русский
 и английский) и `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 язык) доступны через PyTorch и ONNX; явный `mlx` их не поддерживает.
-На macOS Intel `auto` выбирает ONNX, на Apple Silicon и других платформах
-поведение `auto` остаётся прежним; для ONNX укажите `--backend onnx`.
+21 язык) доступны через PyTorch и ONNX. На Apple Silicon `v4_rnnt` также
+работает через MLX. `auto` выбирает MLX для v3 и v4 при доступном рантайме;
+в офлайн-режиме использует локальный ONNX, если нет весов MLX. Для явного
+выбора ONNX укажите `--backend onnx`.
 Нативный Rust-интерфейс Windows/Linux использует отдельные ONNX-экспорты.
 
 В Python ONNX используются INT8-энкодеры сторонних экспортов

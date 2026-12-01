@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from pathlib import Path
 
 import numpy as np
 
 from ...config import ASR_SEGMENTATION_MODE, ASR_VAD_DEVICE
 from ...utils.cancellation import ProcessingCancelled
+from ...utils.model_cache import resolve_bundled_snapshot
 from .chunking import (
     AudioChunk,
     plan_audio_chunks,
@@ -19,7 +21,7 @@ from .token_timestamps import tokens_to_words
 from .types import BackendCapabilities, TranscriptionSegment, normalize_window_audio
 from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device
 
-# Conv1dSubsampling энкодера — два Conv1d со stride 2, то есть 4 кадра mel на кадр выхода.
+# Для RNNT v3 и v4 один кадр энкодера соответствует четырём кадрам mel.
 _ENCODER_SUBSAMPLING = 4
 # Тот же предел на число символов в кадре, что и в greedy-цикле gigaam_mlx.
 _MAX_SYMBOLS_PER_FRAME = 10
@@ -40,13 +42,18 @@ class MLXBackend:
         segmentation_mode: str | None = None,
         vad_segmenter_factory: Callable[..., VadSegmenter] | None = None,
     ):
-        requested_model = (model or "rnnt").strip().lower()
+        requested_model = (model or "v3_e2e_rnnt").strip().lower()
         model_aliases = {
-            "e2e_rnnt": "rnnt",
-            "v3_e2e_rnnt": "rnnt",
+            "rnnt": "v3_e2e_rnnt",
+            "e2e_rnnt": "v3_e2e_rnnt",
+            "v4_rnnt": "v4_e2e_rnnt",
         }
         self.model_name = model_aliases.get(requested_model, requested_model)
-        self.repo_id = repo or "aystream/GigaAM-v3-e2e-rnnt-mlx"
+        default_repo = (
+            "aystream/GigaAM-v4-e2e-rnnt-mlx" if self.model_name == "v4_e2e_rnnt"
+            else "aystream/GigaAM-v3-e2e-rnnt-mlx"
+        )
+        self.repo_id = repo or default_repo
         self.model = None
         self.tokenizer = None
         self.device = "mps"
@@ -68,13 +75,16 @@ class MLXBackend:
             import gigaam_mlx
 
             self._gigaam_mlx = gigaam_mlx
+            local_path = Path(self.repo_id).expanduser()
+            snapshot = local_path if local_path.is_dir() else resolve_bundled_snapshot(self.repo_id)
             if logger:
                 logger(f"Загружаем модель для Apple Silicon (MLX): {self.repo_id}")
-                logger("При первом запуске модель скачивается — это может занять несколько минут.")
+                if snapshot is None:
+                    logger("При первом запуске модель скачивается — это может занять несколько минут.")
 
             model, tokenizer = gigaam_mlx.load_model(
                 model_type=self.model_name,
-                repo_id=self.repo_id,
+                repo_id=str(snapshot) if snapshot is not None else self.repo_id,
             )
             self.model = model
             self.tokenizer = tokenizer
@@ -184,7 +194,11 @@ class MLXBackend:
         mel = gm.audio.compute_mel(samples)
         encoded, seq_len = self.model.encode(mx.array(mel[None, :]))  # type: ignore[union-attr]
         mx.eval(encoded)
-        decoded = self._decode_with_frames(encoded, seq_len, mx)
+        decoder_with_timestamps = getattr(self.model, "decode_with_timestamps", None)
+        if decoder_with_timestamps is not None:
+            decoded = decoder_with_timestamps(encoded, int(seq_len))
+        else:
+            decoded = self._decode_with_frames(encoded, seq_len, mx)
         if decoded is None:
             token_ids = self.model.decode(encoded, seq_len)  # type: ignore[union-attr]
             frames = None
@@ -337,9 +351,9 @@ class MLXBackend:
     def _decode_with_frames(self, encoded, seq_len, mx) -> tuple[list[int], list[int]] | None:
         """Greedy RNNT-декодирование, запоминающее кадр эмиссии каждого токена.
 
-        RNNT кадрово-синхронный, и индекс кадра уже есть в самом цикле, но
-        ``gigaam_mlx.decode`` возвращает только токены — поэтому цикл повторён
-        здесь. Модели без RNNT-головы обслуживает штатный ``model.decode``.
+        Этот путь используется со старыми рантаймами без
+        ``decode_with_timestamps``. Модели без RNNT-головы обслуживает
+        штатный ``model.decode``.
         """
         model = self.model
         decoder = getattr(model, "decoder", None)

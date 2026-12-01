@@ -232,3 +232,12 @@ def test_new_model_preparation_reports_the_huggingface_repo(monkeypatch):
     assert loader.missing_asr_resources() == ("GigaAM ASR: ai-sage/GigaAM-v4",)
     monkeypatch.setattr(backend, "_huggingface_snapshot", lambda: object())
     assert loader.missing_asr_resources() == ()
+
+
+def test_diagnostics_reports_the_selected_mlx_repository():
+    from src.core.asr.mlx_backend import MLXBackend
+
+    loader = ModelLoader(mlx_model_repo="repo/v3")
+    loader._backend = MLXBackend(model="v4_rnnt")
+
+    assert loader.diagnostics()["repo"] == "aystream/GigaAM-v4-e2e-rnnt-mlx"

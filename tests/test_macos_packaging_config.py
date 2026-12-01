@@ -11,7 +11,7 @@ WORKFLOW_PATH = Path(".github/workflows/build.yml")
 
 def test_macos_mlx_requirements_pinned_to_known_commit():
     text = REQUIREMENTS_PATH.read_text(encoding="utf-8")
-    assert "20276ddd6173d636b37c6c6e13b4ee8f7b94d1ac" in text
+    assert "3cc96995b7e5d8b5e427933f35b089670567eef6" in text
     assert "gigaam-mlx" in text
 
 

@@ -66,12 +66,12 @@ echo ""
 # `from gigaam import load_model`, а не `import gigaam`: каталог-пустышка
 # gigaam/ в site-packages (конфликтные копии Syncthing) импортируется как
 # namespace-пакет и затеняет editable-установку — бандл уезжал без модели.
-if ! $PYTHON -c "from gigaam import load_model; import torch; import torchaudio; import PyQt6; import mlx; import gigaam_mlx" 2>/dev/null; then
+if ! $PYTHON -c "from gigaam import load_model; import torch; import torchaudio; import PyQt6; import mlx; import gigaam_mlx.zapformer" 2>/dev/null; then
     echo "[ERROR] Пакет gigaam не найден. Установи зависимости:"
     echo "  python3 -m venv .venv"
     echo "  .venv/bin/python -m pip install -r requirements.txt"
     echo "  .venv/bin/python -m pip install git+https://github.com/salute-developers/GigaAM.git@559d88d6b72541412743929f633a6ae7c9950b85#egg=gigaam --no-build-isolation"
-    echo "  .venv/bin/python -m pip install git+https://github.com/aystream/gigaam-mlx.git@20276ddd6173d636b37c6c6e13b4ee8f7b94d1ac#egg=gigaam-mlx"
+    echo "  .venv/bin/python -m pip install git+https://github.com/aystream/gigaam-mlx.git@3cc96995b7e5d8b5e427933f35b089670567eef6#egg=gigaam-mlx"
     exit 1
 fi
 echo "[OK] зависимости GUI найдены"

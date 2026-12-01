@@ -419,9 +419,10 @@ On macOS Apple Silicon, `auto` uses [gigaam-mlx](https://github.com/aystream/gig
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), Russian
 and English) and `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 languages) support PyTorch and ONNX, but not explicit MLX. Select `onnx`
-explicitly unless using `auto` on macOS Intel. The native Rust Windows/Linux
-interface uses separate ONNX exports.
+21 languages) support PyTorch and ONNX. On Apple Silicon, `v4_rnnt` also
+supports MLX. `auto` prefers MLX for v3 and v4 when the runtime is available
+and selects cached ONNX models offline when MLX weights are absent. The native
+Rust Windows/Linux interface uses separate ONNX exports.
 
 Python ONNX uses third-party INT8 encoder exports
 [guest363 v4](https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx)

@@ -4,8 +4,8 @@
 # MLX runtime (Apple Silicon)
 mlx
 
-# Upstream MLX RNNT backend (pin by full commit SHA)
-gigaam-mlx @ git+https://github.com/aystream/gigaam-mlx.git@20276ddd6173d636b37c6c6e13b4ee8f7b94d1ac
+# Upstream MLX RNNT backend with GigaAM v3 and v4 (pin by full commit SHA)
+gigaam-mlx @ git+https://github.com/aystream/gigaam-mlx.git@3cc96995b7e5d8b5e427933f35b089670567eef6
 
 # Keep speech frontend dependencies in sync with spike expectations
 soundfile

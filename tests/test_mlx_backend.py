@@ -61,7 +61,7 @@ def test_load_transcribe_unload_is_idempotent_with_mocked_modules(monkeypatch):
     )
     backend.tokenizer = fake_tokenizer
     assert load_calls == {
-        "model_type": "rnnt",
+        "model_type": "v3_e2e_rnnt",
         "repo_id": "repo/test",
     }
 
@@ -168,7 +168,27 @@ def test_gigaam_revision_name_is_normalized_for_upstream_api(monkeypatch):
     backend = MLXBackend(model="e2e_rnnt", repo="repo/test")
 
     assert backend.load() is True
-    assert load_calls["model_type"] == "rnnt"
+    assert load_calls["model_type"] == "v3_e2e_rnnt"
+
+
+def test_v4_loads_from_the_bundled_snapshot(monkeypatch, tmp_path):
+    from src.utils import model_cache
+
+    repo = "aystream/GigaAM-v4-e2e-rnnt-mlx"
+    snapshot = tmp_path / "hub" / model_cache.hf_repo_cache_name(repo) / "snapshots" / "revision"
+    snapshot.mkdir(parents=True)
+    (snapshot / "weights.safetensors").write_bytes(b"fixture")
+    monkeypatch.setattr(model_cache, "bundled_hf_cache_dir", lambda: tmp_path)
+    load_calls = {}
+    fake_gigaam = types.SimpleNamespace(
+        load_model=lambda **kwargs: load_calls.update(kwargs) or ("model", "tokenizer")
+    )
+    monkeypatch.setitem(sys.modules, "gigaam_mlx", fake_gigaam)
+
+    backend = MLXBackend(model="v4_rnnt")
+
+    assert backend.load()
+    assert load_calls == {"model_type": "v4_e2e_rnnt", "repo_id": str(snapshot)}
 
 
 def test_transcribe_without_load_raises(monkeypatch):
@@ -544,6 +564,19 @@ def test_rnnt_decoding_attaches_word_timestamps_from_emission_frames(monkeypatch
         {"text": "мир", "start": pytest.approx(0.2), "end": pytest.approx(0.24)},
     ]
     assert model.plain_decode_calls == 0
+
+
+def test_mlx_uses_the_upstream_decoder_emission_frames(monkeypatch):
+    model = _ScriptedRnnt({})
+    model.decode_with_timestamps = lambda _encoded, _length: ([0, 1, 2], [0, 2, 5])
+    backend = _rnnt_backend(monkeypatch, model)
+
+    segments = backend.transcribe_longform("/tmp/audio.wav")
+
+    assert segments[0]["transcription"] == "привет мир"
+    assert segments[0]["words"][1] == {
+        "text": "мир", "start": pytest.approx(0.2), "end": pytest.approx(0.24),
+    }
 
 
 def test_backend_without_rnnt_head_falls_back_to_plain_decode(monkeypatch):

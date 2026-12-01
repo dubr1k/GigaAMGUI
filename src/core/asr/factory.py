@@ -31,6 +31,7 @@ def _mlx_supports_model(model_revision: str) -> bool:
         "rnnt",
         "e2e_rnnt",
         "v3_e2e_rnnt",
+        "v4_rnnt",
     }
 
 
@@ -67,6 +68,13 @@ def create_backend(
             vad_model=onnx_vad_model,
         ), None
 
+    # MLX_MODEL_REPO исторически задаёт веса v3. Для v4 нужен её собственный репозиторий.
+    v4_model = model_revision == "v4_rnnt"
+    mlx_model_repo = None if v4_model else mlx_repo
+    mlx_modules = ("mlx", "gigaam_mlx")
+    if v4_model:
+        mlx_modules = (*mlx_modules, "gigaam_mlx.zapformer")
+
     if requested == "mlx":
         if not _is_macos_arm64(platform_name, machine_name):
             raise RuntimeError(
@@ -74,13 +82,11 @@ def create_backend(
             )
         if not _mlx_supports_model(model_revision):
             raise RuntimeError(
-                f"Модель {model_revision} доступна только через PyTorch backend"
+                f"Модель {model_revision} недоступна в MLX backend"
             )
-        if not import_probe(("mlx", "gigaam_mlx")):
-            raise RuntimeError(
-                "Модуль mlx/gigaam_mlx недоступен. Установите зависимость gigaam-mlx для MLX backend."
-            )
-        return MLXBackend(model=model_name, repo=mlx_repo), None
+        if not import_probe(mlx_modules):
+            raise RuntimeError("MLX для выбранной модели недоступен. Установите requirements-macos-mlx.txt.")
+        return MLXBackend(model=model_revision, repo=mlx_model_repo), None
 
     # requested == "auto"
     if platform_name == "darwin" and machine_name != "arm64":
@@ -113,12 +119,11 @@ def create_backend(
             f"Модель {model_revision} недоступна в MLX; использован PyTorch backend",
         )
 
-    if import_probe(("mlx", "gigaam_mlx")):
-        # Офлайн-архив везёт только ONNX-цепочку (models/hf) и запускает worker с
-        # HF_HUB_OFFLINE=1. MLX-модель в таком режиме не докачать, а PyTorch-fallback
-        # офлайн мёртв так же, поэтому auto берёт ONNX, если его модель уже в кэше.
+    if import_probe(mlx_modules):
+        mlx_backend = MLXBackend(model=model_revision, repo=mlx_model_repo)
+        # В офлайн-режиме auto выбирает локальный ONNX, если весов MLX нет.
         onnx_repo = onnx_model_repo(model_revision)
-        if offline and not repo_is_cached(mlx_repo) and repo_is_cached(onnx_repo):
+        if offline and not repo_is_cached(mlx_backend.repo_id) and repo_is_cached(onnx_repo):
             return OnnxBackend(
                 model=model_revision,
                 provider=onnx_provider,
@@ -126,10 +131,10 @@ def create_backend(
                 model_dir=onnx_model_dir,
                 vad_model=onnx_vad_model,
             ), (
-                f"Офлайн-режим (HF_HUB_OFFLINE): MLX-модель {mlx_repo} не найдена в "
+                f"Офлайн-режим (HF_HUB_OFFLINE): MLX-модель {mlx_backend.repo_id} не найдена в "
                 f"локальном кэше, использован ONNX backend с моделью {onnx_repo}"
             )
-        return MLXBackend(model=model_name, repo=mlx_repo), None
+        return mlx_backend, None
 
     if allow_fallback:
         return PyTorchBackend(model=model_name, revision=model_revision), "MLX недоступен (mlx/gigaam_mlx не импортируются), использован fallback PyTorch"
