@@ -165,4 +165,13 @@ def load_zapformer(
         raise ValueError(f"{model} is only available as an INT8 encoder; unsupported quantization: {quantization}")
     directory = Path(path) if path is not None else None
     files = {asset.filename: _resolve_asset(asset, directory, offline) for asset in EXPORTS[model]}
+    if model == _V4 and providers is not None:
+        # MLProgram с этим INT8-энкодером передаёт неверную форму в Reshape
+        # блока attention. NeuralNetwork корректно исполняет тот же экспорт.
+        providers = [
+            (provider[0], {**provider[1], "ModelFormat": "NeuralNetwork"})
+            if isinstance(provider, tuple) and provider[0] == "CoreMLExecutionProvider"
+            else provider
+            for provider in providers
+        ]
     return ZapformerModel(model, files, providers)

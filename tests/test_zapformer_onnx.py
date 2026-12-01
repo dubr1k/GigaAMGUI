@@ -137,6 +137,40 @@ def make_backend(model, root):
     )
 
 
+@pytest.mark.parametrize("provider", ["auto", "coreml"])
+def test_coreml_sessions_use_the_export_compatible_format(tiny_export, monkeypatch, provider):
+    import onnxruntime as ort
+
+    from src.core.asr import onnx_backend
+    from src.core.asr.onnx_provider import resolve_onnx_providers
+
+    model, root, _directory = tiny_export
+    choices = ("CoreMLExecutionProvider", "CPUExecutionProvider")
+    sessions = []
+
+    def resolve_for_macos(requested, *, available):
+        return resolve_onnx_providers(requested, available=available, platform_name="darwin")
+
+    def capture_session(path, *, sess_options, providers):
+        sessions.append(providers)
+
+    monkeypatch.setattr(onnx_backend, "resolve_onnx_providers", resolve_for_macos)
+    monkeypatch.setattr(ort, "InferenceSession", capture_session)
+    backend = OnnxBackend(
+        model=model, provider=provider, model_dir=str(root), available_provider_probe=lambda: choices,
+    )
+
+    assert backend.load()
+    model_format = "NeuralNetwork" if model == "v4_rnnt" else "MLProgram"
+    expected = [(choices[0], {
+        "ModelFormat": model_format, "MLComputeUnits": "ALL", "RequireStaticInputShapes": "1",
+    })]
+    if provider == "auto":
+        expected.append(choices[1])
+    assert sessions == [expected, expected]
+    assert backend.capabilities().provider == "CoreMLExecutionProvider"
+
+
 def test_real_frontend_encoder_decoder_and_longform(tiny_export, tmp_path):
     model, root, _directory = tiny_export
     backend = make_backend(model, root)
