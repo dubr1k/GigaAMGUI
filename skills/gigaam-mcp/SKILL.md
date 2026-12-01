@@ -5,7 +5,7 @@ description: Use the GigaAM MCP server (tools `transcribe`, `summarize`, `list_m
 
 # GigaAM over MCP
 
-The `gigaam` MCP server runs GigaAM v3 (Russian ASR) either on this machine (stdio, started by the client as `gigaam mcp`) or remotely (Streamable HTTP, `https://gigaam-site.dubr1k.space/mcp`, `Authorization: Bearer <key>` on every request). Prefer its tools over shelling out; nothing needs to be installed locally. Recognition runs at roughly real-time speed — keep the call open and never retry a slow `transcribe`.
+The `gigaam` MCP server runs GigaAM speech recognition either on this machine (stdio, started by the client as `gigaam mcp`) or remotely (Streamable HTTP, `https://gigaam-site.dubr1k.space/mcp`, `Authorization: Bearer <key>` on every request). Prefer its tools over shelling out; nothing needs to be installed locally. Recognition runs at roughly real-time speed — keep the call open and never retry a slow `transcribe`.
 
 **Local stdio lifecycle:** connecting does not load ASR weights. Each `transcribe` loads a request-owned model and releases it after processing, including failure. The MCP process stays connected, but does not retain ASR weights between calls. `server_status`, `list_models` and `summarize` do not load ASR. `asr.loader_loaded=false` with `asr.error=null` is normal for this local mode: call `transcribe` directly, without preloading. That flag describes the resident loader, not in-flight request models; use `busy.active` and progress for running jobs. HTTP/REST/web servers keep their existing resident-model lifecycle.
 
@@ -24,15 +24,15 @@ The `gigaam` MCP server runs GigaAM v3 (Russian ASR) either on this machine (std
 | `url` | — | http(s) file or a page yt-dlp understands; the server downloads it. Use for anything remote. |
 | `path` | — | File on the **server's** filesystem. Only with a local (stdio) server, or when the operator set `GIGAAM_MCP_ALLOW_PATHS=1`; remote servers answer `[paths_not_allowed]`. |
 | `audio_base64`, `filename` | — | Inline file for short clips only; must fit `server_status().limits.max_inline_mb` (25 MB default). `filename` needs a media extension. |
-| `model` | `v3_e2e_rnnt` | Or an alias (`whisper-1`, `gigaam`); see `list_models`. |
-| `language` | `ru` | Echoed into the result; GigaAM recognises Russian. |
+| `model` | `v3_e2e_rnnt` | `v4_rnnt` selects GigaAM v4 (Russian and English). See `list_models` for the connected server’s supported IDs and aliases. |
+| `language` | `ru` | Language hint echoed into the result. Recognition languages depend on the selected model. |
 | `format` | `json` | `text` / `json` (same object: text + duration + usage), `verbose` (`segments`, `words` with `word_timestamps=true`), `diarized` (`segments` with `speaker` A/B/…), `srt` / `vtt` (`subtitles` string). |
-| `word_timestamps` | `false` | Per-word timestamps in `verbose`. |
+| `word_timestamps` | `false` | Include words in `verbose` when the selected backend returns them. With v4 on ONNX, use segment timestamps. |
 | `diarize` | `false` | Speaker labels; implied by `format="diarized"`. |
 | `diarization_backend` | server setting, normally `pyannote-community` | Community-1 needs gated access and `HF_TOKEN` to download, not for a local model. `pyannote` is a legacy alias; `sortformer` and `onnx` do not need a token. |
 | `num_speakers` | — | Integer ≥ 1; not allowed with `sortformer`. |
 | `audio_preprocessing` | server setting | `off` / `auto` / `light` / `denoise`. |
-| `asr_backend`, `onnx_provider` | server setting | Engine override (`torch`, `onnx`; provider `cpu`, `cuda`, …). |
+| `asr_backend`, `onnx_provider` | server setting | See `list_models`. For local macOS with GigaAM v4, use `asr_backend="mlx"` on Apple Silicon, or `asr_backend="onnx"` with `onnx_provider="coreml"`. |
 
 Returns `{text, duration, language, usage: {type: "duration", seconds}, source: {kind, name}}` plus `segments` / `words` / `diarization: {requested, applied}` / `subtitles` depending on `format`. If `diarization.applied` is `false`, speaker labels are placeholders.
 

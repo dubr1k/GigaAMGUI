@@ -1,4 +1,5 @@
 """Лаунчер ~/.local/bin/gigaam: --update/--version/--help и запуск бинаря."""
+import json
 import os
 import stat
 import subprocess
@@ -158,14 +159,15 @@ def test_installer_skips_rc_when_local_bin_already_in_path(tmp_path):
     assert not (home / ".zshrc").exists()
 
 
-def test_installer_keeps_the_previously_selected_model(tmp_path):
+@pytest.mark.parametrize("model", ["multilingual_ctc", "v4_rnnt"])
+def test_installer_keeps_the_previously_selected_model(tmp_path, model):
     home = tmp_path / "home"
     settings_dir = home / "GigaAMTranscriber"
     settings_dir.mkdir(parents=True)
-    (settings_dir / "tui_settings.json").write_text('{"model": "multilingual_ctc"}')
+    (settings_dir / "tui_settings.json").write_text(json.dumps({"model": model}))
     env = {**os.environ, "HOME": str(home), "GIGAAM_INSTALL_STAGE": "print-model", "GIGAAM_CONFIG_DIR": str(settings_dir)}
     result = subprocess.run(["bash", str(INSTALLER)], capture_output=True, text=True, env=env, timeout=30, stdin=subprocess.DEVNULL)
-    assert result.stdout.strip() == "multilingual_ctc"
+    assert result.stdout.strip() == model
 
 
 def test_installer_prefers_the_desktop_apps_asr_model_over_tui_settings(tmp_path):

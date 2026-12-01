@@ -880,8 +880,8 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ),
     (
         "usage.model",
-        "Использование: /model v3_e2e_rnnt|multilingual_ctc|multilingual_large_ctc",
-        "Usage: /model v3_e2e_rnnt|multilingual_ctc|multilingual_large_ctc",
+        "Использование: /model v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc",
+        "Usage: /model v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc",
     ),
     (
         "usage.formats",

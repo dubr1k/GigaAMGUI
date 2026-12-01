@@ -65,24 +65,25 @@ if [[ "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
     saved_model="$(sed -n 's/.*"model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SETTINGS_FILE" | head -n1)"
   fi
   case "$saved_model" in
-    v3_e2e_rnnt|multilingual_ctc|multilingual_large_ctc) MODEL="$saved_model"; MODEL_EXPLICIT=true ;;
+    v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc) MODEL="$saved_model"; MODEL_EXPLICIT=true ;;
   esac
 fi
 if [[ "${GIGAAM_INSTALL_STAGE:-}" == "print-model" ]]; then echo "$MODEL"; exit 0; fi
 
 if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
   echo "Choose the model to download on first transcription:"
-  select choice in "GigaAM v3 e2e RNNT (current)" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)"; do
+  select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)"; do
     case "$REPLY" in
       1) MODEL="v3_e2e_rnnt"; break ;;
-      2) MODEL="multilingual_ctc"; break ;;
-      3) MODEL="multilingual_large_ctc"; break ;;
-      *) echo "Enter 1, 2, or 3." ;;
+      2) MODEL="v4_rnnt"; break ;;
+      3) MODEL="multilingual_ctc"; break ;;
+      4) MODEL="multilingual_large_ctc"; break ;;
+      *) echo "Enter a number from 1 to 4." ;;
     esac
   done
 fi
 case "$MODEL" in
-  v3_e2e_rnnt|multilingual_ctc|multilingual_large_ctc) ;;
+  v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc) ;;
   *) echo "Unknown model: $MODEL" >&2; exit 2 ;;
 esac
 
