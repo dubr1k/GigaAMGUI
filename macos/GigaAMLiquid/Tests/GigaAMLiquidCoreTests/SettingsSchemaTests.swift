@@ -12,14 +12,17 @@ import Testing
         #expect(!SettingsSchema.diarizationEngines.contains("pyannote"))
         #expect(SettingsSchema.diarizationEngine(stored: "pyannote") == "pyannote-community")
         #expect(SettingsSchema.diarizationEngine(stored: "pyannote-community") == "pyannote-community")
+        #expect(SettingsSchema.diarizationEngine(stored: "pyannote-3.1") == "pyannote-3.1")
         #expect(SettingsSchema.diarizationEngine(stored: "onnx") == "onnx")
         #expect(SettingsSchema.diarizationEngine(stored: "sortformer") == "sortformer")
         #expect(SettingsSchema.diarizationEngine(stored: nil, offline: true) == "onnx")
         #expect(SettingsSchema.diarizationEngine(stored: "unknown", offline: true) == "onnx")
         #expect(SettingsSchema.diarizationEngine(stored: "pyannote", offline: true) == "pyannote-community")
         #if arch(x86_64)
+        #expect(!SettingsSchema.availableDiarizationEngines.contains("pyannote-3.1"))
         #expect(SettingsSchema.diarizationEngine(stored: nil) == "onnx")
         #else
+        #expect(SettingsSchema.availableDiarizationEngines.contains("pyannote-3.1"))
         #expect(SettingsSchema.diarizationEngine(stored: nil) == "pyannote-community")
         #endif
     }

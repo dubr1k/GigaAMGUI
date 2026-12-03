@@ -16,11 +16,11 @@ public enum SettingsSchema {
         #endif
     }
     public static let onnxProviders = ["auto", "cpu", "cuda", "tensorrt", "coreml", "directml"]
-    public static let diarizationEngines = ["pyannote-community", "onnx", "sortformer"]
+    public static let diarizationEngines = ["pyannote-community", "pyannote-3.1", "onnx", "sortformer"]
     /// The automatic Community-1 runtime install is not supported on Intel macOS.
     public static var availableDiarizationEngines: [String] {
         #if arch(x86_64)
-        return ["onnx"] + diarizationEngines.filter { $0 != "onnx" }
+        return ["onnx"] + diarizationEngines.filter { $0 != "onnx" && $0 != "pyannote-3.1" }
         #else
         return diarizationEngines
         #endif
