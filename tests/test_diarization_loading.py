@@ -102,6 +102,80 @@ def test_processor_replaces_injected_onnx_manager_after_provider_change(monkeypa
     assert created == [("onnx", "cpu")]
 
 
+def test_pyannote_31_preparation_is_reused_by_processor_for_multiple_files(monkeypatch, tmp_path):
+    from src.services.transcription_service import build_processing_preparation_plan
+
+    calls = []
+
+    class Annotation:
+        def itertracks(self, yield_label=False):
+            assert yield_label
+            yield types.SimpleNamespace(start=0.0, end=1.0), None, "SPEAKER_00"
+
+    class Pipeline:
+        @classmethod
+        def from_pretrained(cls, model_id, use_auth_token=None):
+            calls.append(("load", model_id, use_auth_token))
+            return cls()
+
+        def to(self, _device):
+            return self
+
+        def __call__(self, path, **kwargs):
+            calls.append(("diarize", path, kwargs))
+            return Annotation()
+
+    class Loader:
+        requested_provider = "cpu"
+
+        def load_model(self, logger=None):
+            return True
+
+        def transcribe_longform(self, path, progress_callback=None):
+            return [{"transcription": "тест", "boundaries": (0.0, 1.0)}]
+
+    class Converter:
+        def convert_to_wav(self, path, *_args, **_kwargs):
+            return path
+
+    monkeypatch.setenv("HF_TOKEN", "hf_test")
+    monkeypatch.setattr(pyannote_backend, "best_torch_device", lambda: "cpu")
+    monkeypatch.setattr(pyannote_backend, "hf_repo_is_cached", lambda _repo: True)
+    monkeypatch.setattr("src.core.processor.AudioConverter.get_media_duration", lambda _path: 1.0)
+    _install_pipeline_dependencies(monkeypatch, Pipeline)
+
+    loader = Loader()
+    plan = build_processing_preparation_plan(
+        loader, enable_diarization=True, diarization_backend="pyannote-3.1",
+        audio_preprocessing_mode="off",
+    )
+    manager = plan.run()["diarization"]
+    processor = TranscriptionProcessor(
+        loader, _Stats(), logger=lambda _message: None,
+        diarization_manager=manager, diarization_backend="pyannote-3.1",
+    )
+    processor.audio_converter = Converter()
+
+    for index in range(2):
+        source = tmp_path / f"audio-{index}.wav"
+        source.write_bytes(b"RIFF")
+        result = processor.process_file(
+            str(source), str(tmp_path), index, 2, enable_diarization=True,
+            diarization_backend="pyannote-3.1", output_formats=[],
+        )
+        assert result["success"], result["error"]
+        assert result["diarization"] == {
+            "requested": True, "applied": True, "backend": "pyannote-3.1", "error": None,
+        }
+        assert result["utterances"][0]["speaker"] == "Спикер №1"
+
+    assert calls == [
+        ("load", "pyannote/speaker-diarization-3.1", "hf_test"),
+        ("diarize", str(tmp_path / "audio-0.wav"), {}),
+        ("diarize", str(tmp_path / "audio-1.wav"), {}),
+    ]
+
+
 def test_pipeline_uses_runtime_token_for_all_huggingface_downloads(monkeypatch):
     calls = []
     monkeypatch.setenv("HF_TOKEN", "")

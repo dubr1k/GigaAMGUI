@@ -240,21 +240,27 @@ pub(crate) fn installed_hint(root: &Path, model: ZapformerModel) -> Option<bool>
 /// Ensure the pinned complete bundle is available. Incomplete staging dirs are
 /// private to this attempt and removed on error, cancellation or future drop.
 /// A previous published directory is retained for another process using it.
-pub(crate) async fn ensure(root: &Path, model: ZapformerModel, cancelled: &AtomicBool) -> Result<PathBuf, String> {
+pub(crate) async fn ensure(root: &Path, model: ZapformerModel, cancelled: &AtomicBool, on_download: impl FnOnce()) -> Result<PathBuf, String> {
     let manifest = metadata(model)?;
+    ensure_with_manifest(root, &manifest, cancelled, on_download).await
+}
+
+async fn ensure_with_manifest(root: &Path, manifest: &Manifest, cancelled: &AtomicBool, on_download: impl FnOnce()) -> Result<PathBuf, String> {
     check_cancelled(cancelled)?;
     fs::create_dir_all(root).map_err(|error| format!("Не удалось создать каталог модели: {error}"))?;
     if !fs::symlink_metadata(root).is_ok_and(|m| m.file_type().is_dir()) {
         return Err("Каталог модели должен быть обычным каталогом".into());
     }
-    if let Some(path) = cached_directory(root, &manifest, cancelled)? { return Ok(path); }
+    if let Some(path) = cached_directory(root, manifest, cancelled)? { return Ok(path); }
     let needed = manifest.parts.iter().try_fold(DISK_RESERVE, |sum, part| sum.checked_add(part.size))
         .ok_or("Переполнение размера модели")?;
     let available = fs2::available_space(root).map_err(|error| format!("Не удалось проверить свободное место: {error}"))?;
     if available < needed { return Err("Недостаточно места для установки модели и системного резерва".into()); }
     let stage = tempfile::Builder::new().prefix("bundle-").tempdir_in(root)
         .map_err(|error| format!("Не удалось создать временный каталог модели: {error}"))?;
-    let result = install(&client()?, &stage, &manifest, cancelled).await;
+    check_cancelled(cancelled)?;
+    on_download();
+    let result = install(&client()?, &stage, manifest, cancelled).await;
     if let Err(error) = result {
         return match stage.close() {
             Ok(()) => Err(error),
@@ -402,5 +408,28 @@ mod tests {
         assert!(!verified_directory(directory.path(), &manifest, &cancelled).unwrap());
         cancelled.store(true, Ordering::Release);
         assert!(verified_directory(directory.path(), &manifest, &cancelled).is_err());
+    }
+
+    #[tokio::test]
+    async fn verified_cached_bundle_is_reused_without_downloading() {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("bundle-fixture");
+        fs::create_dir(&bundle).unwrap();
+        fs::write(bundle.join("model"), b"verified model").unwrap();
+        fs::write(root.path().join("current"), b"bundle-fixture").unwrap();
+        let hash = hex_hash(&Sha256::digest(b"verified model"));
+        let manifest = Manifest {
+            version: 1, model_id: "v4_rnnt".into(),
+            parts: vec![Part {
+                url: String::new(), size: 14, sha256: hash.clone(),
+                files: vec![ModelFile { name: "model".into(), size: 14, sha256: hash }],
+            }],
+        };
+        let cancelled = AtomicBool::new(false);
+        for _ in 0..2 {
+            let path = ensure_with_manifest(root.path(), &manifest, &cancelled, || panic!("cached bundle must not download")).await.unwrap();
+            assert_eq!(path, bundle);
+            assert_eq!(fs::read(path.join("model")).unwrap(), b"verified model");
+        }
     }
 }

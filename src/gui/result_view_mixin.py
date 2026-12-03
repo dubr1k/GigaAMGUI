@@ -29,6 +29,8 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from ..utils.output_naming import FORMAT_SUFFIX
+
 
 class ResultViewMixin:
     def _create_processing_result_page(self) -> QWidget:
@@ -149,7 +151,6 @@ class ResultViewMixin:
         result_rail = QFrame()
         result_rail.setObjectName("dense_panel")
         result_rail.setMinimumWidth(self._px(185))
-        result_rail.setMaximumWidth(self._px(220))
         rail_layout = QVBoxLayout(result_rail)
         rail_layout.setContentsMargins(self._px(12), self._px(12), self._px(12), self._px(12))
         rail_layout.setSpacing(self._px(7))
@@ -209,10 +210,11 @@ class ResultViewMixin:
         except OSError as error:
             return self._t(f"Не удалось прочитать файл результата: {error}", f"Could not read result file: {error}")
 
-    def _parse_result_segments(self, path: str | None) -> list[dict]:
+    def _parse_result_segments(self, path: str | None, *, with_speakers: bool) -> list[dict]:
         if not path or not os.path.isfile(path):
             return []
-        pattern = re.compile(r"^\[(?P<start>[^-]+)\s*-\s*(?P<end>[^]]+)\]\s*(?:(?P<speaker>[^:]+):\s*)?(?P<text>.*)$")
+        speaker_prefix = r"(?:(?P<speaker>[^:]+):\s*)?" if with_speakers else ""
+        pattern = re.compile(r"^\[(?P<start>[^-]+)\s*-\s*(?P<end>[^]]+)\]\s*" + speaker_prefix + r"(?P<text>.*)$")
         segments = []
         for line in self._read_result_file(path, "").splitlines():
             match = pattern.match(line.strip())
@@ -224,7 +226,8 @@ class ResultViewMixin:
                 seconds = sum(float(value) * 60 ** index for index, value in enumerate(reversed(parts)))
             except ValueError:
                 seconds = 0.0
-            segments.append({"start": start, "seconds": seconds, "speaker": (match.group("speaker") or "").strip(), "text": match.group("text").strip()})
+            speaker = (match.group("speaker") or "").strip() if with_speakers else ""
+            segments.append({"start": start, "seconds": seconds, "speaker": speaker, "text": match.group("text").strip()})
         return segments
 
     def _show_processing_result(self):
@@ -287,11 +290,22 @@ class ResultViewMixin:
     def _populate_result_documents(self, record: dict) -> None:
         """Текст, SRT, диаризация, JSON и действия; без плеера — можно повторять при смене языка."""
         saved_files = [path for path in record.get("saved_files", []) if os.path.isfile(path)]
-        plain_text = next((path for path in saved_files if path.lower().endswith(".txt") and "_timecodes" not in path and "_diarize" not in path), None)
-        timed_text = next((path for path in saved_files if path.lower().endswith("_timecodes.txt")), None)
-        diarized_text = next((path for path in saved_files if "_diarize" in os.path.basename(path).lower() and path.lower().endswith(".txt")), None)
-        srt = next((path for path in saved_files if path.lower().endswith(".srt")), None)
-        segments = self._parse_result_segments(timed_text)
+        source_stem = re.escape(os.path.splitext(os.path.basename(record["file_path"]))[0])
+        outputs = {}
+        for fmt, (suffix, extension) in FORMAT_SUFFIX.items():
+            pattern = re.compile(
+                rf"{source_stem}(?:_\d+)?{re.escape(suffix)}\.{re.escape(extension)}",
+                re.IGNORECASE,
+            )
+            path = next((path for path in saved_files if pattern.fullmatch(os.path.basename(path))), None)
+            if path:
+                outputs[fmt] = path
+        plain_text = outputs.get("txt")
+        diarized_timed_text = outputs.get("txt_diarize_timecodes")
+        timed_text = diarized_timed_text or outputs.get("txt_timecodes")
+        diarized_text = outputs.get("txt_diarize") or outputs.get("txt_diarize_timecodes")
+        srt = outputs.get("srt")
+        segments = self._parse_result_segments(timed_text, with_speakers=bool(diarized_timed_text))
         text = self._read_result_file(plain_text, self._t("Текстовый экспорт для этого запуска не создавался.", "A plain-text export was not created for this run."))
         self._result_text = text
         self._populate_result_transcript(segments, text)
@@ -299,7 +313,7 @@ class ResultViewMixin:
         self.result_diarization.setPlainText(self._read_result_file(diarized_text, self._t("Диаризация не применялась или не создала отдельный экспорт.", "Diarization was not applied or did not create a separate export.")))
         self.result_summary.setPlainText(self._t("Краткое содержание не создавалось автоматически. Отправьте готовый текст на вкладку LLM, чтобы создать его.", "No summary was generated automatically. Send the completed text to the LLM tab to create one."))
         self.result_json.setPlainText(json.dumps(record, ensure_ascii=False, indent=2))
-        self._populate_result_actions(saved_files)
+        self._populate_result_actions(saved_files, {path: fmt for fmt, path in outputs.items()})
 
     def _retranslate_result_page(self, _is_ru: bool) -> None:
         """Страница результата: статичные подписи — через _bilingual, здесь — данные."""
@@ -366,7 +380,7 @@ class ResultViewMixin:
             layout.addLayout(row)
         layout.addStretch()
 
-    def _populate_result_actions(self, saved_files: list[str]):
+    def _populate_result_actions(self, saved_files: list[str], formats_by_path: dict[str, str]):
         layout = self.result_actions_layout
         self._clear_layout(layout)
         show_folder = QPushButton(self._t("Показать результаты", "Show results"))
@@ -377,10 +391,18 @@ class ResultViewMixin:
         copy_text.setObjectName("text_button")
         copy_text.clicked.connect(self._copy_result_text)
         layout.addWidget(copy_text)
+        labels = {
+            "txt": ("TXT", "TXT"),
+            "txt_timecodes": ("TXT: время", "TXT: time"),
+            "txt_diarize": ("TXT: спикеры", "TXT: speakers"),
+            "txt_diarize_timecodes": ("TXT: спикеры + время", "TXT: speakers + time"),
+        }
         for path in saved_files:
             suffix = os.path.splitext(path)[1].removeprefix(".").upper()
-            action = QPushButton(self._t(f"Открыть {suffix}", f"Open {suffix}"))
+            ru, en = labels.get(formats_by_path.get(path), (suffix, suffix))
+            action = QPushButton(self._t(ru, en))
             action.setObjectName("text_button")
+            action.setToolTip(path)
             action.clicked.connect(lambda _checked=False, result_path=path: QDesktopServices.openUrl(QUrl.fromLocalFile(result_path)))
             layout.addWidget(action)
 

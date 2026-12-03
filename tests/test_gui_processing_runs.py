@@ -254,3 +254,64 @@ def test_diarization_does_not_activate_main_torch_runtime(window, monkeypatch, b
     assert window.is_processing is True
     assert sys.modules["torch"] is torch_module
     assert sys.modules["pyannote.audio"] is pyannote_module
+
+
+def test_pyannote_31_prepares_missing_torch_runtime_before_processing(window, monkeypatch):
+    from src.gui import device_dialog
+    from src.utils import runtime_manager
+
+    calls = []
+    monkeypatch.setattr(runtime_manager, "torch_is_available", lambda: False)
+    monkeypatch.setattr(device_dialog, "ensure_device_ready", lambda parent=None: calls.append(parent) or "cpu")
+    monkeypatch.setattr(runtime_manager, "switch_runtime", lambda variant: calls.append(variant))
+    window.asr_backend = "onnx"
+    window.enable_diarization = True
+    window.diarization_backend = "pyannote-3.1"
+    window.files_to_process = [window.media[0]]
+
+    window._start_processing_thread()
+
+    assert calls == [window, "cpu"]
+    assert len(_CapturedThread.started) == 1
+
+
+def test_cancelling_pyannote_31_runtime_install_does_not_start_processing(window, monkeypatch):
+    from src.gui import device_dialog
+    from src.utils import runtime_manager
+
+    monkeypatch.setattr(runtime_manager, "torch_is_available", lambda: False)
+    monkeypatch.setattr(device_dialog, "ensure_device_ready", lambda parent=None: None)
+    monkeypatch.setattr(
+        runtime_manager, "switch_runtime",
+        lambda _variant: pytest.fail("cancelled installation must not switch runtimes"),
+    )
+    window.enable_diarization = True
+    window.diarization_backend = "pyannote-3.1"
+    window.files_to_process = [window.media[0]]
+
+    window._start_processing_thread()
+
+    assert not _CapturedThread.started
+    assert window.is_processing is False
+
+
+def test_pyannote_31_keeps_an_already_available_torch_runtime(window, monkeypatch):
+    from src.gui import device_dialog
+    from src.utils import runtime_manager
+
+    monkeypatch.setattr(runtime_manager, "torch_is_available", lambda: True)
+    monkeypatch.setattr(
+        device_dialog, "ensure_device_ready",
+        lambda parent=None: pytest.fail("available torch must not be reinstalled"),
+    )
+    monkeypatch.setattr(
+        runtime_manager, "switch_runtime",
+        lambda _variant: pytest.fail("available torch must not be switched"),
+    )
+    window.enable_diarization = True
+    window.diarization_backend = "pyannote-3.1"
+    window.files_to_process = [window.media[0]]
+
+    window._start_processing_thread()
+
+    assert len(_CapturedThread.started) == 1

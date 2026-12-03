@@ -103,8 +103,11 @@ fn existing_bundle(directory: &Path) -> Result<bool, String> {
 
 /// Never changes a pre-existing bundle. A completed download appears at the
 /// destination in a single no-replace rename; cancellation drops the staging dir.
-pub(super) async fn ensure(directory: &Path, cancelled: &AtomicBool) -> Result<(), String> {
-    ensure_with(directory, cancelled, &ASSETS, client).await
+pub(super) async fn ensure(directory: &Path, cancelled: &AtomicBool, on_download: impl FnOnce()) -> Result<(), String> {
+    ensure_with(directory, cancelled, &ASSETS, || {
+        on_download();
+        client()
+    }).await
 }
 
 async fn ensure_with<F>(directory: &Path, cancelled: &AtomicBool, assets: &[Asset<'_>], make_client: F) -> Result<(), String>
@@ -334,6 +337,7 @@ mod tests {
         }
         fs::write(destination.join("user-note"), b"keep").unwrap();
         ensure_with(&destination, &AtomicBool::new(false), &ASSETS, || panic!("existing bundle must not use the network")).await.unwrap();
+        ensure(&destination, &AtomicBool::new(false), || panic!("existing bundle must not signal a download")).await.unwrap();
         assert_eq!(fs::read(destination.join("user-note")).unwrap(), b"keep");
         assert_eq!(fs::read(destination.join(PATHS[3])).unwrap(), BODIES[3]);
         assert_no_stage(root.path());
@@ -365,6 +369,7 @@ mod tests {
         let hashes = hashes();
         ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), || Ok(Client::new())).await.unwrap();
         server.join().unwrap();
+        ensure(&destination, &AtomicBool::new(false), || panic!("installed bundle must not download again")).await.unwrap();
         for (path, body) in PATHS.iter().zip(BODIES) {
             assert_eq!(fs::read(destination.join(path)).unwrap(), body);
         }

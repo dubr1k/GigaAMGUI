@@ -160,7 +160,9 @@ def collect_static_package(package):
 
 def collect_pure_runtime_deps():
     """Возвращает (datas, binaries, hiddenimports) для PURE_RUNTIME_DEPS целиком."""
-    datas, binaries, hiddenimports = [], [], []
+    # SciPy's Cython extensions import this binary module at runtime; PyInstaller
+    # 6.11 cannot see that dependency while analysing the extensions.
+    datas, binaries, hiddenimports = [], [], ["scipy._cyutility"]
     for pkg in PURE_RUNTIME_DEPS:
         try:
             d, b, h = collect_all(pkg)

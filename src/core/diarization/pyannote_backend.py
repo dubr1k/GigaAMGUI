@@ -5,10 +5,12 @@ from __future__ import annotations
 import inspect
 import logging
 import os
+import sys
+import tempfile
 import warnings
 from pathlib import Path
 
-from ...utils.model_cache import hf_repo_is_cached
+from ...utils.model_cache import hf_hub_cache_dir, hf_repo_cache_name, hf_repo_is_cached
 from ..devices import best_torch_device
 from ..model_preparation import PreparationCancelled, PreparationState
 from .base import SpeakerSegment, backend_import_error
@@ -22,6 +24,35 @@ from .mapping import SpeakerMappingMixin
 logger = logging.getLogger(__name__)
 
 _DIARIZATION_MODEL_ID = "pyannote/speaker-diarization-3.1"
+
+
+def _prepare_windows_hf_cache(cache_roots, repo_ids):
+    """Make Hugging Face copy files when created symlinks cannot be read."""
+    from huggingface_hub import file_download
+
+    for root in dict.fromkeys(map(Path, cache_roots)):
+        try:
+            root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".gigaam-link-", dir=root) as directory:
+                source = Path(directory) / "blobs" / "source"
+                link = Path(directory) / "snapshots" / "revision" / "link"
+                source.parent.mkdir()
+                link.parent.mkdir(parents=True)
+                source.write_bytes(b"cache")
+                try:
+                    os.symlink(os.path.relpath(source, link.parent), link)
+                    usable = link.read_bytes() == b"cache"
+                except OSError:
+                    usable = False
+        except OSError:
+            # A read-only cache may still contain everything needed offline.
+            continue
+        if not usable:
+            for repo_id in repo_ids:
+                # The Hub caches symlink support per repository; False selects
+                # its normal copy-based fallback without changing model data.
+                repo_cache = str((root / hf_repo_cache_name(repo_id)).expanduser().resolve())
+                file_download._are_symlinks_supported_in_dir[repo_cache] = False
 
 
 def _annotation_from_pipeline_output(output):
@@ -68,7 +99,7 @@ class DiarizationManager(SpeakerMappingMixin):
             min_speakers: Минимальное количество спикеров
             max_speakers: Максимальное количество спикеров
         """
-        self.backend = "pyannote"
+        self.backend = "pyannote-3.1"
         self.hf_token = hf_token or os.getenv("HF_TOKEN")
         self.device = self._resolve_device(device)
         self.min_speakers = min_speakers
@@ -112,6 +143,14 @@ class DiarizationManager(SpeakerMappingMixin):
                 package_modules=("pyannote", "pyannote.audio"),
                 install="pip install -r requirements.txt",
             ) from e
+
+        if sys.platform == "win32":
+            pyannote_cache = os.getenv(
+                "PYANNOTE_CACHE", os.path.expanduser("~/.cache/torch/pyannote")
+            )
+            _prepare_windows_hf_cache(
+                (pyannote_cache, hf_hub_cache_dir()), _DIARIZATION_REQUIRED_REPOS
+            )
 
         # pyannote.audio 3.1 не передаёт use_auth_token в загрузчик ONNX-модели
         # WeSpeaker. huggingface_hub при этом берёт токен из HF_TOKEN, поэтому

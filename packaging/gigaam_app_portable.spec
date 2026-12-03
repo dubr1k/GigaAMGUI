@@ -45,11 +45,14 @@ accelerate_d,   accelerate_b,   accelerate_h   = collect_required('accelerate')
 pyannote_d,     pyannote_b,     pyannote_h     = collect_static_package('pyannote.audio')
 lightning_d,    lightning_b,    lightning_h    = collect_required('lightning_fabric')
 ptl_d,          ptl_b,          ptl_h          = collect_required('pytorch_lightning')
+speechbrain_d, speechbrain_b, speechbrain_h = collect_required('speechbrain')
+tensorboardx_d, tensorboardx_b, tensorboardx_h = collect_required('tensorboardX')
 
 datas = list(
     transformers_d + gigaam_d + hf_d +
     safetensors_d + tokenizers_d + sentencepiece_d +
     pyqt6_d + einops_d + omegaconf_d + accelerate_d + pyannote_d + lightning_d + ptl_d +
+    speechbrain_d + tensorboardx_d +
     runtime_d + onnx_d + live_d +
     [(os.path.join(project_root, 'src'), 'src'),
      (os.path.join(project_root, 'assets', 'icon.ico'), '.'),
@@ -91,6 +94,7 @@ binaries = (
     transformers_b + gigaam_b + hf_b +
     safetensors_b + tokenizers_b + sentencepiece_b +
     pyqt6_b + einops_b + omegaconf_b + accelerate_b + pyannote_b + lightning_b + ptl_b +
+    speechbrain_b + tensorboardx_b +
     runtime_b + onnx_b + live_b +
     _extra_bins
 )
@@ -99,6 +103,7 @@ hiddenimports = list(set(
     transformers_h + gigaam_h + hf_h +
     safetensors_h + tokenizers_h + sentencepiece_h +
     pyqt6_h + einops_h + omegaconf_h + accelerate_h + pyannote_h + lightning_h + ptl_h +
+    speechbrain_h + tensorboardx_h +
     runtime_h + onnx_h + live_h + [
     'gigaam',
     'transformers', 'transformers.models', 'transformers.models.auto',
@@ -139,6 +144,8 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[os.path.join(project_root, 'pyinstaller_hooks')],
     hooksconfig={},
+    # Transformers discovers models from __file__, which must name a real .py.
+    module_collection_mode={"transformers": "py"},
     runtime_hooks=[os.path.join(project_root, 'pyinstaller_hooks', 'rthook_utf8.py')],
     excludes=[
         # torch-сборки НЕ пакуем — ставятся при первом запуске.
@@ -147,8 +154,7 @@ a = Analysis(
         'tkinter', 'wx',
         'IPython', 'jupyter', 'notebook',
         'pytest', 'coverage',
-        'tensorboard', 'tensorboardX',
-        'speechbrain',
+        'tensorboard',
     ],
     win_no_prefer_redirects=False,
     win_private_assemblies=False,

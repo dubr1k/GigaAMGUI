@@ -183,6 +183,7 @@ a = Analysis(
     hiddenimports=hiddenimports,
     hookspath=[os.path.join(project_root, "pyinstaller_hooks")],
     hooksconfig={},
+    module_collection_mode={"transformers": "py"},
     runtime_hooks=[
         os.path.join(project_root, "pyinstaller_hooks", "rthook_utf8.py"),
         os.path.join(project_root, "packaging", "rthook_community_macos.py"),

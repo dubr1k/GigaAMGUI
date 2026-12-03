@@ -41,11 +41,21 @@ def test_factory_routes_onnx_without_loading_legacy_stack():
     assert calls == [{"provider": "cuda"}]
 
 
+def test_factory_routes_pyannote_31():
+    from src.core.diarization.pyannote_backend import DiarizationManager
+
+    backend = create_diarization_backend("pyannote-3.1", hf_token="hf_test", device="cpu")
+    assert isinstance(backend, DiarizationManager)
+    assert backend.backend == "pyannote-3.1"
+    assert backend.hf_token == "hf_test"
+
+
 def test_factory_routes_legacy_backends():
     calls = []
     backend = create_diarization_backend(
         "sortformer",
         device="cpu",
+        platform_name="linux",
         nemo_available=True,
         legacy_factory=lambda **kwargs: calls.append(kwargs) or _Backend(),
     )

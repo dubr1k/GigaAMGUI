@@ -163,7 +163,7 @@ curl -N -X POST https://gigaam-site.dubr1k.space/mcp \
 | `format` | `text` \| `json` \| `verbose` \| `diarized` \| `srt` \| `vtt` | `json` | Форма ответа (см. ниже). `text` и `json` возвращают один и тот же объект (текст + длительность + `usage`); `text` оставлен для симметрии с REST. |
 | `word_timestamps` | bool | `false` | Добавить `words` в `verbose`. |
 | `diarize` | bool | `false` | Разметить говорящих; для `format="diarized"` включается автоматически. |
-| `diarization_backend` | `pyannote-community` \| `sortformer` \| `onnx` | настройка сервера, обычно `pyannote-community` | Для загрузки Community-1 нужны доступ к модели и `HF_TOKEN`; локальная модель работает без токена. Старое имя `pyannote` выбирает Community-1. |
+| `diarization_backend` | `pyannote-community` \| `pyannote-3.1` \| `sortformer` \| `onnx` | настройка сервера, обычно `pyannote-community` | Для загрузки Community-1 нужны доступ к модели и `HF_TOKEN`; локальная модель работает без токена. `pyannote-3.1` выбирает прежний движок с токеном и зависимостями pyannote.audio 3.1. Старое имя `pyannote` выбирает Community-1. |
 | `num_speakers` | int ≥ 1 | — | Ожидаемое число говорящих; с `sortformer` не поддерживается. |
 | `audio_preprocessing` | `off` \| `auto` \| `light` \| `denoise` | настройка сервера | Подготовка звука. |
 | `asr_backend` | string | настройка сервера | Движок (`torch`, `onnx`, …). |

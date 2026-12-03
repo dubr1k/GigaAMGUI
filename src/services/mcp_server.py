@@ -35,7 +35,7 @@ logger = logging.getLogger("gigaam.mcp")
 T = TypeVar("T")
 
 Format = Literal["text", "json", "verbose", "diarized", "srt", "vtt"]
-DiarizationBackend = Literal["pyannote", "pyannote-community", "sortformer", "onnx"]
+DiarizationBackend = Literal["pyannote", "pyannote-community", "pyannote-3.1", "sortformer", "onnx"]
 Preprocessing = Literal["off", "auto", "light", "denoise"]
 SummaryMode = Literal["summary", "tasks", "terms", "custom"]
 
@@ -179,7 +179,7 @@ def build_server(backend, *, name: str = "GigaAM", version: str | None = None) -
         diarize: Annotated[bool, Field(description=(
             "Label speakers; enabled automatically for `format=\"diarized\"`."))] = False,
         diarization_backend: Annotated[DiarizationBackend, Field(description=(
-            "`pyannote-community`, `sortformer` or `onnx`; `pyannote` is a legacy alias for Community-1. Community-1 uses a separate runtime and needs gated access to download."))] = DIARIZATION_BACKEND,
+            "`pyannote-community`, `pyannote-3.1`, `sortformer` or `onnx`; `pyannote` is an alias for Community-1. Community-1 uses a separate runtime and needs gated access to download."))] = DIARIZATION_BACKEND,
         num_speakers: Annotated[int | None, Field(description=(
             "Expected number of speakers (>= 1). Not supported with `sortformer`."))] = None,
         audio_preprocessing: Annotated[Preprocessing | None, Field(description=(

@@ -1,5 +1,6 @@
 import { setupHistory } from "./history.js";
 import { setupApiDocumentation } from "./api-docs.js";
+import { setupModelSelectors } from "./model-cache.js";
 
 const defaults = {
   language: "ru",
@@ -61,25 +62,6 @@ function desktop() {
   return window.__TAURI__;
 }
 
-async function setupModels() {
-  if (!window.__TAURI__) return;
-  try {
-    const models = await desktop().core.invoke("list_models");
-    for (const selector of ["#asr-model", "#live-model"]) {
-      const select = document.querySelector(selector);
-      const selected = select.value;
-      select.replaceChildren(...models.map(({ id, label }) => {
-        const option = document.createElement("option");
-        option.value = id;
-        option.textContent = label;
-        return option;
-      }));
-      if (models.some(({ id }) => id === selected)) select.value = selected;
-    }
-  } catch (error) {
-    showToast(`Не удалось получить список моделей: ${error}`);
-  }
-}
 
 function loadSettings() {
   try {
@@ -474,11 +456,16 @@ function setupProcessing() {
     renderProgress(null);
     let unlisten;
     let completed = false;
+    let modelStatusRefreshed = false;
     try {
       const tauri = desktop();
       unlisten = await tauri.event.listen("transcription-progress", ({ payload }) => {
         if (payload.job_id !== jobId) return;
         if (!activeJobCancelRequested) cancel.disabled = false;
+        if (!modelStatusRefreshed && (payload.stage === "loading_model" || payload.stage === "transcribing")) {
+          modelStatusRefreshed = true;
+          void modelSelectors.refresh();
+        }
         status.textContent = payload.message || payload.stage;
         const pendingCompletion = payload.stage !== "completed" && Number.isFinite(payload.percent) && payload.percent >= 100;
         renderProgress(pendingCompletion ? null : payload.percent);
@@ -516,6 +503,7 @@ function setupProcessing() {
       activeJobCancelRequested = false;
       cancel.disabled = true;
       renderSelectedFiles();
+      void modelSelectors.refresh();
     }
   });
   document.querySelector("#copy-result").addEventListener("click", () => copyText(currentTranscript, "Текст скопирован."));
@@ -547,6 +535,7 @@ function setupLive() {
     document.querySelector("#live-llm").disabled = !text.textContent;
     session = null;
     if (unlisten) { unlisten(); unlisten = null; }
+    void modelSelectors.refresh();
   }
   start.addEventListener("click", async () => {
     if (session) return;
@@ -754,7 +743,12 @@ function setupSettings() {
 
 applySettings();
 const history = setupHistory({ showToast, onOpenResult: (result) => { renderResult(result); showPage("result"); } });
-setupModels();
+const modelSelectors = setupModelSelectors({
+  document,
+  invoke: window.__TAURI__ ? (command) => desktop().core.invoke(command) : null,
+  showToast,
+});
+void modelSelectors.refresh();
 setupNavigation();
 setupProcessing();
 setupLive();

@@ -62,6 +62,99 @@ def test_repopulating_the_transcript_replaces_segment_rows(window):
     assert [label.text() for label in window.result_transcript.findChildren(QLabel)] == ["текст без таймкодов"]
 
 
+def test_result_preview_shows_speakers_from_the_diarized_timed_export(window, tmp_path):
+    source = tmp_path / "meeting_diarize.wav"
+    outputs = {
+        "meeting_diarize_1.txt": "Привет. До встречи.",
+        "meeting_diarize_1_timecodes.txt": "[00:00 - 00:01] Привет.\n[00:02 - 00:03] До встречи.",
+        "meeting_diarize_1_diarize.txt": "[Спикер №1]\nПривет.\n\n[Спикер №2]\nДо встречи.",
+        "meeting_diarize_1_diarize_timecodes.txt": (
+            "[00:00 - 00:01] Спикер №1: Привет.\n"
+            "[00:02 - 00:03] Спикер №2: До встречи."
+        ),
+    }
+    saved_files = []
+    for name, text in outputs.items():
+        path = tmp_path / name
+        path.write_text(text, encoding="utf-8")
+        saved_files.append(str(path))
+
+    window._populate_result_documents({"file_path": str(source), "saved_files": saved_files})
+    _flush_deletes()
+
+    badges = [
+        label.text() for label in window.result_transcript.findChildren(QLabel)
+        if label.objectName() == "speaker_badge"
+    ]
+    assert badges == ["Спикер №1", "Спикер №2"]
+    assert window.result_diarization.toPlainText() == outputs["meeting_diarize_1_diarize.txt"]
+
+
+def test_result_preview_keeps_plain_timestamps_without_diarization(window, tmp_path):
+    source = tmp_path / "meeting_diarize.wav"
+    text = tmp_path / "meeting_diarize.txt"
+    timed = tmp_path / "meeting_diarize_timecodes.txt"
+    text.write_text("Встреча в 12:30.", encoding="utf-8")
+    timed.write_text("[00:00 - 00:01] Встреча в 12:30.", encoding="utf-8")
+
+    window._populate_result_documents({
+        "file_path": str(source),
+        "saved_files": [str(text), str(timed)],
+    })
+    _flush_deletes()
+
+    assert window._result_text == "Встреча в 12:30."
+    assert not [
+        label for label in window.result_transcript.findChildren(QLabel)
+        if label.objectName() == "speaker_badge"
+    ]
+    assert [
+        label.text() for label in window.result_transcript.findChildren(QLabel)
+        if label.objectName() == "result_segment"
+    ] == ["Встреча в 12:30."]
+
+
+@pytest.mark.parametrize(("language", "labels"), [
+    ("ru", ["TXT", "TXT: время", "TXT: спикеры", "TXT: спикеры + время"]),
+    ("en", ["TXT", "TXT: time", "TXT: speakers", "TXT: speakers + time"]),
+])
+def test_result_export_actions_identify_each_saved_file(window, tmp_path, monkeypatch, language, labels):
+    window._lang = language
+    source = tmp_path / "meeting.wav"
+    saved_files = []
+    for name in ("meeting.txt", "meeting_timecodes.txt", "meeting_diarize.txt", "meeting_diarize_timecodes.txt"):
+        path = tmp_path / name
+        path.write_text("result", encoding="utf-8")
+        saved_files.append(str(path))
+
+    window._populate_result_documents({"file_path": str(source), "saved_files": saved_files})
+    _flush_deletes()
+
+    buttons = [
+        window.result_actions_layout.itemAt(index).widget()
+        for index in range(2, window.result_actions_layout.count())
+    ]
+    assert [button.text() for button in buttons] == labels
+    assert [button.toolTip() for button in buttons] == saved_files
+    window.processing_stack.setCurrentWidget(window._processing_result_page)
+    window.resize(1009, 917)
+    window.show()
+    for button in buttons:
+        font = button.font()
+        font.setPointSize(14)
+        button.setFont(font)
+    _flush_deletes()
+    assert all(button.width() >= button.sizeHint().width() for button in buttons)
+    opened = []
+    from src.gui import result_view_mixin
+    monkeypatch.setattr(result_view_mixin, "QDesktopServices", types.SimpleNamespace(
+        openUrl=lambda url: opened.append(url.toLocalFile())
+    ))
+    for button in buttons:
+        button.click()
+    assert opened == saved_files
+
+
 def test_opening_transcripts_switches_to_the_llm_tab(window, tmp_path):
     transcript = tmp_path / "meeting.txt"
     transcript.write_text("текст", encoding="utf-8")

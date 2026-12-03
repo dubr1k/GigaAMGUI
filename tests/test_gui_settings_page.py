@@ -152,6 +152,7 @@ def test_community_can_be_enabled_without_a_token_for_local_models(window, monke
 @pytest.mark.parametrize("saved, expected", [
     ("pyannote", "pyannote-community"),
     ("pyannote-community", "pyannote-community"),
+    ("pyannote-3.1", "pyannote-3.1"),
     ("onnx", "onnx"),
     ("sortformer", "sortformer"),
 ])
@@ -163,6 +164,15 @@ def test_diarization_setting_restores_legacy_alias_and_other_backends(window, sa
     assert window.diarization_backend == expected
     window._save_ui_settings()
     assert window.user_settings.get_value("diarization_backend") == expected
+
+
+def test_legacy_pyannote_selection_enables_token_control(window):
+    window.combo_diarization_backend.setCurrentIndex(
+        window.combo_diarization_backend.findData("pyannote-3.1")
+    )
+    assert window.diarization_backend == "pyannote-3.1"
+    assert window.btn_hf_token.isEnabled()
+    assert "3.1" in window.lbl_diarization_info.text()
 
 
 def test_diarization_without_saved_choice_honors_offline_default(window, monkeypatch):

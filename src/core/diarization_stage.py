@@ -46,7 +46,7 @@ class DiarizationStageMixin:
                 getattr(self._diarization_manager, "backend", backend) != backend
                 or (backend == "onnx" and self._diarization_provider != provider)
                 or (
-                    backend == "pyannote-community"
+                    backend in ("pyannote-community", "pyannote-3.1")
                     and (getattr(self._diarization_manager, "hf_token", None) or "") != hf_token
                 )
             )

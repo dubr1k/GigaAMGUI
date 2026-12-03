@@ -84,6 +84,10 @@ def create_diarization_backend(
             model_dir=community_model_dir,
             **pyannote_options,
         )
+    if selected == "pyannote-3.1":
+        from .pyannote_backend import DiarizationManager
+
+        return DiarizationManager(hf_token=hf_token, device=device, **pyannote_options)
     if selected == "sortformer":
         from .sortformer_nemo import SortformerDiarizationManager
 

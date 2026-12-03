@@ -35,7 +35,7 @@ Russian speech-to-text transcription for audio and video powered by **GigaAM-v3*
 - With diarization, SRT names a speaker only when the speaker changes
   (`Спикер №1:`), while VTT keeps a standard `<v Спикер №1>` voice span on every
   cue.
-- Selectable diarization through `pyannote-community`, ONNX PyAnnote + WeSpeaker, or NVIDIA Streaming Sortformer v2.1.
+- Selectable diarization through `pyannote-community`, `pyannote-3.1`, ONNX PyAnnote + WeSpeaker, or NVIDIA Streaming Sortformer v2.1.
 - Automatic quality diagnostics, conservative cleanup, and timeline-safe fallback.
 - MLX RNN-T on Apple Silicon; CPU, CUDA, Intel XPU, and MPS support.
 - LLM summaries, action items, and custom prompts.
@@ -64,6 +64,7 @@ HF_TOKEN=your_huggingface_token_here
 Accept the terms for [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1). A local or already cached model does not require a token; ONNX and Sortformer do not require one.
 
 Community-1 is the normal Python default and installs its runtime separately on first use. Existing `pyannote` settings and commands now select Community-1. Offline builds and Intel macOS retain ONNX by default; automatic Community-1 runtime installation is not supported on Intel macOS. Rust Liquid defaults to Community-1 on Windows and Linux and retains WeSpeaker on other platforms.
+The Python version also offers `pyannote-3.1`, which requires a Hugging Face token, access to the model, and pyannote.audio 3.1 dependencies.
 
 ### Optional: live capture
 

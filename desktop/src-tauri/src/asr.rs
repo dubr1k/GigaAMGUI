@@ -80,7 +80,7 @@ impl LiveAsrJob {
         let model_dir = models_dir(app)?.join(model_id);
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let SelectedModel::Zapformer(model) = model {
-            let bundle = asr_zapformer_assets::ensure(&model_dir, model, &self.guard.cancelled).await?;
+            let bundle = asr_zapformer_assets::ensure(&model_dir, model, &self.guard.cancelled, || {}).await?;
             check_cancelled(&self.guard.cancelled)?;
             *self.zapformer_bundle.lock().map_err(|_| "Не удалось сохранить путь модели".to_string())? = Some((model, bundle));
             return Ok(());
@@ -420,15 +420,17 @@ pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: Job
     emit_progress(&app, &request.job_id, "preparing", None, None, Some("Подготовка распознавания"));
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if request.diarization && request.diarization_model.is_community() {
-        emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Подготовка Community-1; при первой установке требуется интернет"));
-        community_assets::ensure(&community_dir, &cancelled).await?;
+        emit_progress(&app, &request.job_id, "preparing", None, None, Some("Проверка локальных файлов Community-1"));
+        community_assets::ensure(&community_dir, &cancelled, || {
+            emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Подготовка скачивания Community-1; требуется интернет"));
+        }).await?;
         check_cancelled(&cancelled)?;
     }
 
     let bundle: Option<PathBuf> = match request.variant {
         SelectedModel::Core(variant) => {
             if !model::is_usable_present(variant, Path::new(&model_dir)) {
-                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Загрузка модели; требуется подключение к интернету"));
+                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Файлы модели найдены не полностью; возможно скачивание из интернета"));
             }
             let download = model::ensure_model_variant(Some(variant), &model_dir);
             tokio::pin!(download);
@@ -445,8 +447,10 @@ pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: Job
         }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         SelectedModel::Zapformer(model) => {
-            emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Подготовка проверенной модели"));
-            Some(asr_zapformer_assets::ensure(Path::new(&model_dir), model, &cancelled).await?)
+            emit_progress(&app, &request.job_id, "preparing", None, None, Some("Проверка файлов модели на диске"));
+            Some(asr_zapformer_assets::ensure(Path::new(&model_dir), model, &cancelled, || {
+                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Подготовка скачивания модели; требуется интернет"));
+            }).await?)
         }
     };
     if request.diarization && !request.diarization_model.is_community() {

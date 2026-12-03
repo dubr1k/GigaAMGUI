@@ -6,6 +6,7 @@ import runpy
 import shutil
 import subprocess
 import sys
+import venv
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -108,6 +109,69 @@ def test_incomplete_managed_runtime_is_replaced_without_modifying_it(tmp_path, m
     assert community_runtime.runtime_python() == result
 
 
+@pytest.mark.parametrize("legacy_has_metadata", [False, True])
+def test_incomplete_managed_venv_is_replaced_before_worker_start(tmp_path, monkeypatch, legacy_has_metadata):
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+
+    def create_runtime(directory, *, metadata, modules):
+        venv.create(directory, with_pip=False)
+        site = directory / (
+            "Lib/site-packages" if os.name == "nt"
+            else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+        )
+        if metadata:
+            info = site / "pyannote_audio-4.0.7.dist-info"
+            info.mkdir()
+            (info / "METADATA").write_text(
+                "Metadata-Version: 2.1\nName: pyannote.audio\nVersion: 4.0.7\n", encoding="utf-8"
+            )
+        for name in ("soundfile", "torch"):
+            (site / f"{name}.py").write_text("", encoding="utf-8")
+        if modules:
+            audio = site / "pyannote" / "audio"
+            audio.mkdir(parents=True)
+            (audio.parent / "__init__.py").write_text("", encoding="utf-8")
+            (audio / "__init__.py").write_text("class Pipeline: pass\n", encoding="utf-8")
+        return community_runtime._venv_python(directory)
+
+    def worker_error(python):
+        worker = Path(community_runtime.__file__).with_name("community_worker.py")
+        result = subprocess.run(
+            [str(python), "-I", str(worker)],
+            input=json.dumps({"action": "prepare", "model_dir": str(tmp_path / "missing-model")}) + "\n",
+            text=True,
+            capture_output=True,
+            check=True,
+            timeout=15,
+        )
+        return json.loads(result.stdout)
+
+    legacy = create_runtime(tmp_path / "community-1", metadata=legacy_has_metadata, modules=not legacy_has_metadata)
+    error = worker_error(legacy)
+    assert error["kind"] == "runtime"
+    expected = "No module named 'pyannote'" if legacy_has_metadata else "No package metadata was found for pyannote.audio"
+    assert expected in error["message"]
+
+    monkeypatch.setattr(community_runtime, "_bootstrap_python", lambda _cancel: "test-bootstrap")
+    original_popen = subprocess.Popen
+
+    def install(command, *args, **kwargs):
+        if command[0] != "test-bootstrap":
+            return original_popen(command, *args, **kwargs)
+        create_runtime(Path(command[-1]), metadata=True, modules=True)
+        return SimpleNamespace(wait=lambda timeout=None: 0, poll=lambda: 0)
+
+    monkeypatch.setattr(community_runtime.subprocess, "Popen", install)
+    result = community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False)
+    assert result != legacy
+    assert community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False) == result
+    assert worker_error(legacy) == error
+    prepared = worker_error(result)
+    assert prepared["kind"] == "model"
+    assert "config.yaml" in prepared["message"]
+
+
 def test_explicit_runtime_is_never_repaired_or_replaced(tmp_path, monkeypatch):
     override = tmp_path / "user-python"
     override.write_text("user-managed")
@@ -115,6 +179,65 @@ def test_explicit_runtime_is_never_repaired_or_replaced(tmp_path, monkeypatch):
     monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda _python: pytest.fail("must not probe"))
     assert community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False) == override
     assert override.read_text() == "user-managed"
+
+
+def test_install_hint_reports_effective_runtime_selection(monkeypatch, tmp_path):
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+    assert "GIGAAM_COMMUNITY_PYTHON сейчас не задана" in community_runtime.install_hint()
+
+    monkeypatch.setenv("GIGAAM_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(tmp_path / "custom-python"))
+    hint = community_runtime.install_hint()
+    assert "GIGAAM_COMMUNITY_PYTHON сейчас задана" in hint
+    assert "не изменяется автоматически" in hint
+    assert ".env" in hint
+    assert str(tmp_path / ".env") in hint
+
+
+def test_persistent_env_override_keeps_incomplete_runtime_and_explains_why(tmp_path):
+    root = tmp_path / "runtimes"
+    override_root = tmp_path / "custom runtime"
+    venv.create(override_root, with_pip=False)
+    override = community_runtime._venv_python(override_root)
+    config = tmp_path / "config"
+    config.mkdir()
+    env_file = config / ".env"
+    original = f"GIGAAM_COMMUNITY_PYTHON={override}\n"
+    env_file.write_text(original, encoding="utf-8")
+    env = os.environ.copy()
+    for key in ("GIGAAM_COMMUNITY_PYTHON", "HF_TOKEN", "HUGGING_FACE_HUB_TOKEN", "PYTHONPATH", "PYTHONHOME"):
+        env.pop(key, None)
+    env.update({
+        "GIGAAM_CONFIG_DIR": str(config),
+        "GIGAAM_DATA_DIR": str(tmp_path / "data"),
+        "GIGAAM_RUNTIME_DIR": str(root),
+        "HF_HOME": str(tmp_path / "hf"),
+        "GIGAAM_COMMUNITY_MODEL_DIR": str(tmp_path / "missing-model"),
+    })
+    script = """
+import json
+import src.config
+from src.core.diarization.community_backend import CommunityDiarizationManager
+try:
+    CommunityDiarizationManager(device="cpu").prepare()
+except RuntimeError as exc:
+    print(json.dumps(str(exc)))
+else:
+    raise SystemExit("expected incomplete runtime error")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", script], env=env, text=True, capture_output=True,
+        check=True, timeout=30,
+    )
+    error = json.loads(result.stdout.splitlines()[-1])
+
+    assert "No package metadata was found for pyannote.audio" in error
+    assert str(override) in error
+    assert str(env_file) in error
+    assert "не изменяется автоматически" in error
+    assert env_file.read_text(encoding="utf-8") == original
+    assert override.is_file()
+    assert not (root / "community-1" / "current.json").exists()
 
 
 def test_missing_override_never_replaces_user_environment(tmp_path, monkeypatch):

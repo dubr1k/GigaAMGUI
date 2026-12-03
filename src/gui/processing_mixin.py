@@ -151,6 +151,17 @@ class ProcessingMixin:
                 ),
             )
             return
+        if self.enable_diarization and self.diarization_backend == "pyannote-3.1":
+            from ..utils import runtime_manager
+
+            if not runtime_manager.torch_is_available():
+                from .device_dialog import ensure_device_ready
+
+                variant = ensure_device_ready(self)
+                if not variant:
+                    return
+                runtime_manager.switch_runtime(variant)
+
         if hasattr(self, "processing_stack"):
             self.processing_stack.setCurrentWidget(self._processing_start_page)
         if hasattr(self, "_progress_frame"):

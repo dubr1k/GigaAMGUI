@@ -80,7 +80,8 @@
 
                 <article class="card settings-card">
                   <h2>Настройки обработки</h2>
-                  <label class="field"><span>Модель</span><select id="asr-model"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
+                  <label class="field"><span>Модель распознавания</span><select id="asr-model" aria-describedby="asr-model-cache-status"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
+                  <p id="asr-model-cache-status" class="muted" role="status" aria-live="polite">Проверка файлов модели распознавания…</p>
                   <label class="switch-row"><input id="asr-diarization" type="checkbox" disabled /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
                   <label class="field" for="asr-diarization-model">
                     <span>Модель диаризации</span>

@@ -309,10 +309,10 @@ def _interrupt_exit_code(func):
 )
 @click.option(
     '--diarization-backend',
-    type=click.Choice(["pyannote", "pyannote-community", "sortformer", "onnx"]),
+    type=click.Choice(["pyannote", "pyannote-community", "pyannote-3.1", "sortformer", "onnx"]),
     default=DIARIZATION_BACKEND,
     show_default=True,
-    help='Движок диаризации: Community-1, ONNX или NVIDIA Sortformer v2.1 (pyannote — старый алиас Community-1)',
+    help='Движок диаризации: Community-1, Pyannote 3.1, ONNX или NVIDIA Sortformer v2.1 (pyannote — алиас Community-1)',
 )
 @click.option(
     '--speakers', '-s',

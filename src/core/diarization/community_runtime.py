@@ -48,12 +48,23 @@ def install_hint() -> str:
         "python3", str(_INSTALLER), str(_runtime_root())
     ]
     command = subprocess.list2cmdline(args) if sys.platform == "win32" else shlex.join(args)
+    if os.environ.get("GIGAAM_COMMUNITY_PYTHON"):
+        from ...config import user_env_path
+
+        selection = (
+            "GIGAAM_COMMUNITY_PYTHON сейчас задана в среде приложения: указанное пользователем "
+            "окружение не изменяется автоматически. Чтобы использовать автоматическую установку, "
+            f"удалите эту переменную из {user_env_path()}, других файлов .env и системного окружения, "
+            "затем полностью перезапустите приложение и запускающую его оболочку."
+        )
+    else:
+        selection = (
+            "GIGAAM_COMMUNITY_PYTHON сейчас не задана в среде приложения; "
+            "выбирается автоматически управляемое окружение."
+        )
     return (
         "Установите отдельный Community-1 runtime (Python 3.10–3.13, рекомендуется 3.11):\n"
-        f"{command}\n"
-        "Если GIGAAM_COMMUNITY_PYTHON указывает на неполное окружение, удалите эту "
-        "переменную и полностью перезапустите приложение для автоматической установки. "
-        "Указанное пользователем окружение не изменяется автоматически."
+        f"{command}\n{selection}"
     )
 
 
@@ -183,7 +194,9 @@ def _managed_runtime_usable(python: Path) -> bool:
     try:
         result = subprocess.run(
             [str(python), "-I", "-c",
-             "import importlib.metadata as m; assert m.version('pyannote.audio') == '4.0.7'"],
+             "import importlib.metadata as m, importlib.util as u, sys; "
+             "sys.exit(m.version('pyannote.audio') != '4.0.7' or "
+             "any(u.find_spec(name) is None for name in ('soundfile', 'torch', 'pyannote.audio')))"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-DIARIZATION_BACKENDS = ("pyannote-community", "sortformer", "onnx")
+DIARIZATION_BACKENDS = ("pyannote-community", "pyannote-3.1", "sortformer", "onnx")
 _DIARIZATION_BACKEND_ALIASES = {
     # Existing settings and API clients used "pyannote" for the old model.
     "pyannote": "pyannote-community",
     "pyannote-community": "pyannote-community",
+    "pyannote-3.1": "pyannote-3.1",
     "sortformer": "sortformer",
     "nvidia": "sortformer",
     "onnx": "onnx",

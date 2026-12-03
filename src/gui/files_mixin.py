@@ -131,7 +131,7 @@ class FilesMixin:
 
     def _update_diarization_backend_controls(self):
         is_sortformer = self.diarization_backend == "sortformer"
-        is_pyannote = self.diarization_backend == "pyannote-community"
+        is_pyannote = self.diarization_backend in ("pyannote-community", "pyannote-3.1")
         is_onnx = self.diarization_backend == "onnx"
         self.btn_hf_token.setEnabled(is_pyannote and not self.is_processing)
         self.entry_num_speakers.setEnabled(
@@ -148,6 +148,11 @@ class FilesMixin:
                 "ONNX: no PyTorch or HF_TOKEN; supports a known speaker count",
             )
             if is_onnx
+            else self._t(
+                "Pyannote 3.1: требуется токен Hugging Face и доступ к модели",
+                "Pyannote 3.1: requires a Hugging Face token and model access",
+            )
+            if self.diarization_backend == "pyannote-3.1"
             else self._t(
                 "Community-1: отдельный runtime; токен нужен для загрузки, локальная модель работает без него",
                 "Community-1: separate runtime; a token is required to download, not for a local model",

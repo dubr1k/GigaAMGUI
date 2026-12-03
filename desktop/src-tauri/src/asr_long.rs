@@ -270,7 +270,7 @@ pub(super) fn transcribe_zapformer(
     super::emit_progress(app, job_id, "preparing", None, Some(input), Some("Подготовка записи"));
     let canonical = CanonicalAudio::create(app, Path::new(input), cancelled)?;
     let result = (|| {
-        super::emit_progress(app, job_id, "loading_model", None, Some(input), Some("Загрузка модели"));
+        super::emit_progress(app, job_id, "loading_model", None, Some(input), Some("Загрузка модели распознавания с диска в память"));
         let threads = std::thread::available_parallelism().map(|n| n.get().min(4)).unwrap_or(1);
         let transcription = if canonical.samples <= 30 * RATE {
             let mut samples = Vec::with_capacity(canonical.samples as usize);
@@ -381,7 +381,7 @@ fn diarize(
         Ok(())
     };
     if let Some(directory) = community_dir {
-        super::emit_progress(app, job_id, "loading_model", None, Some(input), Some("Загрузка Community-1"));
+        super::emit_progress(app, job_id, "loading_model", None, Some(input), Some("Загрузка Community-1 с диска в память"));
         let mut pipeline = community::Pipeline::load(directory, cancelled)
             .map_err(|error| super::check_cancelled(cancelled).err()
                 .unwrap_or_else(|| format!("Не удалось загрузить Community-1: {error}")))?;
