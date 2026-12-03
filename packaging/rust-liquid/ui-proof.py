@@ -868,7 +868,7 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                     status = driver.text("#progress-status")
                     if driver.state("#start-processing", "enabled"):
                         raise RuntimeError(f"Download proof ended before cancellation: {status}")
-                    if status == "Загрузка модели; требуется подключение к интернету":
+                    if status == "Файлы модели найдены не полностью; возможно скачивание из интернета":
                         if not downloaded_bundle.is_dir() or downloaded_bundle.is_symlink():
                             raise RuntimeError("ASR download started without a published Community-1 bundle")
                         return driver.state("#cancel-processing", "enabled")
