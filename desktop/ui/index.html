@@ -83,6 +83,8 @@
                   <label class="field"><span>Модель распознавания</span><select id="asr-model" aria-describedby="asr-model-cache-status"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
                   <p id="asr-model-cache-status" class="muted" role="status" aria-live="polite">Проверка файлов модели распознавания…</p>
                   <label class="switch-row"><input id="asr-diarization" type="checkbox" disabled /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
+                  <p id="asr-diarization-status" class="muted" role="status" aria-live="polite">Проверка доступных моделей диаризации…</p>
+                  <button id="retry-diarization-models" class="button" type="button" hidden>Повторить проверку</button>
                   <label class="field" for="asr-diarization-model">
                     <span>Модель диаризации</span>
                     <select id="asr-diarization-model" aria-describedby="asr-diarization-community-help" disabled>
@@ -90,8 +92,8 @@
                       <option value="wespeaker_resnet34">WeSpeaker</option>
                     </select>
                   </label>
-                  <p id="asr-diarization-wespeaker-help" class="muted" hidden>WeSpeaker: дополнительная модель загружается при необходимости.</p>
-                  <div id="asr-diarization-community-help">
+                  <p id="asr-diarization-wespeaker-help" class="muted" hidden>WeSpeaker: модель говорящих загружается при необходимости. Для новых моделей распознавания и длинных записей может также загружаться модель сегментации; для загрузки требуется интернет.</p>
+                  <div id="asr-diarization-community-help" hidden>
                     <div class="field">
                       <p class="muted">Community-1 поддерживается в Rust Liquid для Windows и Linux; качество разделения говорящих может быть нестабильным. При первой обработке закреплённая версия модели FP32 загружается автоматически — требуется интернет.</p>
                       <p class="muted">Возможное наложение помечается [SPEAKER_OVERLAP]: участники не перечисляются, отдельные голоса и тексты не восстанавливаются.</p>
@@ -214,7 +216,7 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
                   <article class="card" data-settings-panel="general interface"><h2>Оформление</h2><label class="field"><span>Тема</span><select data-setting="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label class="switch-row"><input data-setting="liquidGlass" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Liquid Glass</span></label><label class="switch-row"><input data-setting="animations" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Анимации</span></label></article>
                   <article class="card" data-settings-panel="general models processing"><h2>Распознавание</h2><p class="muted">Модель и диаризация выбираются на странице обработки. Вычисления выполняются на CPU.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>
                   <article class="card" data-settings-panel="general llm"><h2>LLM</h2><p class="muted">Провайдер, модель и параметры агентов настраиваются на странице LLM.</p><button class="button" type="button" data-page-target="llm">Открыть LLM</button></article>
-                  <article class="card" data-settings-panel="diarization experimental" hidden><h2>Диаризация</h2><p class="muted">Включите разделение говорящих и выберите Community-1 или WeSpeaker на странице обработки. Community-1 остаётся экспериментальной.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>
+                  <article class="card" data-settings-panel="diarization experimental" hidden><h2>Диаризация</h2><p class="muted">Включите разделение говорящих и выберите доступную модель на странице обработки. Community-1 экспериментальна и доступна в Windows и Linux.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>
                   <article class="card" data-settings-panel="audio" hidden><h2>Аудио</h2><p class="muted">Параметры записи с микрофона доступны на странице Live.</p><button class="button" type="button" data-page-target="live">Открыть Live</button></article>
                   <article class="card" data-settings-panel="api" hidden><h2>API</h2><p class="muted">Примеры запросов и состояние подключения доступны на странице API.</p><button class="button" type="button" data-page-target="api">Открыть API</button></article>
                   <article class="card" data-settings-panel="paths" hidden><h2>Результаты</h2><p class="muted">Пути к сохранённым результатам отображаются после обработки файла.</p><button class="button" type="button" data-page-target="result">Открыть результаты</button></article>

@@ -106,12 +106,23 @@ def _offer_data_directory_on_first_portable_launch(parent=None) -> str | None:
     )
     if not selected:
         return None
-    apply_data_dir(selected, force_specialized=True)
+    # config assigns a default HF_HOME before the chooser opens. Replace only
+    # that generated value; independently configured HF paths keep priority.
+    from src import config as app_config
+
+    default_hf_home = app_config._AUTO_HF_HOME
+    replace_default = default_hf_home is not None and os.environ.get("HF_HOME") == default_hf_home
+    if replace_default:
+        del os.environ["HF_HOME"]
+    try:
+        apply_data_dir(selected)
+    except BaseException:
+        if replace_default:
+            os.environ["HF_HOME"] = default_hf_home
+        raise
     save_data_dir_selection(selected)
     # config импортирован до показа Qt chooser; обновляем единственную path-
     # константу, которую последующие ModelLoader/diarization импортируют by value.
-    from src import config as app_config
-
     app_config.ONNX_MODEL_DIR = os.environ.get("ONNX_MODEL_DIR")
     return selected
 

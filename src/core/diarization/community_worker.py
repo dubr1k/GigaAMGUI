@@ -66,13 +66,13 @@ def _load(request: dict):
         else:
             device = "cpu"
     pipeline.to(torch.device(device))
-    return pipeline, torch, soundfile
+    return pipeline, torch, soundfile, str(pipeline.device)
 
 
 def _diarize(runtime, request: dict):
     if runtime is None:
         raise RuntimeError("Community-1 не подготовлен")
-    pipeline, torch, soundfile = runtime
+    pipeline, torch, soundfile, _device = runtime
     audio, sample_rate = soundfile.read(request["audio_path"], dtype="float32", always_2d=True)
     waveform = torch.from_numpy(audio.T)
 
@@ -106,7 +106,7 @@ def main() -> None:
             if action == "prepare":
                 token = request.get("token") or None
                 runtime = _load(request)
-                _send("result", value=None)
+                _send("result", value={"device": runtime[3]})
             elif action == "diarize":
                 _send("result", value=_diarize(runtime, request))
             else:

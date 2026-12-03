@@ -87,6 +87,14 @@ class DiarizationStageMixin:
         self.logger(f"Определяем, кто говорит ({self._active_diarization_backend})…")
         try:
             manager = self.diarization_manager
+            prepare = getattr(manager, "prepare", None)
+            if (
+                getattr(manager, "backend", None) == "pyannote-community"
+                and getattr(manager, "device", None) is None
+                and callable(prepare)
+            ):
+                # The separate worker, not the host process, selects the device.
+                prepare()
             runtime_details = []
             if manager is not None:
                 device = getattr(manager, "device", None)

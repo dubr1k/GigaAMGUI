@@ -514,6 +514,7 @@ def test_ci_gates_offline_bundle_size():
 def test_config_keeps_huggingface_writable_and_tracks_bundled_cache(tmp_path, monkeypatch):
     """Встроенные модели читаются отдельно, а недостающие качаются в user cache."""
     import src.config as config
+    monkeypatch.setattr(config, "_AUTO_HF_HOME", config._AUTO_HF_HOME)
 
     cache = _make_cache(tmp_path)
     writable = tmp_path / "writable-hf"

@@ -198,6 +198,7 @@ def test_first_portable_launch_recovers_unavailable_saved_root_before_model_down
     selected = tmp_path / "portable"
     calls = []
     monkeypatch.setattr(config, "ONNX_MODEL_DIR", None)
+    monkeypatch.setattr(config, "_AUTO_HF_HOME", None)
 
     class FakeMessageBox:
         class StandardButton:
@@ -235,7 +236,115 @@ def test_first_portable_launch_recovers_unavailable_saved_root_before_model_down
 
     assert app._offer_data_directory_on_first_portable_launch() == str(selected)
     assert calls == [
-        ("apply", str(selected), {"force_specialized": True}),
+        ("apply", str(selected), {}),
         ("save", str(selected)),
     ]
     assert config.ONNX_MODEL_DIR == str(selected / "models" / "onnx")
+
+
+@pytest.mark.parametrize("explicit", [
+    None, "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "HF_MODULES_CACHE",
+    "TRANSFORMERS_CACHE", "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE",
+])
+def test_first_portable_directory_choice_respects_explicit_hf_settings(tmp_path, monkeypatch, explicit):
+    import os
+
+    from huggingface_hub import constants
+
+    from src import config
+    from src.utils.model_cache import hf_hub_cache_dir
+
+    selected = tmp_path / "chosen"
+    previous = tmp_path / "old-default"
+    override = tmp_path / "explicit"
+    for key in (
+        "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
+        "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE", "HF_MODULES_CACHE",
+        "GIGAAM_DATA_DIR", "GIGAAM_RUNTIME_DIR", "GIGAAM_PYTORCH_MODEL_DIR",
+        "TORCH_HOME", "NEMO_HOME", "GIGAAM_DEEPFILTER_DIR", "ONNX_MODEL_DIR",
+        app.DATA_DIR_RECOVERY_ENV,
+    ):
+        monkeypatch.setenv(key, "test-previous-value")
+        monkeypatch.delenv(key)
+    monkeypatch.setattr(config, "_AUTO_HF_HOME", str(previous))
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(previous / "hub"))
+    monkeypatch.setenv("HF_HOME", str(previous))
+    if explicit:
+        monkeypatch.setenv(explicit, str(override))
+        if explicit == "HF_HOME":
+            monkeypatch.setattr(config, "_AUTO_HF_HOME", None)
+    monkeypatch.setattr(config, "ONNX_MODEL_DIR", None)
+    monkeypatch.setattr(app.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app, "has_data_dir_selection", lambda: False)
+    monkeypatch.setattr(app, "save_data_dir_selection", lambda _path: None)
+
+    class MessageBox:
+        class StandardButton:
+            Yes = 1
+            No = 2
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return MessageBox.StandardButton.Yes
+
+    monkeypatch.setitem(sys.modules, "PyQt6.QtWidgets", types.SimpleNamespace(
+        QFileDialog=types.SimpleNamespace(getExistingDirectory=lambda *_args, **_kwargs: str(selected)),
+        QMessageBox=MessageBox,
+    ))
+    assert app._offer_data_directory_on_first_portable_launch() == str(selected)
+    assert os.environ["GIGAAM_DATA_DIR"] == str(selected)
+    assert config.ONNX_MODEL_DIR == str(selected / "models" / "onnx")
+    if explicit:
+        assert os.environ[explicit] == str(override)
+    if explicit in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
+        expected_hub = override
+    elif explicit == "HF_HOME":
+        expected_hub = override / "hub"
+    else:
+        expected_hub = selected / "models" / "huggingface" / "hub"
+    assert hf_hub_cache_dir() == expected_hub
+    if explicit != "TRANSFORMERS_CACHE":
+        expected_transformers = (
+            override if explicit in ("PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE")
+            else expected_hub
+        )
+        assert os.environ["TRANSFORMERS_CACHE"] == str(expected_transformers)
+    if explicit != "HF_MODULES_CACHE":
+        hf_home = override if explicit == "HF_HOME" else selected / "models" / "huggingface"
+        assert os.environ["HF_MODULES_CACHE"] == str(hf_home / "modules")
+
+
+def test_failed_portable_directory_choice_restores_auto_hf_home(tmp_path, monkeypatch):
+    import os
+
+    from src import config
+
+    original = str(tmp_path / "default")
+    monkeypatch.setattr(config, "_AUTO_HF_HOME", original)
+    monkeypatch.setenv("HF_HOME", original)
+    monkeypatch.delenv("GIGAAM_DATA_DIR", raising=False)
+    monkeypatch.delenv(app.DATA_DIR_RECOVERY_ENV, raising=False)
+    monkeypatch.setattr(app.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(app, "has_data_dir_selection", lambda: False)
+
+    class MessageBox:
+        class StandardButton:
+            Yes = 1
+            No = 2
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return MessageBox.StandardButton.Yes
+
+    monkeypatch.setitem(sys.modules, "PyQt6.QtWidgets", types.SimpleNamespace(
+        QFileDialog=types.SimpleNamespace(getExistingDirectory=lambda *_args, **_kwargs: str(tmp_path / "chosen")),
+        QMessageBox=MessageBox,
+    ))
+
+    def fail(_path):
+        raise OSError("disk unavailable")
+
+    monkeypatch.setattr(app, "apply_data_dir", fail)
+    with pytest.raises(OSError, match="disk unavailable"):
+        app._offer_data_directory_on_first_portable_launch()
+    assert os.environ["HF_HOME"] == original

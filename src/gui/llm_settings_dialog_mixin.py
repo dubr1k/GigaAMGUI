@@ -26,6 +26,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..services import cli_tools
+from ..utils.llm_client import DEFAULT_LLM_TIMEOUT
 
 
 class LlmSettingsDialogMixin:
@@ -36,7 +37,7 @@ class LlmSettingsDialogMixin:
         layout.setContentsMargins(self._px(12), self._px(8), self._px(12), self._px(10))
         layout.setSpacing(self._px(8))
 
-        label_col = self._label_column_width(("Temperature:", "API URL:", "API Key:"))
+        label_col = self._label_column_width(("Temperature:", "API URL:", "API Key:", "Таймаут, сек:", "Timeout, sec:"))
 
         common_row = QHBoxLayout()
         self.llm_provider_labels["temperature"] = self._form_label("Temperature:", label_col)
@@ -65,6 +66,24 @@ class LlmSettingsDialogMixin:
         self.entry_llm_api_key.setPlaceholderText("Bearer token / API key")
         row2.addWidget(self.entry_llm_api_key, 1)
         api_layout.addLayout(row2)
+        timeout_row = QHBoxLayout()
+        self.llm_provider_labels["timeout"] = self._form_label("Таймаут, сек:", label_col)
+        timeout_row.addWidget(self.llm_provider_labels["timeout"])
+        self.entry_llm_timeout = QLineEdit(str(DEFAULT_LLM_TIMEOUT))
+        self.entry_llm_timeout.setObjectName("llm_timeout_entry")
+        self.entry_llm_timeout.setMaximumWidth(self._px(110))
+        timeout_row.addWidget(self.entry_llm_timeout)
+        timeout_row.addStretch()
+        api_layout.addLayout(timeout_row)
+        self.lbl_llm_timeout_hint = QLabel()
+        self.lbl_llm_timeout_hint.setWordWrap(True)
+        self.lbl_llm_timeout_hint.setStyleSheet(self._transparent_label_style(self._colors()["text_mute2"], font_pt=9))
+        self._bilingual(
+            self.lbl_llm_timeout_hint.setText,
+            "Таймаут соединения и ожидания данных. При стриминге — пауза между получаемыми данными.",
+            "Connection and data wait timeout. For streaming, this is the wait between received data.",
+        )
+        api_layout.addWidget(self.lbl_llm_timeout_hint)
         layout.addWidget(self.llm_api_settings_widget)
 
         layout.addWidget(self._create_llm_tools_table())
@@ -274,6 +293,7 @@ class LlmSettingsDialogMixin:
         self.grp_llm_api_settings.setTitle("LLM API")
         self.llm_provider_labels["provider"].setText("Провайдер:" if is_ru else "Provider:")
         self.llm_provider_labels["model"].setText("Модель:" if is_ru else "Model:")
+        self.llm_provider_labels["timeout"].setText("Таймаут, сек:" if is_ru else "Timeout, sec:")
         other_index = self._llm_other_index
         self.llm_provider_items[other_index] = "Другое" if is_ru else "Other"
         current_provider = self._normalize_llm_provider(self.combo_llm_provider.currentText())

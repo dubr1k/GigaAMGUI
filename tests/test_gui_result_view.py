@@ -9,8 +9,10 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PyQt6.QtCore import QEvent  # noqa: E402
-from PyQt6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
+from PyQt6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
+from PyQt6.QtGui import QWheelEvent  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
+from PyQt6.QtWidgets import QAbstractScrollArea, QApplication, QLabel, QPushButton  # noqa: E402
 
 sys.modules.setdefault("gigaam", types.SimpleNamespace(load_model=lambda *args, **kwargs: object()))
 sys.modules.setdefault("yt_dlp", types.SimpleNamespace(YoutubeDL=object))
@@ -60,6 +62,97 @@ def test_repopulating_the_transcript_replaces_segment_rows(window):
     _flush_deletes()
     assert window.result_transcript.findChildren(QPushButton) == []
     assert [label.text() for label in window.result_transcript.findChildren(QLabel)] == ["текст без таймкодов"]
+
+
+def test_result_tabs_scroll_long_documents_without_scrolling_the_whole_page(window, monkeypatch):
+    window._populate_result_transcript([], "Short transcript")
+    window.processing_stack.setCurrentWidget(window._processing_result_page)
+    window.resize(1200, 1000)
+    window.show()
+    _flush_deletes()
+    outer_scroll = window._tab_pages["processing"].verticalScrollBar()
+    short_page_maximum = outer_scroll.maximum()
+
+    segments = _segments(120)
+    for segment in segments:
+        segment["text"] = "Long wrapped transcript text. " * 12
+    seeks = []
+    monkeypatch.setattr(window, "_seek_result_to", seeks.append)
+    window._populate_result_transcript(segments, "")
+    long_document = "\n".join(f"Result line {index}" for index in range(500))
+    for document in (window.result_srt, window.result_diarization, window.result_summary, window.result_json):
+        document.setPlainText(long_document)
+    _flush_deletes()
+
+    for index in range(window.result_tabs.count()):
+        window.result_tabs.setCurrentIndex(index)
+        _flush_deletes()
+        page = window.result_tabs.currentWidget()
+        assert isinstance(page, QAbstractScrollArea)
+        assert outer_scroll.maximum() <= short_page_maximum + 5
+        assert page.verticalScrollBar().maximum() > 0
+        outer_scroll.setValue(0)
+        wheel = QWheelEvent(
+            QPointF(20, 20), QPointF(20, 20), QPoint(), QPoint(0, -120),
+            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate, False,
+        )
+        QApplication.sendEvent(page.viewport(), wheel)
+        assert page.verticalScrollBar().value() > 0
+        assert outer_scroll.value() == 0
+        assert window.result_tabs.tabBar().isVisible()
+        page.verticalScrollBar().setValue(0)
+        page.setFocus()
+        QTest.keyClick(page, Qt.Key.Key_PageDown)
+        assert page.verticalScrollBar().value() > 0
+        assert outer_scroll.value() == 0
+
+    window.result_tabs.setCurrentIndex(0)
+    first_time = window.result_transcript.findChild(QPushButton, "text_button")
+    first_time.click()
+    assert seeks == [0]
+    first_segment = window.result_transcript.findChild(QLabel, "result_segment")
+    assert first_segment.height() >= first_segment.heightForWidth(first_segment.width())
+
+
+def test_long_plain_transcript_wraps_inside_a_scrollable_result(window):
+    window._populate_result_transcript([], "Long unsegmented transcript. " * 300)
+    window.processing_stack.setCurrentWidget(window._processing_result_page)
+    window.resize(1000, 850)
+    window.show()
+    _flush_deletes()
+
+    page = window.result_tabs.currentWidget()
+    assert isinstance(page, QAbstractScrollArea)
+    assert page.verticalScrollBar().maximum() > 0
+    text = window.result_transcript.findChild(QLabel, "result_segment")
+    assert text.height() >= text.heightForWidth(text.width())
+
+
+def test_selecting_another_result_starts_the_transcript_at_the_top(window, tmp_path):
+    records = []
+    for name in ("first", "second"):
+        timed = tmp_path / f"{name}_timecodes.txt"
+        timed.write_text(
+            "\n".join(f"[00:00:00 - 00:00:01] {name} segment {index}" for index in range(100)),
+            encoding="utf-8",
+        )
+        records.append({"file_path": str(tmp_path / f"{name}.wav"), "saved_files": [str(timed)]})
+    window._last_processing_results = records
+    window._result_player = None
+    window._show_processing_result()
+    window.resize(1200, 1000)
+    window.show()
+    _flush_deletes()
+
+    page = window.result_tabs.currentWidget()
+    page.verticalScrollBar().setValue(page.verticalScrollBar().maximum() // 2)
+    assert page.verticalScrollBar().value() > 0
+    window.result_file_picker.setCurrentIndex(1)
+    _flush_deletes()
+
+    assert window.result_transcript.findChild(QLabel, "result_segment").text() == "second segment 0"
+    assert page.verticalScrollBar().value() == 0
 
 
 def test_result_preview_shows_speakers_from_the_diarized_timed_export(window, tmp_path):

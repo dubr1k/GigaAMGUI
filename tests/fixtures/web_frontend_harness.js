@@ -107,14 +107,14 @@ class SelectEl extends El {
     appendChild(child) { this.options.push(child); return child; }
 }
 
-function providerSelectFromHtml() {
-    const match = /<select id="llm-provider"[^>]*>([\s\S]*?)<\/select>/.exec(INDEX_HTML);
-    if (!match) throw new Error('llm-provider select not found in index.html');
+function selectFromHtml(id) {
+    const match = new RegExp(`<select id="${id}"[^>]*>([\\s\\S]*?)<\\/select>`).exec(INDEX_HTML);
+    if (!match) throw new Error(`${id} select not found in index.html`);
     const options = [];
     const re = /<option(?:\s+value="([^"]*)")?\s*>([^<]*)<\/option>/g;
     let m;
     while ((m = re.exec(match[1])) !== null) options.push(new OptionEl(m[2], m[1]));
-    return new SelectEl('llm-provider', options);
+    return new SelectEl(id, options);
 }
 
 // ---------- окружение ----------
@@ -126,7 +126,7 @@ const document = {
     documentElement: new El('html'),
     body: new El('body'),
     getElementById(id) {
-        if (!elements.has(id)) elements.set(id, id === 'llm-provider' ? providerSelectFromHtml() : new El('div', id));
+        if (!elements.has(id)) elements.set(id, ['llm-provider', 'asrModel'].includes(id) ? selectFromHtml(id) : new El('div', id));
         return elements.get(id);
     },
     querySelector() { return new El(); },
@@ -235,6 +235,18 @@ function task(filename, status, message = '') {
 // ---------- сценарии ----------
 
 const scenarios = {
+    async asr_models() {
+        await boot();
+        const model = document.getElementById('asrModel');
+        const fallback = model.options.map(option => option.value);
+        routes['GET /api/asr-options'] = { json: {
+            backends: ['auto'],
+            models: { v4_rnnt: 'V4', multilingual_v2_rnnt: 'Multilingual v2', future_model: 'Future' },
+            defaults: { asr_backend: 'auto', asr_model: 'v4_rnnt', onnx_provider: 'auto' },
+        } };
+        await sandbox.loadAsrOptions();
+        return { fallback, options: model.options.map(option => option.value), selected: model.value };
+    },
     // B3: повторный вход без перезагрузки не должен дублировать слушатели
     async relogin() {
         await boot();

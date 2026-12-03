@@ -81,13 +81,16 @@ def hf_repo_is_cached(
 
 
 def hf_hub_cache_dir() -> Path:
-    """hub-кэш, в который на самом деле качает huggingface_hub.
+    """Вернуть актуальный hub-кэш с приоритетом переменных Hugging Face.
 
-    Это ``HF_HUB_CACHE`` библиотеки (он учитывает HUGGINGFACE_HUB_CACHE и
-    HF_HUB_CACHE, а не только HF_HOME). Проверки «модель уже скачана» и
-    собственные загрузки приложения (Sortformer) должны смотреть туда же,
-    иначе одна и та же модель могла лежать в одном кэше, а искаться в другом.
+    Директорию данных можно выбрать после импорта huggingface_hub, поэтому
+    сохранённые библиотекой при импорте константы могут указывать на старый диск.
     """
+    for key in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"):
+        if key in os.environ:
+            return Path(os.path.expandvars(os.path.expanduser(os.environ[key])))
+    if "HF_HOME" in os.environ:
+        return Path(os.path.expandvars(os.path.expanduser(os.environ["HF_HOME"]))) / "hub"
     try:
         from huggingface_hub.constants import HF_HUB_CACHE
 

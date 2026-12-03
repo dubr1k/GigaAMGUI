@@ -303,3 +303,34 @@ def _install_pipeline_dependencies(monkeypatch, pipeline_class):
         "src.utils.pyannote_patch.apply_pyannote_patch",
         lambda: None,
     )
+
+
+def test_lazy_community_diarization_logs_the_workers_device_before_inference(monkeypatch):
+    class Manager:
+        backend = "pyannote-community"
+        hf_token = None
+        device = None
+
+        def prepare(self):
+            self.device = "cpu"
+
+        def diarize(self, *_args, **_kwargs):
+            assert any("устройство cpu" in message for message in logs)
+            return [object()]
+
+        def map_speakers_to_transcription(self, utterances, _segments):
+            return [{**utterance, "speaker": "Спикер №1"} for utterance in utterances]
+
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    logs = []
+    processor = TranscriptionProcessor(
+        object(), _Stats(), logger=logs.append, diarization_manager=Manager(),
+        diarization_backend="pyannote-community",
+    )
+    result = processor._run_diarization(
+        "sample.wav", [{"transcription": "тест", "boundaries": (0.0, 1.0)}],
+        requested=True, num_speakers=None,
+    )
+    assert result.applied
+    assert any("устройство cpu" in message for message in logs)
+    assert not any("устройство auto" in message for message in logs)

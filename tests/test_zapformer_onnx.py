@@ -251,6 +251,35 @@ def test_managed_download_pins_all_assets_and_reuses_them_offline(tiny_export, t
     assert result[0]["transcription"] == "goodbye world"
 
 
+def test_new_models_download_into_selected_hub_when_no_onnx_root(tiny_export, tmp_path, monkeypatch):
+    import shutil
+
+    import huggingface_hub
+
+    model, _root, source = tiny_export
+    selected_hub = tmp_path / "chosen data" / "models" / "huggingface" / "hub"
+    monkeypatch.setenv("HF_HUB_CACHE", str(selected_hub))
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    calls = []
+
+    def download(*, repo_id, revision, filename, local_dir, local_files_only, cache_dir):
+        assert local_dir is None and not local_files_only
+        calls.append(Path(cache_dir))
+        target = Path(cache_dir) / repo_id.replace("/", "--") / revision / filename
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source / filename, target)
+        return str(target)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    backend = OnnxBackend(
+        model=model, provider="cpu", model_dir=None, segmentation_mode="fixed_chunks",
+        available_provider_probe=lambda: ("CPUExecutionProvider",),
+    )
+    assert backend.load()
+    assert calls and all(path == selected_hub for path in calls)
+    assert backend.transcribe_window(np.zeros(16_000, dtype=np.float32), 16_000, 0)
+
+
 def test_download_command_loads_selected_export(tiny_export):
     from download_models import download_onnx_models
 

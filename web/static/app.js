@@ -351,6 +351,15 @@ async function loadAsrOptions() {
                     backend.appendChild(option);
                 }
             }
+            if (data.models && Object.keys(data.models).length) {
+                model.innerHTML = '';
+                for (const [name, label] of Object.entries(data.models)) {
+                    const option = document.createElement('option');
+                    option.value = name;
+                    option.textContent = label;
+                    model.appendChild(option);
+                }
+            }
             backend.value = data.defaults.asr_backend;
             model.value = data.defaults.asr_model;
             provider.value = data.defaults.onnx_provider;

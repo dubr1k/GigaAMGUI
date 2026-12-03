@@ -9,8 +9,8 @@
    `LLM_API_KEY`, `LLM_TEMPERATURE`;
 3. `<config_dir>/user_settings.json` десктопного приложения — плоские ключи
    `llm_provider`, `llm_api_url`, `llm_model`, `llm_temperature` (строка или
-   число), `llm_allow_tools`, `llm_<prefix>_path` (голое имя бинаря или пустая
-   строка — не override, а сброс), `llm_<prefix>_args`, `llm_<prefix>_provider`;
+   число), `llm_timeout`, `llm_allow_tools`, `llm_<prefix>_path` (голое имя
+   бинаря или пустая строка — не override, а сброс), `llm_<prefix>_args`, `llm_<prefix>_provider`;
 4. `<config_dir>/.env` — только `LLM_API_KEY` (десктоп хранит секрет там,
    а не в JSON); действует, когда переменной окружения нет;
 5. `<config_dir>/tui_settings.json` — поля `TuiSettings` из `tui/src/settings.rs`:
@@ -34,6 +34,7 @@ from dotenv import dotenv_values
 
 from src.config import LLM_API_URL
 from src.services import cli_tools
+from src.utils.llm_client import DEFAULT_LLM_TIMEOUT, parse_llm_timeout
 from src.utils.user_settings import _default_settings_file
 
 DEFAULT_TEMPERATURE = 0.2
@@ -89,6 +90,7 @@ def _defaults() -> dict:
         "api_key": "",
         "model": "",
         "temperature": DEFAULT_TEMPERATURE,
+        "timeout": DEFAULT_LLM_TIMEOUT,
     }
     found = {tool.id: tool.path for tool in cli_tools.scan()}
     for spec in cli_tools.PROVIDERS:
@@ -132,6 +134,11 @@ def _apply_user_settings(out: dict, data: dict, defaults: dict) -> None:
     temperature = _temperature(data.get("llm_temperature"))
     if temperature is not None:
         out["temperature"] = temperature
+    if "llm_timeout" in data:
+        try:
+            out["timeout"] = parse_llm_timeout(data["llm_timeout"])
+        except ValueError:
+            pass
     if isinstance(data.get("llm_allow_tools"), bool):
         out["llm_allow_tools"] = data["llm_allow_tools"]
     for spec in cli_tools.PROVIDERS:

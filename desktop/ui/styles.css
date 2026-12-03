@@ -149,6 +149,7 @@ h3 { font-size: 14px; font-weight: 600; line-height: 1.35; }
 .action-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; }
 .action-row.centered { justify-content: center; margin-top: 4px; }
 .button, .text-button { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; max-width: 100%; padding: 8px 15px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); background: var(--surface-strong); font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; }
+#retry-diarization-models[hidden] { display: none; }
 .button:hover, .text-button:hover { background: #fff; }
 .button-dark { border-color: var(--dark); color: #fff; background: var(--dark); }
 .button-dark:hover { border-color: #2a2f38; background: #2a2f38; }

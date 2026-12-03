@@ -92,7 +92,7 @@ class JournalMixin:
         self.journal_empty = QLabel("События обработки появятся здесь после запуска.")
         self.journal_empty.setObjectName("journal_empty")
         self.journal_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        log_layout.addWidget(self.journal_empty, 1)
+        log_layout.addWidget(self.journal_empty)
 
         technical_log = QFrame()
         technical_log.setObjectName("progress_card")
@@ -121,9 +121,8 @@ class JournalMixin:
         self.log_text.setObjectName("log_document")
         self.log_text.setReadOnly(True)
         self.log_text.setFont(self._font(10, fixed=True))
-        self.log_text.setMaximumHeight(self._px(150))
         technical_log_layout.addWidget(self.log_text)
-        log_layout.addWidget(technical_log)
+        log_layout.addWidget(technical_log, 1)
         self._refresh_journal_labels()
         return log_tab
 
@@ -156,6 +155,7 @@ class JournalMixin:
     def _clear_log(self):
         self.log_text.clear()
         self._journal_entries = []
+        self._journal_pending_error = None
         self._filter_journal_rows()
         self._set_status(self._t("Журнал очищен", "Log cleared"))
 
@@ -164,9 +164,15 @@ class JournalMixin:
         self.signals.log_message.emit(message)
         self.app_logger.get_logger().info(message)
 
-    def _append_log(self, message: str):
-        self.log_text.append(f">> {message}")
-        self._ingest_journal_log(message)
+    def _queue_log_message(self, message: str):
+        # DirectConnection captures the time in the emitting thread; only the
+        # queued signal below touches widgets on the GUI thread.
+        self.signals._journal_message.emit(message, datetime.now())
+
+    def _append_log(self, message: str, logged_at: datetime | None = None):
+        logged_at = logged_at or datetime.now()
+        self.log_text.append(f">> [{logged_at:%H:%M:%S}] {message}")
+        self._ingest_journal_log(message, logged_at)
 
     def _refresh_journal_labels(self):
         if not hasattr(self, "journal_table"):
@@ -198,6 +204,7 @@ class JournalMixin:
             "ready": self._t("Готово", "Ready"),
             "processing": self._t("В обработке", "Processing"),
             "error": self._t("Ошибка", "Error"),
+            "cancelled": self._t("Отменено", "Cancelled"),
         }[status]
 
     def _journal_active_entry(self, filename: str | None = None) -> dict | None:
@@ -208,63 +215,76 @@ class JournalMixin:
                 return entry
         return None
 
-    def _journal_record_error(self, filename: str) -> None:
+    def _journal_record_error(self, filename: str, logged_at: datetime, *, provisional: bool = False) -> bool:
         entry = self._journal_active_entry(filename)
+        if entry is None and self._journal_pending_error and self._journal_pending_error["file"] == filename:
+            if not provisional:
+                self._journal_pending_error = None
+            return False
         if entry is None:
             entry = {
                 "file": filename, "duration": "—", "status": "error",
-                "date": datetime.now().strftime("%d.%m"),
+                "date": logged_at.strftime("%d.%m"),
             }
             self._journal_entries.append(entry)
         else:
             entry["status"] = "error"
+        self._journal_pending_error = entry if provisional else None
+        return True
 
-    def _ingest_journal_log(self, message: str) -> None:
+    def _ingest_journal_log(self, message: str, logged_at: datetime) -> None:
         if not hasattr(self, "journal_table"):
             return
         # Таблица перестраивается целиком (со своими виджетами статуса в каждой
         # строке), поэтому — только когда строка лога действительно изменила
         # записи. Раньше это происходило на каждое сообщение, а их сотни за файл.
-        if self._apply_journal_log_line(message.strip()):
+        if self._apply_journal_log_line(message.strip(), logged_at):
             self._filter_journal_rows()
 
-    def _apply_journal_log_line(self, text: str) -> bool:
+    def _apply_journal_log_line(self, text: str, logged_at: datetime) -> bool:
         """Учесть строку лога в записях журнала; True — если записи изменились."""
-        started = re.match(r"^--- (?:Обработка файла|Processing file) \d+/\d+: (.+) ---$", text)
+        started = (
+            re.match(r"^--- (?:Обработка файла|Processing file) \d+/\d+: (.+) ---$", text)
+            or re.match(r"^(?:Файл \d+ из \d+|File \d+ of \d+): (.+)$", text)
+        )
         if started:
+            self._journal_pending_error = None
             self._journal_entries.append({
                 "file": started.group(1), "duration": "—", "status": "processing",
-                "date": datetime.now().strftime("%d.%m"),
+                "date": logged_at.strftime("%d.%m"),
             })
             return True
-        duration = re.match(r"^(?:Длительность|Duration): (.+)$", text)
+        duration = re.match(r"^(?:Длительность(?: записи)?|Duration|Recording length): (.+)$", text)
         if duration:
             entry = self._journal_active_entry()
             if entry is None:
                 return False
             entry["duration"] = duration.group(1)
             return True
-        skipped = re.match(r"^(?:Пропуск файла|Skipping file) (.+)$", text)
+        skipped = re.match(r"^(?:(?:Пропуск файла|Skipping file) |(?:Файл пропущен|File skipped): )(.+)$", text)
         if skipped:
-            self._journal_record_error(skipped.group(1))
-            return True
+            return self._journal_record_error(skipped.group(1), logged_at, provisional=True)
         failed = re.match(
             r"^(?:Ошибка при обработке(?: файла)?|Error (?:while )?processing(?: file)?)\s+(.+?)(?::\s|$)",
             text,
         )
         if failed:
-            self._journal_record_error(failed.group(1))
-            return True
+            return self._journal_record_error(failed.group(1), logged_at)
         if text.startswith(("ОШИБКА", "ERROR", "Критическая ошибка", "Critical error")):
             status = "error"
-        elif text.startswith(("Время обработки:", "Processing time:")):
+        elif text.startswith(("Время обработки:", "Processing time:", "Готово за ", "Done in ")):
             status = "ready"
+        elif text in ("Обработка отменена пользователем", "Processing cancelled by the user", "Processing cancelled by user"):
+            status = "cancelled"
         else:
             return False
         entry = self._journal_active_entry()
+        if entry is None and status in ("ready", "cancelled"):
+            entry = self._journal_pending_error
         if entry is None:
             return False
         entry["status"] = status
+        self._journal_pending_error = entry if status == "error" else None
         return True
 
     def _filter_journal_rows(self):
@@ -299,7 +319,7 @@ class JournalMixin:
         )
 
     def _journal_status_widget(self, status: str) -> QWidget:
-        colors = {"ready": "#22A06B", "processing": "#0A84FF", "error": "#EF4444"}
+        colors = {"ready": "#22A06B", "processing": "#0A84FF", "error": "#EF4444", "cancelled": "#98A2B3"}
         container = QWidget()
         container.setObjectName("journal_status_badge")
         layout = QHBoxLayout(container)

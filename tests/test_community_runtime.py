@@ -177,6 +177,7 @@ def test_explicit_runtime_is_never_repaired_or_replaced(tmp_path, monkeypatch):
     override.write_text("user-managed")
     monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(override))
     monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda _python: pytest.fail("must not probe"))
+    monkeypatch.setattr(community_runtime, "_windows_cuda_variant", lambda *_args: pytest.fail("must not probe"))
     assert community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False) == override
     assert override.read_text() == "user-managed"
 
@@ -332,3 +333,116 @@ def test_collected_community_files_form_a_working_worker_layout(tmp_path):
     )
     assert "directory" in installer.stdout
     assert (directory / "requirements-community.txt").is_file()
+
+
+@pytest.mark.parametrize(("selected", "expected"), [("cu124", "cu126"), ("cu128", "cu128")])
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_windows_cuda_replaces_managed_cpu_runtime_only_after_success(
+    tmp_path, monkeypatch, selected, expected, succeeds,
+):
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+    monkeypatch.setattr(community_runtime.sys, "platform", "win32")
+    monkeypatch.setattr(community_runtime.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(community_runtime, "get_selected_variant", lambda: selected)
+    monkeypatch.setattr(community_runtime, "_bootstrap_python", lambda _cancel: "test-bootstrap")
+    monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda python: python.is_file())
+    monkeypatch.setattr(
+        community_runtime, "_managed_cuda_build",
+        lambda python, variant: python.is_file() and python.read_text() == variant,
+    )
+    root = tmp_path / "community-1"
+    old = root / "versions" / "install-old"
+    old_python = community_runtime._venv_python(old)
+    old_python.parent.mkdir(parents=True)
+    old_python.write_text("cpu")
+    marker = root / "current.json"
+    marker.write_text(json.dumps({"directory": old.name}))
+
+    class Installer:
+        def __init__(self, command, **_kwargs):
+            assert command[-3:-1] == ["--torch-variant", expected]
+            assert json.loads(marker.read_text())["directory"] == old.name
+            python = community_runtime._venv_python(Path(command[-1]))
+            python.parent.mkdir(parents=True)
+            python.write_text(expected)
+
+        def wait(self, timeout=None):
+            return 0 if succeeds else 1
+
+        def poll(self):
+            return 0 if succeeds else 1
+
+    monkeypatch.setattr(community_runtime.subprocess, "Popen", Installer)
+    if succeeds:
+        result = community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False)
+        assert result.read_text() == expected
+        assert json.loads(marker.read_text())["directory"] != old.name
+    else:
+        with pytest.raises(RuntimeError, match="Не удалось установить") as error:
+            community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False)
+        assert f"--torch-variant {expected}" in str(error.value)
+        assert "GIGAAM_COMMUNITY_PYTHON" in str(error.value)
+        assert json.loads(marker.read_text())["directory"] == old.name
+    assert old_python.read_text() == "cpu"
+
+
+def test_windows_explicit_cpu_selection_does_not_trigger_cuda_install(monkeypatch):
+    monkeypatch.setattr(community_runtime.sys, "platform", "win32")
+    monkeypatch.setattr(community_runtime.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(community_runtime, "get_selected_variant", lambda: "cpu")
+    monkeypatch.setattr(
+        community_runtime, "detect_recommended_variant",
+        lambda: pytest.fail("explicit CPU selection should not probe the GPU"),
+    )
+    assert community_runtime._windows_cuda_variant() is None
+
+
+def test_explicit_cpu_device_never_installs_a_cuda_runtime(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+    monkeypatch.setattr(community_runtime.sys, "platform", "win32")
+    monkeypatch.setattr(community_runtime.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(
+        community_runtime, "get_selected_variant",
+        lambda: pytest.fail("explicit CPU request should not inspect the GPU preference"),
+    )
+    existing = community_runtime._venv_python(tmp_path / "community-1")
+    existing.parent.mkdir(parents=True)
+    existing.write_text("cpu")
+    monkeypatch.setattr(community_runtime, "_managed_runtime_usable", lambda python: python.is_file())
+    assert community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False, device="cpu") == existing
+
+
+def test_explicit_cuda_device_can_override_the_main_cpu_preference(monkeypatch):
+    monkeypatch.setattr(community_runtime.sys, "platform", "win32")
+    monkeypatch.setattr(community_runtime.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(community_runtime, "get_selected_variant", lambda: "cpu")
+    monkeypatch.setattr(community_runtime, "detect_recommended_variant", lambda: "cu128")
+    assert community_runtime._windows_cuda_variant("cuda:0") == "cu128"
+
+
+def test_auto_device_detects_windows_nvidia_when_no_runtime_was_selected(monkeypatch):
+    monkeypatch.setattr(community_runtime.sys, "platform", "win32")
+    monkeypatch.setattr(community_runtime.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(community_runtime, "get_selected_variant", lambda: None)
+    monkeypatch.setattr(community_runtime, "detect_recommended_variant", lambda: "cu124")
+    assert community_runtime._windows_cuda_variant() == "cu126"
+
+
+@pytest.mark.parametrize("variant", ["cu126", "cu128"])
+def test_installer_requests_matching_cuda_torch_before_pyannote_requirements(
+    tmp_path, monkeypatch, variant,
+):
+    from src.core.diarization import install_community_runtime as installer
+
+    calls = []
+    monkeypatch.setattr(installer.sys, "argv", ["installer", "--torch-variant", variant, str(tmp_path / "venv")])
+    monkeypatch.setattr(installer.venv, "EnvBuilder", lambda **_kwargs: SimpleNamespace(create=lambda _path: None))
+    monkeypatch.setattr(installer.subprocess, "run", lambda command, **_kwargs: calls.append(command))
+    assert installer.main() == 0
+    assert f"torch==2.8.0+{variant}" in calls[0]
+    assert f"torchaudio==2.8.0+{variant}" in calls[0]
+    assert f"https://download.pytorch.org/whl/{variant}" in calls[0]
+    assert "-r" in calls[1]
+    assert "torch.version.cuda" in calls[2][-1]

@@ -11,6 +11,22 @@ from dataclasses import dataclass
 
 import requests
 
+DEFAULT_LLM_TIMEOUT = 180
+
+
+def parse_llm_timeout(value: object) -> int:
+    """Return a positive whole number of seconds or reject the setting."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError("Timeout must be a positive whole number of seconds")
+    try:
+        timeout = int(value)
+    except ValueError as exc:
+        raise ValueError("Timeout must be a positive whole number of seconds") from exc
+    if timeout <= 0:
+        raise ValueError("Timeout must be a positive whole number of seconds")
+    return timeout
+
+
 
 @dataclass
 class LLMSettings:
@@ -20,7 +36,10 @@ class LLMSettings:
     api_key: str
     model: str
     temperature: float = 0.2
-    timeout: int = 180
+    timeout: int = DEFAULT_LLM_TIMEOUT
+
+    def __post_init__(self):
+        self.timeout = parse_llm_timeout(self.timeout)
 
 
 class LLMClient:

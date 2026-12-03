@@ -34,7 +34,8 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
         model_dir: str | Path | None = None,
     ):
         self.hf_token = hf_token or os.environ.get("HF_TOKEN")
-        self.device = device
+        self._requested_device = device
+        self.device: str | None = None
         self.min_speakers = min_speakers
         self.max_speakers = max_speakers
         explicit = model_dir or os.environ.get("GIGAAM_COMMUNITY_MODEL_DIR")
@@ -70,7 +71,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
             return
         emit = report or (lambda _state, **_kwargs: None)
         cancelled = cancel_check or (lambda: False)
-        python = ensure_runtime(emit, cancelled)
+        python = ensure_runtime(emit, cancelled, device=self._requested_device)
         self._python = python
         if self.model_dir is None and not hf_repo_is_cached(_COMMUNITY_MODEL_ID):
             emit(PreparationState.DOWNLOADING, message=_COMMUNITY_MODEL_ID)
@@ -106,13 +107,20 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
         )
         self._stderr_thread.start()
         try:
-            self._request({
+            result = self._request({
                 "action": "prepare",
                 "token": self.hf_token,
                 "model_dir": str(self.model_dir) if self.model_dir is not None else None,
                 "cache_dir": str(hf_hub_cache_dir()),
-                "device": self.device,
+                "device": self._requested_device,
             }, cancel_check=cancelled)
+            if not isinstance(result, dict) or not isinstance(result.get("device"), str):
+                raise RuntimeError("Community-1 worker не сообщил фактическое устройство")
+            self.device = result["device"]
+            detail = f"Community-1: устройство {self.device}"
+            if self._requested_device == "auto" and self.device == "cpu":
+                detail += "; CUDA и MPS недоступны в отдельном runtime"
+            emit(PreparationState.LOADING, message=detail)
         except BaseException:
             self._stop()
             raise
@@ -205,6 +213,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
 
     def _stop(self) -> None:
         process, self._process = self._process, None
+        self.device = None
         if process is None:
             return
         if process.stdin is not None:

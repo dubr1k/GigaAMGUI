@@ -281,9 +281,9 @@ def test_every_recording_segment_is_listed_in_the_journal(window, tmp_path):
     QApplication.processEvents()
 
     lines = window.log_text.toPlainText().splitlines()
-    assert ">> [live] Аудио (микрофон): mic.flac, mic-002.flac, mic-003.flac" in lines
-    assert ">> [live] Аудио (системный звук): system.flac" in lines
-    assert ">> [live] Аудио (микс): mix.flac, mix-002.flac" in lines
+    assert any(line.endswith("[live] Аудио (микрофон): mic.flac, mic-002.flac, mic-003.flac") for line in lines)
+    assert any(line.endswith("[live] Аудио (системный звук): system.flac") for line in lines)
+    assert any(line.endswith("[live] Аудио (микс): mix.flac, mix-002.flac") for line in lines)
 
 
 @pytest.mark.parametrize(

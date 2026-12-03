@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QScrollArea,
     QSlider,
     QTabWidget,
     QTextEdit,
@@ -125,7 +126,11 @@ class ResultViewMixin:
         self.result_transcript_layout.setContentsMargins(self._px(8), self._px(8), self._px(8), self._px(6))
         self.result_transcript_layout.setSpacing(self._px(8))
         self.result_transcript_layout.addStretch()
-        self.result_tabs.addTab(self.result_transcript, "")
+        self._result_transcript_scroll = QScrollArea()
+        self._result_transcript_scroll.setWidgetResizable(True)
+        self._result_transcript_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._result_transcript_scroll.setWidget(self.result_transcript)
+        self.result_tabs.addTab(self._result_transcript_scroll, "")
         self._bilingual(lambda text: self.result_tabs.setTabText(0, text), "Текст", "Text")
         self.result_srt = QTextEdit()
         self.result_srt.setObjectName("result_document")
@@ -379,6 +384,7 @@ class ResultViewMixin:
             row.addWidget(body)
             layout.addLayout(row)
         layout.addStretch()
+        self._result_transcript_scroll.verticalScrollBar().setValue(0)
 
     def _populate_result_actions(self, saved_files: list[str], formats_by_path: dict[str, str]):
         layout = self.result_actions_layout

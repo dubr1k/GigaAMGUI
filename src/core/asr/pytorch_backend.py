@@ -37,6 +37,13 @@ from .types import BackendCapabilities, TranscriptionSegment, TranscriptionWord,
 from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device
 
 
+def _transformers_cache_dir() -> Path:
+    for key in ("TRANSFORMERS_CACHE", "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE"):
+        if key in os.environ:
+            return Path(os.environ[key])
+    return hf_hub_cache_dir()
+
+
 def gigaam_checkpoint_files(revision: object) -> tuple[str, ...]:
     """Файлы, которые ``gigaam.load_model`` ищет в download_root для revision.
 
@@ -86,7 +93,7 @@ class PyTorchBackend:
             return None
         repo_id, revision = selected
         bundled = bundled_hf_cache_dir()
-        hubs = ([Path(bundled) / "hub"] if bundled is not None else []) + [hf_hub_cache_dir()]
+        hubs = ([Path(bundled) / "hub"] if bundled is not None else []) + [_transformers_cache_dir()]
         for hub in hubs:
             snapshot = Path(hub) / hf_repo_cache_name(repo_id) / "snapshots" / revision
             if not snapshot_missing_files(snapshot, TRANSFORMERS_ASR_FILES):
@@ -238,6 +245,7 @@ class PyTorchBackend:
                 model = AutoModel.from_pretrained(
                     str(snapshot) if snapshot is not None else repo_id,
                     revision=revision,
+                    cache_dir=str(_transformers_cache_dir()),
                     trust_remote_code=True,
                     device=self.device,
                     fp16_encoder=self.device == "cuda",

@@ -275,8 +275,6 @@ def test_cached_artifact_is_found_in_repo_subdirectory_of_onnx_root(tmp_path):
 def test_cached_artifact_uses_the_hub_cache_huggingface_hub_downloads_to(tmp_path, monkeypatch):
     # HUGGINGFACE_HUB_CACHE может не совпадать с HF_HOME/hub: тогда модель,
     # скачанная huggingface_hub, раньше искалась не там и качалась заново.
-    from huggingface_hub import constants as hf_constants
-
     from src.core.diarization import sortformer_onnx
 
     hub = tmp_path / "custom-hub"
@@ -289,7 +287,8 @@ def test_cached_artifact_uses_the_hub_cache_huggingface_hub_downloads_to(tmp_pat
     snapshot.mkdir(parents=True)
     artifact = snapshot / sortformer_onnx.SORTFORMER_ONNX_FILENAME
     artifact.write_bytes(b"onnx")
-    monkeypatch.setattr(hf_constants, "HF_HUB_CACHE", str(hub))
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    monkeypatch.setenv("HUGGINGFACE_HUB_CACHE", str(hub))
     monkeypatch.setenv("HF_HOME", str(tmp_path / "other-home"))
     monkeypatch.setattr(sortformer_onnx, "resolve_bundled_snapshot", lambda _repo: None)
 

@@ -164,17 +164,19 @@ def test_incomplete_community_proof_preserves_bundle_if_proof_fails(tmp_path):
     assert (target / "export.json").is_file()
 
 
+@pytest.mark.parametrize("backend", ["Community-1", "WeSpeaker"])
 @pytest.mark.parametrize("transcript", [
     "[SPEAKER_UNKNOWN] words [SPEAKER_OVERLAP] words",
     "[SPEAKER_1] words [SPEAKER_01] words",
 ])
-def test_community_proof_rejects_missing_distinct_speakers(transcript):
+def test_diarization_proof_rejects_missing_distinct_speakers(transcript, backend):
     with pytest.raises(RuntimeError, match="two distinct numbered speakers"):
-        proof.UI.require_community_speakers(transcript)
+        proof.UI.require_numbered_speakers(transcript, backend)
 
 
-def test_community_proof_accepts_two_numbered_speakers():
-    proof.UI.require_community_speakers("[SPEAKER_0] first\n[SPEAKER_1] second")
+@pytest.mark.parametrize("backend", ["Community-1", "WeSpeaker"])
+def test_diarization_proof_accepts_two_numbered_speakers(backend):
+    proof.UI.require_numbered_speakers("[SPEAKER_0] first\n[SPEAKER_1] second", backend)
 
 
 def word(start, end, status, speaker=None):

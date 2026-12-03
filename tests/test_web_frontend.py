@@ -30,6 +30,13 @@ def _scenario(name: str) -> dict:
     return json.loads(proc.stdout)
 
 
+def test_asr_model_options_include_new_models_and_keep_server_default():
+    result = _scenario("asr_models")
+    assert {"v4_rnnt", "multilingual_v2_rnnt"} <= set(result["fallback"])
+    assert result["options"] == ["v4_rnnt", "multilingual_v2_rnnt", "future_model"]
+    assert result["selected"] == "v4_rnnt"
+
+
 def test_relogin_does_not_duplicate_handlers_and_logout_closes_stream():
     result = _scenario("relogin")
     # Один клик «Запустить» — одна загрузка, даже после выхода и повторного входа без перезагрузки

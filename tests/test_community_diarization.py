@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+import venv
 from pathlib import Path
 
 import pytest
@@ -63,7 +64,7 @@ def test_community_process_passes_token_via_stdin_and_reuses_worker(tmp_path, mo
         "    if request['action'] == 'prepare':\n"
         "        assert request['token'] == 'secret-for-test'\n"
         "        assert not os.environ.get('HF_TOKEN')\n"
-        "        print(json.dumps({'event': 'result', 'value': None}), flush=True)\n"
+        "        print(json.dumps({'event': 'result', 'value': {'device': 'cpu'}}), flush=True)\n"
         "    else:\n"
         "        assert request['options'] == {'num_speakers': 2}\n"
         "        print(json.dumps({'event': 'progress'}), flush=True)\n"
@@ -99,7 +100,10 @@ def test_community_process_passes_token_via_stdin_and_reuses_worker(tmp_path, mo
         ]
         assert second == first
         assert progress == [(None, None, None)]
-        assert [event[0] for event in events] == [PreparationState.DOWNLOADING, PreparationState.LOADING]
+        assert [event[0] for event in events] == [
+            PreparationState.DOWNLOADING, PreparationState.LOADING, PreparationState.LOADING,
+        ]
+        assert manager.device == "cpu"
         assert len(processes) == 1
     finally:
         manager.unload()
@@ -116,7 +120,7 @@ def test_offline_snapshot_needs_no_token_and_discard_stops_worker(tmp_path, monk
         "request = json.loads(sys.stdin.readline())\n"
         "assert request['token'] is None\n"
         "assert os.path.isfile(os.path.join(request['model_dir'], 'config.yaml'))\n"
-        "print(json.dumps({'event': 'result', 'value': None}), flush=True)\n"
+        "print(json.dumps({'event': 'result', 'value': {'device': 'cpu'}}), flush=True)\n"
         "sys.stdin.read()\n",
         encoding="utf-8",
     )
@@ -181,6 +185,103 @@ def test_community_worker_errors_redact_token_and_explain_missing_runtime(tmp_pa
     assert f"Использованный интерпретатор: {sys.executable}" in str(error.value)
     assert "install_community_runtime.py" in str(error.value)
     assert "удалите эту переменную" in str(error.value)
+
+
+@pytest.fixture
+def isolated_community_python(tmp_path):
+    root = tmp_path / "runtime"
+    venv.create(root, with_pip=False)
+    site = root / (
+        "Lib/site-packages" if os.name == "nt"
+        else f"lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+    )
+    info = site / "pyannote_audio-4.0.7.dist-info"
+    info.mkdir()
+    (info / "METADATA").write_text(
+        "Metadata-Version: 2.1\nName: pyannote.audio\nVersion: 4.0.7\n", encoding="utf-8"
+    )
+    (site / "torch.py").write_text(
+        "import os\n"
+        "from types import SimpleNamespace\n"
+        "cuda = SimpleNamespace(is_available=lambda: os.getenv('TEST_CUDA') == '1')\n"
+        "backends = SimpleNamespace(mps=SimpleNamespace(is_available=lambda: os.getenv('TEST_MPS') == '1'))\n"
+        "def device(name): return name\n"
+        "def from_numpy(value): return value\n",
+        encoding="utf-8",
+    )
+    (site / "soundfile.py").write_text(
+        "class Audio:\n"
+        "    @property\n"
+        "    def T(self): return self\n"
+        "def read(*args, **kwargs): return Audio(), 16000\n",
+        encoding="utf-8",
+    )
+    audio = site / "pyannote" / "audio"
+    audio.mkdir(parents=True)
+    (audio.parent / "__init__.py").write_text("", encoding="utf-8")
+    (audio / "__init__.py").write_text(
+        "import os\n"
+        "from pathlib import Path\n"
+        "from types import SimpleNamespace\n"
+        "class Annotation:\n"
+        "    def itertracks(self, yield_label=False):\n"
+        "        yield SimpleNamespace(start=0.0, end=1.0), None, 'A'\n"
+        "class Pipeline:\n"
+        "    @classmethod\n"
+        "    def from_pretrained(cls, model, token=None, cache_dir=None):\n"
+        "        cache = Path(cache_dir)\n"
+        "        cache.mkdir(parents=True, exist_ok=True)\n"
+        "        (cache / 'synthetic-community-model').write_text(model)\n"
+        "        return cls()\n"
+        "    def to(self, device):\n"
+        "        if device == 'cuda' and os.getenv('TEST_CUDA') != '1':\n"
+        "            raise RuntimeError('CUDA unavailable in this runtime')\n"
+        "        self.device = device\n"
+        "    def __call__(self, audio, **kwargs):\n"
+        "        return SimpleNamespace(exclusive_speaker_diarization=Annotation())\n",
+        encoding="utf-8",
+    )
+    return root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+@pytest.mark.parametrize(
+    ("cuda", "mps", "expected"), [("1", "0", "cuda"), ("0", "1", "mps"), ("0", "0", "cpu")]
+)
+def test_real_worker_reports_its_selected_device_and_uses_selected_cache(
+    isolated_community_python, tmp_path, monkeypatch, cuda, mps, expected,
+):
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(isolated_community_python))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "selected" / "hub"))
+    monkeypatch.setenv("TEST_CUDA", cuda)
+    monkeypatch.setenv("TEST_MPS", mps)
+    monkeypatch.setattr(community_backend, "hf_repo_is_cached", lambda _repo: False)
+    manager = create_diarization_backend("pyannote-community")
+    events = []
+    try:
+        assert manager.device is None
+        manager.prepare(report=lambda state, **kwargs: events.append((state, kwargs)))
+        assert manager.device == expected
+        assert any(f"устройство {expected}" in event[1].get("message", "") for event in events)
+        if expected == "cpu":
+            assert any("недоступны" in event[1].get("message", "") for event in events)
+        assert (tmp_path / "selected" / "hub" / "synthetic-community-model").is_file()
+        assert [(s.start, s.end, s.speaker) for s in manager.diarize("sample.wav")] == [
+            (0.0, 1.0, "Спикер №1"),
+        ]
+    finally:
+        manager.unload()
+
+
+def test_explicit_cuda_failure_is_not_reported_as_gpu_or_silently_run_on_cpu(
+    isolated_community_python, tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(isolated_community_python))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("TEST_CUDA", "0")
+    manager = create_diarization_backend("pyannote-community", device="cuda")
+    with pytest.raises(RuntimeError, match="CUDA unavailable"):
+        manager.prepare()
+    assert manager.device is None
 
 
 @pytest.mark.skipif(

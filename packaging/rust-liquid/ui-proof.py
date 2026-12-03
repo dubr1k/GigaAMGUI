@@ -38,10 +38,10 @@ COMMUNITY_ASSETS = (
 )
 
 
-def require_community_speakers(transcript):
+def require_numbered_speakers(transcript, backend):
     speakers = {int(value) for value in re.findall(r"\[SPEAKER_([0-9]+)\]", transcript)}
     if len(speakers) < 2:
-        raise RuntimeError("Community-1 proof requires two distinct numbered speakers")
+        raise RuntimeError(f"{backend} proof requires two distinct numbered speakers")
 
 
 
@@ -715,7 +715,8 @@ def incomplete_community_bundle(data_dir):
 
 
 def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_rnnt",
-              diarization=False, community_missing=False, community_bundle=None, community_download=False):
+              diarization=False, community_missing=False, community_bundle=None, community_download=False,
+              wespeaker=False):
     check_display()
     if not app.is_file() or not fixture.is_file() or fixture.stat().st_size == 0:
         raise RuntimeError(f"Application or nonempty fixture is missing: {app}, {fixture}")
@@ -729,6 +730,9 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
         output = root / "output"
         output.mkdir()
         data_dir = app_data or root / "app-data"
+        community_directory = _community_bundle_directory(data_dir)
+        if wespeaker and (community_directory.exists() or community_directory.is_symlink()):
+            raise RuntimeError("WeSpeaker proof requires app data without a Community-1 bundle")
         if community_download:
             if app_data is None:
                 raise RuntimeError("Community-1 download proof requires dedicated app-data")
@@ -796,6 +800,11 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                 driver.click('#asr-diarization-model option[value="pyannote-community"]')
                 if driver.property("#asr-diarization-model", "value") != "pyannote-community":
                     raise RuntimeError("Community-1 selection did not persist")
+            if wespeaker:
+                driver.click("#asr-diarization-model")
+                driver.click('#asr-diarization-model option[value="wespeaker_resnet34"]')
+                if driver.property("#asr-diarization-model", "value") != "wespeaker_resnet34":
+                    raise RuntimeError("WeSpeaker selection did not persist")
             if not driver.state('.output-card input[value="txt"]', "selected"):
                 raise RuntimeError("TXT output is not selected")
 
@@ -925,7 +934,20 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
             if saved != shown:
                 raise RuntimeError("Saved transcript does not match the application's visible transcript")
             if community_bundle is not None:
-                require_community_speakers(saved)
+                require_numbered_speakers(saved, "Community-1")
+            if wespeaker:
+                require_numbered_speakers(saved, "WeSpeaker")
+                speaker_model = community_directory.parent / model / "wespeaker_resnet34.onnx"
+                if speaker_model.is_symlink() or not speaker_model.is_file():
+                    raise RuntimeError(f"WeSpeaker model was not installed at {speaker_model}")
+                digest = hashlib.sha256()
+                with speaker_model.open("rb") as source:
+                    for block in iter(lambda: source.read(1024 * 1024), b""):
+                        digest.update(block)
+                if digest.hexdigest() != "3955447b0499dc9e0a4541a895df08b03c69098eba4e56c02b5603e9f7f4fcbb":
+                    raise RuntimeError("WeSpeaker model SHA-256 mismatch")
+                if community_directory.exists() or community_directory.is_symlink():
+                    raise RuntimeError("WeSpeaker selection unexpectedly installed Community-1")
             paths = driver.text("#result-content ul")
             if not any(same_path(line, result) for line in paths.splitlines()):
                 raise RuntimeError("The application did not list the saved file on the result page")
@@ -977,6 +999,8 @@ def main():
                            help="local authorized export; never downloaded or uploaded")
     community.add_argument("--community-download", action="store_true",
                            help="verify automatic Community-1 delivery, then cancel before inference")
+    community.add_argument("--wespeaker", action="store_true",
+                           help="verify real WeSpeaker processing with a two-speaker fixture and no Community-1 bundle")
     args = parser.parse_args()
     if args.check_display:
         check_display()
@@ -985,9 +1009,9 @@ def main():
         parser.error("--app, --fixture, --diagnostics and a positive --timeout are required")
     run_proof(args.app.resolve(), args.fixture.resolve(), args.diagnostics.resolve(), args.timeout,
               args.app_data.resolve() if args.app_data else None, args.model,
-              args.diarization or args.community_missing or args.community_bundle is not None or args.community_download,
+              args.diarization or args.community_missing or args.community_bundle is not None or args.community_download or args.wespeaker,
               args.community_missing, args.community_bundle.resolve() if args.community_bundle else None,
-              args.community_download)
+              args.community_download, args.wespeaker)
 
 
 if __name__ == "__main__":

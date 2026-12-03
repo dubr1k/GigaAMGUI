@@ -124,12 +124,21 @@ def apply_data_dir(
     for key, value in values.items():
         if key == DATA_DIR_ENV or force_specialized or key not in os.environ:
             os.environ[key] = str(value)
-    # Если пользователь переопределил HF_HOME, старые cache-переменные должны
-    # следовать за ним, а не внезапно возвращаться под GIGAAM_DATA_DIR.
+    # Explicit Hub cache overrides HF_HOME, and an independently configured
+    # Transformers cache must not be changed by the directory chooser.
     hf_hub = Path(os.environ["HF_HOME"]) / "hub"
-    for key in ("HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE"):
-        if force_specialized or key not in os.environ:
-            os.environ[key] = str(hf_hub)
+    if force_specialized or "HUGGINGFACE_HUB_CACHE" not in os.environ:
+        os.environ["HUGGINGFACE_HUB_CACHE"] = str(hf_hub)
+    if force_specialized or "TRANSFORMERS_CACHE" not in os.environ:
+        os.environ["TRANSFORMERS_CACHE"] = os.environ.get(
+            "PYTORCH_TRANSFORMERS_CACHE",
+            os.environ.get(
+                "PYTORCH_PRETRAINED_BERT_CACHE",
+                os.environ.get("HF_HUB_CACHE", os.environ["HUGGINGFACE_HUB_CACHE"]),
+            ),
+        )
+    if force_specialized or "HF_MODULES_CACHE" not in os.environ:
+        os.environ["HF_MODULES_CACHE"] = str(Path(os.environ["HF_HOME"]) / "modules")
     return layout
 
 

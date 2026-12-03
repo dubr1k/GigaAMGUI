@@ -761,7 +761,11 @@ def test_transcribe_longform_progress_with_short_tail_does_still_complete(tmp_pa
 
 
 @pytest.mark.parametrize("model_id", ["v4_rnnt", "multilingual_v2_rnnt"])
-def test_new_models_load_pinned_transformers_checkpoint(monkeypatch, model_id):
+@pytest.mark.parametrize(
+    "cache_var",
+    ["HF_HUB_CACHE", "TRANSFORMERS_CACHE", "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE"],
+)
+def test_new_models_load_pinned_transformers_checkpoint(tmp_path, monkeypatch, model_id, cache_var):
     from src.core.asr.models import TRANSFORMERS_ASR_MODELS
 
     calls = []
@@ -774,6 +778,10 @@ def test_new_models_load_pinned_transformers_checkpoint(monkeypatch, model_id):
             return SimpleNamespace(eval=lambda: SimpleNamespace(model=core))
 
     monkeypatch.setitem(sys.modules, "transformers", SimpleNamespace(AutoModel=AutoModel))
+    for key in ("TRANSFORMERS_CACHE", "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "other-hub"))
+    monkeypatch.setenv(cache_var, str(tmp_path / "chosen-hub"))
     monkeypatch.setattr(pytorch_backend, "hf_hub_offline", lambda: False)
     monkeypatch.setattr(PyTorchBackend, "_select_device", lambda self: "cpu")
     monkeypatch.setattr(PyTorchBackend, "_huggingface_snapshot", lambda self: None)
@@ -783,6 +791,7 @@ def test_new_models_load_pinned_transformers_checkpoint(monkeypatch, model_id):
     repo_id, revision = TRANSFORMERS_ASR_MODELS[model_id]
     assert calls == [(repo_id, {
         "revision": revision,
+        "cache_dir": str(tmp_path / "chosen-hub"),
         "trust_remote_code": True,
         "device": "cpu",
         "fp16_encoder": False,
@@ -842,7 +851,7 @@ def test_new_model_cache_requires_every_file_at_the_pinned_revision(tmp_path, mo
     snapshot = hub / hf_repo_cache_name(repo_id) / "snapshots" / revision
     snapshot.mkdir(parents=True)
     monkeypatch.setattr(pytorch_backend, "bundled_hf_cache_dir", lambda: None)
-    monkeypatch.setattr(pytorch_backend, "hf_hub_cache_dir", lambda: hub)
+    monkeypatch.setenv("TRANSFORMERS_CACHE", str(hub))
     backend = PyTorchBackend(revision="v4_rnnt")
 
     for name in TRANSFORMERS_ASR_FILES[:-1]:
@@ -911,7 +920,7 @@ class TinyModel(PreTrainedModel):
     modules = tmp_path / "writable-modules"
     monkeypatch.setattr(dynamic_modules, "HF_MODULES_CACHE", str(modules))
     monkeypatch.setattr(pytorch_backend, "bundled_hf_cache_dir", lambda: hub.parent if cache_location == "bundled" else None)
-    monkeypatch.setattr(pytorch_backend, "hf_hub_cache_dir", lambda: hub if cache_location == "user" else tmp_path / "empty-user-hub")
+    monkeypatch.setenv("TRANSFORMERS_CACHE", str(hub if cache_location == "user" else tmp_path / "empty-user-hub"))
     monkeypatch.setattr(PyTorchBackend, "_select_device", lambda self: "cpu")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
 

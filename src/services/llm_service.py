@@ -31,7 +31,7 @@ from pathlib import Path
 import psutil
 
 from src.services import cli_tools
-from src.utils.llm_client import LLMClient, LLMSettings
+from src.utils.llm_client import DEFAULT_LLM_TIMEOUT, LLMClient, LLMSettings
 
 _TIMEOUT = 600
 STDIN_MARKER = "{stdin}"  # в other_args: «промпт только в stdin, не в argv»
@@ -206,6 +206,7 @@ def _run_api(
         api_key=settings["api_key"],
         model=settings["model"],
         temperature=settings["temperature"],
+        timeout=settings.get("timeout", DEFAULT_LLM_TIMEOUT),
     ))
     kwargs = {"stream_callback": on_stream_chunk}
     if cancel_check is not None:

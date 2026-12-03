@@ -11,8 +11,12 @@ _MANAGED_ENV = (
     "GIGAAM_RUNTIME_DIR",
     "GIGAAM_PYTORCH_MODEL_DIR",
     "HF_HOME",
+    "HF_HUB_CACHE",
     "HUGGINGFACE_HUB_CACHE",
     "TRANSFORMERS_CACHE",
+    "PYTORCH_TRANSFORMERS_CACHE",
+    "PYTORCH_PRETRAINED_BERT_CACHE",
+    "HF_MODULES_CACHE",
     "TORCH_HOME",
     "NEMO_HOME",
     "ONNX_MODEL_DIR",
@@ -46,6 +50,7 @@ def test_apply_data_dir_routes_all_large_and_persistent_data(tmp_path):
         selected.resolve() / "models" / "huggingface" / "hub"
     )
     assert os.environ["TRANSFORMERS_CACHE"] == os.environ["HUGGINGFACE_HUB_CACHE"]
+    assert os.environ["HF_MODULES_CACHE"] == str(selected.resolve() / "models" / "huggingface" / "modules")
     assert os.environ["TORCH_HOME"] == str(selected.resolve() / "models" / "torch")
     assert os.environ["NEMO_HOME"] == str(selected.resolve() / "models" / "nemo")
     assert os.environ["ONNX_MODEL_DIR"] == str(selected.resolve() / "models" / "onnx")

@@ -18,6 +18,7 @@ from ..services import cli_tools, llm_service
 
 # Промпты по умолчанию — общие со всеми клиентами (settings_mixin берёт их отсюда).
 from ..services.llm_prompts import SUMMARY_PROMPT, TASKS_PROMPT
+from ..utils.llm_client import DEFAULT_LLM_TIMEOUT, parse_llm_timeout
 from .llm_errors import FRIENDLY_LLM_ERRORS
 
 
@@ -467,6 +468,13 @@ class LlmMixin:
             raise ValueError(self._t("Temperature должно быть в диапазоне 0..2", "Temperature must be within 0..2"))
 
         if provider == "API":
+            try:
+                timeout = parse_llm_timeout(self.entry_llm_timeout.text().strip() or DEFAULT_LLM_TIMEOUT)
+            except ValueError as exc:
+                raise ValueError(self._t(
+                    "Timeout должен быть положительным целым числом секунд",
+                    "Timeout must be a positive whole number of seconds",
+                )) from exc
             if not api_url:
                 raise ValueError(self._t("Укажите API URL", "Enter the API URL"))
             if not api_key:
@@ -498,6 +506,8 @@ class LlmMixin:
             "other_args": self.entry_llm_other_args.text().strip(),
             "llm_allow_tools": self.cb_llm_allow_tools.isChecked(),
         }
+        if provider == "API":
+            settings["timeout"] = timeout
         for spec in cli_tools.cli_specs():
             prefix = spec.settings_prefix
             settings[f"{prefix}_path"] = getattr(self, f"entry_llm_{prefix}_path").text().strip() or spec.binary

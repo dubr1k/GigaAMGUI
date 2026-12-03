@@ -67,3 +67,12 @@ def test_bad_values_fall_through(tmp_path):
 def test_config_dir_honours_env_override(tmp_path, monkeypatch):
     monkeypatch.setenv("GIGAAM_CONFIG_DIR", str(tmp_path / "cfg"))
     assert llm_settings.config_dir() == tmp_path / "cfg"
+
+
+def test_desktop_timeout_is_resolved_and_invalid_values_use_default(tmp_path, monkeypatch):
+    monkeypatch.setattr(llm_settings.cli_tools, "scan", lambda: [])
+    path = tmp_path / "user_settings.json"
+    assert llm_settings.resolve(config_dir=tmp_path, env={})["timeout"] == 180
+    for value, expected in ((600, 600), (" 42 ", 42), (0, 180), ("bad", 180), (True, 180)):
+        path.write_text(json.dumps({"llm_timeout": value}))
+        assert llm_settings.resolve(config_dir=tmp_path, env={})["timeout"] == expected

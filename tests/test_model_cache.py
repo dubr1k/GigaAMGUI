@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from src.utils.model_cache import (
+    hf_hub_cache_dir,
     hf_repo_cache_name,
     hf_repo_is_cached,
     resolve_bundled_snapshot,
@@ -62,10 +63,35 @@ def test_explicit_model_directory_wins_over_bundle(tmp_path):
 
 def test_cached_repo_uses_huggingface_hub_selected_cache(tmp_path, monkeypatch):
     expected = _snapshot(tmp_path, "org/model")
-    from huggingface_hub import constants as hf_constants
-
-    monkeypatch.setattr(hf_constants, "HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("HUGGINGFACE_HUB_CACHE", str(tmp_path / "other-hub"))
     monkeypatch.setenv("HF_HOME", str(tmp_path / "different-home"))
 
     assert expected.is_dir()
     assert hf_repo_is_cached("org/model") is True
+
+
+def test_hub_cache_follows_late_data_directory_selection_without_overriding_explicit_settings(
+    tmp_path, monkeypatch,
+):
+    from huggingface_hub import constants  # imported before the directory is selected
+
+    from src.data_paths import apply_data_dir
+
+    monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path / "old" / "hub"))
+    for key in (
+        "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
+        "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE", "HF_MODULES_CACHE",
+        "GIGAAM_DATA_DIR", "GIGAAM_RUNTIME_DIR", "GIGAAM_PYTORCH_MODEL_DIR",
+        "TORCH_HOME", "NEMO_HOME", "GIGAAM_DEEPFILTER_DIR", "ONNX_MODEL_DIR",
+    ):
+        monkeypatch.setenv(key, "test-previous-value")
+        monkeypatch.delenv(key)
+    apply_data_dir(tmp_path / "selected", create=False)
+    assert hf_hub_cache_dir() == tmp_path / "selected" / "models" / "huggingface" / "hub"
+
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "explicit-new"))
+    monkeypatch.setenv("HUGGINGFACE_HUB_CACHE", str(tmp_path / "explicit-legacy"))
+    assert hf_hub_cache_dir() == tmp_path / "explicit-new"
+    monkeypatch.delenv("HF_HUB_CACHE")
+    assert hf_hub_cache_dir() == tmp_path / "explicit-legacy"

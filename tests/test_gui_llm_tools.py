@@ -141,3 +141,66 @@ def test_language_switch_keeps_other_provider_selected(window):
     assert window.tbl_llm_tools.horizontalHeaderItem(1).text() == "Tool"
     window._btn_lang.click()
     assert window.combo_llm_provider.currentText() == "Другое"
+
+
+def test_api_timeout_defaults_validates_and_restores_from_disk(window, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+
+    from src.utils.user_settings import UserSettings
+
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    window.combo_llm_provider.setCurrentText("API")
+    window.entry_llm_api_url.setText("http://127.0.0.1/v1")
+    window.entry_llm_api_key.setText("test-key")
+    window.entry_llm_model.setText("test-model")
+    window.entry_llm_temperature.setText("0.4")
+    assert window.entry_llm_timeout.text() == "180"
+    assert window._collect_llm_settings()["timeout"] == 180
+
+    window.entry_llm_timeout.setText("")
+    assert window._collect_llm_settings()["timeout"] == 180
+    window.entry_llm_timeout.setText("1")
+    assert window._collect_llm_settings()["timeout"] == 1
+    window.entry_llm_timeout.setText("600")
+    assert window._collect_llm_settings()["timeout"] == 600
+    saved = []
+    messages = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: saved.append(args[-1]))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: messages.append(args[-1]))
+    window._save_llm_settings_from_dialog()
+    assert saved
+    for bad in ("0", "-1", "1.5", "nan", "wrong"):
+        window.entry_llm_timeout.setText(bad)
+        with pytest.raises(ValueError, match="Timeout"):
+            window._collect_llm_settings()
+    window._save_llm_settings_from_dialog()
+    assert messages and "Timeout" in messages[-1]
+    window._save_ui_settings()  # Closing with an invalid edit must retain the saved value.
+    reopened = GigaTranscriberQtApp()
+    try:
+        assert reopened.entry_llm_timeout.text() == "600"
+        assert reopened.entry_llm_temperature.text() == "0.4"
+        assert reopened.entry_llm_model.text() == "test-model"
+    finally:
+        reopened.close()
+    window.user_settings = UserSettings(window.user_settings.settings_file)
+    window._restore_llm_ui_settings()
+    assert window.entry_llm_timeout.text() == "600"
+    assert window.entry_llm_temperature.text() == "0.4"
+    assert window.entry_llm_model.text() == "test-model"
+
+    window.user_settings.set_value("llm_timeout", "invalid")
+    window._restore_llm_ui_settings()
+    assert window.entry_llm_timeout.text() == "180"
+    window.entry_llm_timeout.setText("")
+    window._save_ui_settings()
+    window.user_settings = UserSettings(window.user_settings.settings_file)
+    window._restore_llm_ui_settings()
+    assert window.entry_llm_timeout.text() == "180"
+
+
+def test_invalid_api_timeout_does_not_block_cli_provider(window, monkeypatch):
+    monkeypatch.setattr(cli_tools, "locate_tool", lambda spec, override=None: "/fake/codex")
+    window.combo_llm_provider.setCurrentText("Codex")
+    window.entry_llm_timeout.setText("invalid")
+    assert window._collect_llm_settings()["provider"] == "Codex"

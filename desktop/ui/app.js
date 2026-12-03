@@ -1,6 +1,7 @@
 import { setupHistory } from "./history.js";
 import { setupApiDocumentation } from "./api-docs.js";
 import { setupModelSelectors } from "./model-cache.js";
+import { setupDiarizationControls } from "./diarization-models.js";
 
 const defaults = {
   language: "ru",
@@ -266,35 +267,12 @@ function setupProcessing() {
   const linkCancel = document.querySelector("#cancel-media-link");
   const diarization = document.querySelector("#asr-diarization");
   const diarizationModel = document.querySelector("#asr-diarization-model");
-  const wespeakerHelp = document.querySelector("#asr-diarization-wespeaker-help");
-  const communityHelp = document.querySelector("#asr-diarization-community-help");
 
-  function updateDiarizationControls() {
-    const community = diarizationModel.value === "pyannote-community";
-    diarizationModel.disabled = !diarization.checked;
-    wespeakerHelp.hidden = community;
-    communityHelp.hidden = !community;
-    diarizationModel.setAttribute("aria-describedby", community ? communityHelp.id : wespeakerHelp.id);
-  }
-
-  diarization.addEventListener("change", updateDiarizationControls);
-  diarizationModel.addEventListener("change", updateDiarizationControls);
-  updateDiarizationControls();
-
-  if (window.__TAURI__) {
-    desktop().core.invoke("default_diarization_model").then((model) => {
-      const selected = [...diarizationModel.options].find((option) => option.value === model);
-      if (!selected) throw new Error(`Неизвестная модель диаризации: ${model}`);
-      for (const option of [...diarizationModel.options]) {
-        if (option !== selected) option.remove();
-      }
-      diarizationModel.value = model;
-      diarization.disabled = false;
-      updateDiarizationControls();
-    }).catch((error) => {
-      showToast(`Не удалось определить модель диаризации: ${error}`);
-    });
-  }
+  const diarizationControls = setupDiarizationControls({
+    document,
+    invoke: window.__TAURI__ ? (command) => desktop().core.invoke(command) : null,
+  });
+  void diarizationControls.refresh();
 
   function renderProgress(value) {
     if (Number.isFinite(value)) {

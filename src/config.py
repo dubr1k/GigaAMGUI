@@ -98,6 +98,7 @@ def save_env_value(key: str, value: str, env_path: Path | None = None) -> Path:
 
 # Папка с моделями, привезёнными офлайн-сборкой (заполняется ниже).
 BUNDLED_MODELS_DIR = None
+_AUTO_HF_HOME = None
 
 
 def _setup_huggingface_cache():
@@ -118,7 +119,7 @@ def _setup_huggingface_cache():
     # Встроенный кэш служит только read-only источником готовых snapshots.
     # HF_HOME обязан оставаться пользовательским и доступным на запись: иначе
     # выбор модели, которой нет в offline-наборе, пытается писать рядом с exe.
-    global BUNDLED_MODELS_DIR
+    global BUNDLED_MODELS_DIR, _AUTO_HF_HOME
     try:
         from .utils.runtime_manager import bundled_hf_cache_dir, hf_cache_dir
 
@@ -132,6 +133,7 @@ def _setup_huggingface_cache():
         try:
             hf_dir.mkdir(parents=True, exist_ok=True)
             os.environ['HF_HOME'] = str(hf_dir)
+            _AUTO_HF_HOME = str(hf_dir)
         except OSError as e:
             print(f"Не удалось создать директорию кэша HuggingFace: {e}")
 

@@ -22,6 +22,7 @@ from ..config import (
 from ..core.diarization.names import normalize_diarization_backend
 from ..data_paths import save_data_dir_selection
 from ..services import cli_tools
+from ..utils.llm_client import DEFAULT_LLM_TIMEOUT, parse_llm_timeout
 from .llm_mixin import SUMMARY_PROMPT, TASKS_PROMPT
 
 
@@ -169,6 +170,11 @@ class SettingsMixin:
         self.entry_llm_api_key.setText(LLM_API_KEY)
         self.entry_llm_model.setText(self.user_settings.get_value("llm_model", LLM_MODEL))
         self.entry_llm_temperature.setText(str(self.user_settings.get_value("llm_temperature", LLM_TEMPERATURE)))
+        try:
+            timeout = parse_llm_timeout(self.user_settings.get_value("llm_timeout", DEFAULT_LLM_TIMEOUT))
+        except ValueError:
+            timeout = DEFAULT_LLM_TIMEOUT
+        self.entry_llm_timeout.setText(str(timeout))
         # Пути к CLI не замораживаются: пустое поле = автопоиск при каждом запуске (cli_tools),
         # в настройках остаётся только то, что пользователь ввёл сам. Голое имя бинаря
         # («claude») — наследие старого дефолта, равносильно пустому.
@@ -257,6 +263,12 @@ class SettingsMixin:
                 self.log(self._t(f"Не удалось сохранить LLM API key: {exc}", f"Could not save the LLM API key: {exc}"))
         self.user_settings.set_value("llm_model", self.entry_llm_model.text().strip())
         self.user_settings.set_value("llm_temperature", self.entry_llm_temperature.text().strip())
+        try:
+            timeout = parse_llm_timeout(self.entry_llm_timeout.text().strip() or DEFAULT_LLM_TIMEOUT)
+        except ValueError:
+            pass  # Не затираем последнее корректное значение при закрытии окна.
+        else:
+            self.user_settings.set_value("llm_timeout", timeout)
         for spec in cli_tools.cli_specs():
             self.user_settings.set_value(
                 f"llm_{spec.settings_prefix}_path", getattr(self, f"entry_llm_{spec.settings_prefix}_path").text().strip()

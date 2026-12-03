@@ -52,6 +52,7 @@ fn main() {
             api_schema::api_schema_download,
             asr::list_models,
             asr::default_diarization_model,
+            asr::available_diarization_models,
             asr::transcribe,
             asr::cancel_transcription,
             llm::llm_process,

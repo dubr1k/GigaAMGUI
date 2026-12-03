@@ -15,7 +15,7 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 
 from ...utils.atomic_json import load_json, save_json_atomic
-from ...utils.runtime_manager import base_dir
+from ...utils.runtime_manager import base_dir, detect_recommended_variant, get_selected_variant
 from ..model_preparation import PreparationCancelled, PreparationState
 
 _INSTALLER = Path(__file__).with_name("install_community_runtime.py")
@@ -43,10 +43,12 @@ def runtime_python() -> Path:
     return _venv_python(root)
 
 
-def install_hint() -> str:
-    args = ["py", "-3.11", str(_INSTALLER), str(_runtime_root())] if sys.platform == "win32" else [
-        "python3", str(_INSTALLER), str(_runtime_root())
-    ]
+def install_hint(cuda_variant: str | None = None) -> str:
+    target = _runtime_root() / f"manual-{cuda_variant}" if cuda_variant else _runtime_root()
+    args = ["py", "-3.11", str(_INSTALLER)] if sys.platform == "win32" else ["python3", str(_INSTALLER)]
+    if cuda_variant:
+        args.extend(["--torch-variant", cuda_variant])
+    args.append(str(target))
     command = subprocess.list2cmdline(args) if sys.platform == "win32" else shlex.join(args)
     if os.environ.get("GIGAAM_COMMUNITY_PYTHON"):
         from ...config import user_env_path
@@ -61,6 +63,11 @@ def install_hint() -> str:
         selection = (
             "GIGAAM_COMMUNITY_PYTHON сейчас не задана в среде приложения; "
             "выбирается автоматически управляемое окружение."
+        )
+    if cuda_variant:
+        selection += (
+            f"\nПосле ручной установки задайте GIGAAM_COMMUNITY_PYTHON={_venv_python(target)}; "
+            "прежнее управляемое окружение останется нетронутым."
         )
     return (
         "Установите отдельный Community-1 runtime (Python 3.10–3.13, рекомендуется 3.11):\n"
@@ -210,13 +217,53 @@ def _managed_runtime_usable(python: Path) -> bool:
     return result.returncode == 0
 
 
-def ensure_runtime(report, cancel_check) -> Path:
+def _windows_cuda_variant(device: str = "auto") -> str | None:
+    """Use a compatible torch 2.8 wheel for the selected/detected NVIDIA GPU."""
+    if sys.platform != "win32" or platform.machine().lower() not in ("amd64", "x86_64"):
+        return None
+    if device in ("cpu", "mps"):
+        return None
+    selected = get_selected_variant()
+    if selected is None or (device.startswith("cuda") and selected == "cpu"):
+        selected = detect_recommended_variant()
+    return {"cu124": "cu126", "cu128": "cu128"}.get(selected) or (
+        "cu126" if device.startswith("cuda") else None
+    )
+
+
+def _managed_cuda_build(python: Path, variant: str) -> bool:
+    try:
+        result = subprocess.run(
+            [str(python), "-I", "-c",
+             "import importlib.metadata as m, sys; "
+             f"sys.exit(not m.version('torch').lower().endswith('+{variant}'))"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env=isolated_environment(),
+            timeout=15,
+            check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def _managed_runtime_matches(python: Path, cuda_variant: str | None) -> bool:
+    return _managed_runtime_usable(python) and (
+        cuda_variant is None or _managed_cuda_build(python, cuda_variant)
+    )
+
+
+def ensure_runtime(report, cancel_check, *, device: str = "auto") -> Path:
     python = runtime_python()
     if os.environ.get("GIGAAM_COMMUNITY_PYTHON"):
         if python.is_file():
             return python
         raise RuntimeError(f"Community-1 runtime не найден: {python}\n{install_hint()}")
-    if _managed_runtime_usable(python):
+    cuda_variant = _windows_cuda_variant(device)
+    if _managed_runtime_matches(python, cuda_variant):
         return python
     if sys.platform == "darwin" and platform.machine().lower() in ("x86_64", "amd64"):
         raise RuntimeError(
@@ -241,7 +288,7 @@ def ensure_runtime(report, cancel_check) -> Path:
             continue
     try:
         python = runtime_python()
-        if _managed_runtime_usable(python):
+        if _managed_runtime_matches(python, cuda_variant):
             return python
         bootstrap = _bootstrap_python(cancel_check)
         if not bootstrap:
@@ -258,8 +305,12 @@ def ensure_runtime(report, cancel_check) -> Path:
         process = None
         try:
             env = isolated_environment()
+            command = [bootstrap, "-I", str(_INSTALLER)]
+            if cuda_variant:
+                command.extend(["--torch-variant", cuda_variant])
+            command.append(str(target))
             process = subprocess.Popen(
-                [bootstrap, "-I", str(_INSTALLER), str(target)],
+                command,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -279,11 +330,16 @@ def ensure_runtime(report, cancel_check) -> Path:
             if status != 0:
                 raise RuntimeError(
                     f"Не удалось установить Community-1 (код {status}). "
-                    "Для подробной ошибки запустите установку вручную:\n" + install_hint()
+                    "Для подробной ошибки запустите установку вручную:\n" + install_hint(cuda_variant)
                 )
             python = _venv_python(target)
             if not python.is_file():
                 raise RuntimeError("Установщик Community-1 не создал интерпретатор.\n" + install_hint())
+            if cuda_variant and not _managed_cuda_build(python, cuda_variant):
+                raise RuntimeError(
+                    f"Установленный runtime Community-1 не содержит PyTorch {cuda_variant}.\n"
+                    + install_hint(cuda_variant)
+                )
             if cancel_check():
                 raise PreparationCancelled("Установка Community-1 отменена")
             save_json_atomic(str(root / "current.json"), {"directory": target.name})

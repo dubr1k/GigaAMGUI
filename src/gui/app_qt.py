@@ -6,7 +6,7 @@
 import os
 import sys
 
-from PyQt6.QtCore import QObject, QTimer, pyqtSignal
+from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import (
     QFontDatabase,
     QIcon,
@@ -61,6 +61,7 @@ from .ui_build_mixin import UiBuildMixin
 class WorkerSignals(QObject):
     """Сигналы для потока обработки"""
     log_message = pyqtSignal(str)
+    _journal_message = pyqtSignal(str, object)
     current_file_info = pyqtSignal(str)
     processing_finished = pyqtSignal(bool, str, object)  # success, message, cancel-токен запуска
     stage_update = pyqtSignal(object)
@@ -124,6 +125,7 @@ class GigaTranscriberQtApp(
         # Строки таблицы «Журнал»: заполняются из сообщений лога ещё до того,
         # как построена сама вкладка, поэтому список живёт с самого начала.
         self._journal_entries = []
+        self._journal_pending_error = None
 
         self.transcript_files_for_llm = []
         self.llm_output_dir = ""
@@ -197,8 +199,9 @@ class GigaTranscriberQtApp(
         self.app_logger.cleanup_old_logs()
 
     def _connect_worker_signals(self) -> None:
-        """Фоновые потоки говорят с окном только сигналами: слоты выполняются в Qt-потоке."""
-        self.signals.log_message.connect(self._append_log)
+        """Фоновые потоки говорят с окном только сигналами."""
+        self.signals.log_message.connect(self._queue_log_message, Qt.ConnectionType.DirectConnection)
+        self.signals._journal_message.connect(self._append_log)
         self.signals.current_file_info.connect(self._update_current_file_info)
         self.signals.processing_finished.connect(self._on_processing_finished)
         self.signals.stage_update.connect(self._on_stage_update)

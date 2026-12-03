@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from ...utils.model_cache import hf_hub_offline
+from ...utils.model_cache import hf_hub_cache_dir, hf_hub_offline
 from .types import normalize_window_audio
 
 
@@ -61,6 +61,7 @@ def _resolve_asset(asset: Asset, directory: Path | None, offline: bool | None) -
             revision=asset.revision,
             filename=asset.filename,
             local_dir=directory,
+            **({"cache_dir": str(hf_hub_cache_dir())} if directory is None else {}),
             local_files_only=bool(offline) or hf_hub_offline(),
         ))
     digest = hashlib.sha256()
