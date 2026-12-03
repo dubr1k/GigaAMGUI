@@ -948,6 +948,7 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                     raise RuntimeError("WeSpeaker model SHA-256 mismatch")
                 if community_directory.exists() or community_directory.is_symlink():
                     raise RuntimeError("WeSpeaker selection unexpectedly installed Community-1")
+                print("Verified WeSpeaker model SHA-256 and two numbered speakers; Community-1 was not installed.", flush=True)
             paths = driver.text("#result-content ul")
             if not any(same_path(line, result) for line in paths.splitlines()):
                 raise RuntimeError("The application did not list the saved file on the result page")

@@ -552,6 +552,114 @@ jobs:
             --community-bundle "$env:COMMUNITY_PROOF_BUNDLE" --fixture "$env:COMMUNITY_PROOF_FIXTURE" `
             --diagnostics "$env:GITHUB_WORKSPACE/ui-proof-diagnostics/community-bundle" --timeout 1800
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Allocate isolated WeSpeaker app data on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/rust-liquid-wespeaker-app-data"
+          source_model="$PROOF_APP_DATA/data/ru.gigaam.gui.rustliquid/models/multilingual_v2_rnnt"
+          if [ -e "$root" ] || [ -L "$root" ]; then
+            echo 'WeSpeaker proof app-data root already exists' >&2
+            exit 1
+          fi
+          test -d "$source_model"
+          mkdir "$root"
+          printf 'WESPEAKER_PROOF_APP_DATA=%s\nWESPEAKER_SOURCE_MODEL=%s\n' "$root" "$source_model" >> "$GITHUB_ENV"
+      - name: Isolate Windows WeSpeaker app data behind verified junctions
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expectedRoot = [IO.Path]::GetFullPath((Join-Path $env:RUNNER_TEMP 'rust-liquid-long-app-data'))
+          if ([IO.Path]::GetFullPath($env:PROOF_APP_DATA) -ne $expectedRoot) { throw 'Unexpected proof app-data root' }
+          $holding = Join-Path $env:RUNNER_TEMP 'rust-liquid-before-wespeaker-app-data'
+          if (Test-Path -LiteralPath $holding) { throw 'WeSpeaker proof holding directory already exists' }
+          $targets = @(
+            @{ Name = 'roaming'; Link = $env:PROOF_ROAMING_LINK; Target = (Join-Path $expectedRoot 'roaming/ru.gigaam.gui.rustliquid') },
+            @{ Name = 'local'; Link = $env:PROOF_LOCAL_LINK; Target = (Join-Path $expectedRoot 'local/ru.gigaam.gui.rustliquid') }
+          )
+          foreach ($target in $targets) {
+            $link = Get-Item -LiteralPath $target.Link -Force
+            if ($link.LinkType -ne 'Junction' -or $link.Target -ne $target.Target -or
+                !(Test-Path -LiteralPath $target.Target -PathType Container)) {
+              throw "Unexpected proof junction or target: $($target.Link)"
+            }
+          }
+          $sourceModel = Join-Path $targets[0].Target 'models/multilingual_v2_rnnt'
+          if (!(Test-Path -LiteralPath $sourceModel -PathType Container)) { throw 'Verified Multilingual v2 model directory is missing' }
+          New-Item -ItemType Directory -Path $holding | Out-Null
+          foreach ($target in $targets) {
+            Move-Item -LiteralPath $target.Target -Destination (Join-Path $holding $target.Name)
+            New-Item -ItemType Directory -Path $target.Target | Out-Null
+          }
+          "WESPEAKER_PROOF_APP_DATA=$expectedRoot" >> $env:GITHUB_ENV
+          "WESPEAKER_SOURCE_MODEL=$(Join-Path $holding 'roaming/models/multilingual_v2_rnnt')" >> $env:GITHUB_ENV
+      - name: Stage the existing Multilingual v2 bundle for the isolated WeSpeaker proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          def linked(path):
+              return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+          source = Path(os.environ["WESPEAKER_SOURCE_MODEL"])
+          marker = source / "current"
+          if linked(source) or not source.is_dir() or linked(marker) or not marker.is_file():
+              raise RuntimeError("The previous Multilingual v2 model cache is not a regular directory")
+          name = marker.read_text(encoding="utf-8")
+          if len(name) > 100 or not re.fullmatch(r"bundle-[A-Za-z0-9_-]+", name):
+              raise RuntimeError("Invalid Multilingual v2 bundle marker")
+          bundle = source / name
+          if linked(bundle) or not bundle.is_dir():
+              raise RuntimeError("The Multilingual v2 bundle is not a regular directory")
+          files = sorted(bundle.iterdir())
+          if not files or any(linked(path) or not path.is_file() for path in files):
+              raise RuntimeError("The Multilingual v2 bundle contains a non-regular file")
+
+          data_dir = "roaming" if os.environ["RUNNER_OS"] == "Windows" else "data"
+          destination = (Path(os.environ["WESPEAKER_PROOF_APP_DATA"]) / data_dir /
+                         "ru.gigaam.gui.rustliquid" / "models" / "multilingual_v2_rnnt")
+          destination.mkdir(parents=True, exist_ok=False)
+          target_bundle = destination / name
+          target_bundle.mkdir()
+          for path in files:
+              os.link(path, target_bundle / path.name)
+          (destination / "current").write_text(name, encoding="utf-8")
+          print(f"Hard-linked {len(files)} immutable ASR files into separate app data; the candidate revalidates them before inference.")
+          PY
+      - name: Exercise WeSpeaker with Multilingual v2 through the installed Linux UI
+        if: runner.os == 'Linux'
+        timeout-minutes: 45
+        shell: bash
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          set -euo pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' sh -c '
+            openbox > "$RUNNER_TEMP/rust-liquid-openbox.log" 2>&1 &
+            exec /usr/bin/python3 packaging/rust-liquid/ui-proof.py \
+              --app "$PROOF_APP" --app-data "$WESPEAKER_PROOF_APP_DATA" --model multilingual_v2_rnnt \
+              --wespeaker --fixture "$COMMUNITY_PROOF_FIXTURE" \
+              --diagnostics "$GITHUB_WORKSPACE/ui-proof-diagnostics/wespeaker-v2" --timeout 2400
+          '
+      - name: Exercise WeSpeaker with Multilingual v2 through the installed Windows UI
+        if: runner.os == 'Windows'
+        timeout-minutes: 45
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python packaging/rust-liquid/ui-proof.py `
+            --app "$env:PROOF_APP" --app-data "$env:WESPEAKER_PROOF_APP_DATA" --model multilingual_v2_rnnt `
+            --wespeaker --fixture "$env:COMMUNITY_PROOF_FIXTURE" `
+            --diagnostics "$env:GITHUB_WORKSPACE/ui-proof-diagnostics/wespeaker-v2" --timeout 2400
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Remove Windows proof junctions
         if: always() && runner.os == 'Windows'
         shell: pwsh
@@ -586,6 +694,7 @@ jobs:
           echo 'A second UI run prepared real multilingual and speaker models. A long UI run cancelled and cleaned real scratch, then checked a >30-minute synthetic-silence fixture, returning speakers, ambiguous/overlap labels and absolute TXT/JSON/SRT output.' >> "$GITHUB_STEP_SUMMARY"
           echo 'Both new models were downloaded to initially empty model directories and transcribed the short fixture through the packaged UI. This does not prove streaming or long-recording quality.' >> "$GITHUB_STEP_SUMMARY"
           echo 'A separate Community-1 UI run used size- and SHA-256-verified public FP32 files and attributed LibriSpeech clips from three separated speakers; it required two distinct numbered labels, not diarization accuracy or the app download flow.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'A separate WeSpeaker UI run selected Multilingual v2, required two numbered speakers on the attributed short fixture, verified the WeSpeaker model hash and required Community-1 to remain absent. The ASR bundle was hard-linked from the previous verified cache, not downloaded again; this is not a diarization accuracy benchmark.' >> "$GITHUB_STEP_SUMMARY"
           echo 'The external Python controller is not an app backend. The long sample is short attributed read-speech clips with a long silent gap, not a quality benchmark, continuous-hour performance proof, GPU or live-audio coverage.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record the successful installed-UI attestation
         if: ${{ success() }}
