@@ -1,7 +1,6 @@
 import os
 
 import pytest
-
 from huggingface_hub import file_download
 
 from src.core.diarization.pyannote_backend import _prepare_windows_hf_cache
