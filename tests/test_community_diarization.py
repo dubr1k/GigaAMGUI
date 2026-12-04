@@ -110,6 +110,34 @@ def test_community_process_passes_token_via_stdin_and_reuses_worker(tmp_path, mo
     assert processes[0].poll() is not None
 
 
+@pytest.mark.parametrize(("selected", "requested", "expected"), [
+    ("cpu", "auto", "cpu"), ("cu128", "auto", "cuda"), ("cpu", "cuda", "cuda"),
+])
+def test_windows_selected_cpu_controls_community_worker(tmp_path, monkeypatch, selected, requested, expected):
+    from types import SimpleNamespace
+
+    script = tmp_path / "device_worker.py"
+    script.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    req = json.loads(line)\n"
+        "    device = 'cuda' if req['device'] == 'auto' else req['device']\n"
+        "    print(json.dumps({'event': 'result', 'value': {'device': device}}), flush=True)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(community_backend, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(community_backend, "get_selected_variant", lambda: selected)
+    monkeypatch.setattr(community_backend, "ensure_runtime", lambda *_args, **_kwargs: Path(sys.executable))
+    monkeypatch.setattr(community_backend, "_WORKER", script)
+    monkeypatch.setattr(community_backend, "hf_repo_is_cached", lambda _repo: True)
+    manager = create_diarization_backend("pyannote-community", device=requested)
+    try:
+        manager.prepare()
+        assert manager.device == expected
+    finally:
+        manager.unload()
+
+
 def test_offline_snapshot_needs_no_token_and_discard_stops_worker(tmp_path, monkeypatch):
     snapshot = tmp_path / "snapshot"
     snapshot.mkdir()

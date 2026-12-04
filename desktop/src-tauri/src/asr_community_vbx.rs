@@ -362,7 +362,9 @@ pub(super) fn cluster(plda: &Plda, chunks: &[Chunk], frames: usize, flag: &Atomi
     }
     if train.len() < 2 {
         return Ok(chunks.iter().map(|c| std::array::from_fn(|s|
-            (c.active[s] > 0).then_some(0))).collect());
+            (c.active[s] > 0 && c.embeddings[s].as_ref().is_some_and(|v|
+                v.len() == plda.mean1.len() && v.iter().all(|x| x.is_finite())
+                    && v.iter().any(|x| *x != 0.0))).then_some(0))).collect());
     }
     let mut normalized = Vec::with_capacity(train.len());
     let mut features = Vec::with_capacity(train.len());
@@ -396,11 +398,13 @@ pub(super) fn cluster(plda: &Plda, chunks: &[Chunk], frames: usize, flag: &Atomi
         cancelled(flag)?;
         let mut scores = vec![vec![f64::NAN; centroids.len()]; LOCAL_SPEAKERS];
         let mut minimum = f64::INFINITY;
+        let mut valid = [false; LOCAL_SPEAKERS];
         for (s, row) in scores.iter_mut().enumerate() {
             if let Some(vector) = &chunk.embeddings[s] {
                 if vector.len() != plda.mean1.len() { return Err("Некорректная размерность эмбеддинга".into()); }
                 let norm = vector.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>().sqrt();
                 if norm.is_finite() && norm > 0.0 {
+                    valid[s] = true;
                     for (value, centroid) in row.iter_mut().zip(&centroids) {
                         *value = 1.0 + vector.iter().zip(centroid)
                             .map(|(x, c)| f64::from(*x) * c / norm).sum::<f64>();
@@ -420,13 +424,13 @@ pub(super) fn cluster(plda: &Plda, chunks: &[Chunk], frames: usize, flag: &Atomi
         if centroids.len() >= LOCAL_SPEAKERS {
             let costs: Vec<Vec<f64>> = scores.iter().map(|row| row.iter().map(|x| -*x).collect()).collect();
             for (s, k) in assignment(&costs).into_iter().enumerate() {
-                if chunk.active[s] > 0 { assigned[s] = Some(k); }
+                if chunk.active[s] > 0 && valid[s] { assigned[s] = Some(k); }
             }
         } else {
             let costs: Vec<Vec<f64>> = (0..centroids.len()).map(|k|
                 (0..LOCAL_SPEAKERS).map(|s| -scores[s][k]).collect()).collect();
             for (k, s) in assignment(&costs).into_iter().enumerate() {
-                if chunk.active[s] > 0 { assigned[s] = Some(k); }
+                if chunk.active[s] > 0 && valid[s] { assigned[s] = Some(k); }
             }
         }
         result.push(assigned);
@@ -437,6 +441,29 @@ pub(super) fn cluster(plda: &Plda, chunks: &[Chunk], frames: usize, flag: &Atomi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_plda() -> Plda {
+        Plda { mean1: vec![0.0; 2], mean2: vec![0.0; 2],
+            lda: vec![vec![1.0, 0.0], vec![0.0, 1.0]], mu: vec![0.0; 2],
+            tr: vec![vec![1.0, 0.0], vec![0.0, 1.0]], phi: vec![1.0; 2] }
+    }
+
+    #[test]
+    fn missing_embeddings_never_receive_a_speaker() {
+        let flag = AtomicBool::new(false);
+        let missing = Chunk { active: [5, 5, 0], clean: [5, 5, 0],
+            embeddings: [Some(vec![1.0, 0.0]), None, None] };
+        let single = cluster(&test_plda(), &[missing], 589, &flag).unwrap();
+        assert_eq!(single, vec![[Some(0), None, None]]);
+
+        let training = Chunk { active: [200, 200, 0], clean: [200, 200, 0],
+            embeddings: [Some(vec![1.0, 0.0]), Some(vec![0.0, 1.0]), None] };
+        let missing = Chunk { active: [10, 10, 0], clean: [10, 10, 0],
+            embeddings: [Some(vec![1.0, 0.0]), None, None] };
+        let result = cluster(&test_plda(), &[training, missing], 589, &flag).unwrap();
+        assert!(result[1][0].is_some());
+        assert_eq!(result[1][1], None);
+    }
 
     #[test]
     fn centroid_linkage_merges_only_close_vectors() {

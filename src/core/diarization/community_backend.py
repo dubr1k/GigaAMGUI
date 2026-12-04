@@ -6,11 +6,13 @@ import json
 import os
 import queue
 import subprocess
+import sys
 import threading
 from collections import deque
 from pathlib import Path
 
 from ...utils.model_cache import hf_hub_cache_dir, hf_repo_is_cached, resolve_model_dir
+from ...utils.runtime_manager import get_selected_variant
 from ..model_preparation import PreparationCancelled, PreparationState
 from .base import SpeakerSegment
 from .community_runtime import ensure_runtime, install_hint, isolated_environment
@@ -34,7 +36,10 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
         model_dir: str | Path | None = None,
     ):
         self.hf_token = hf_token or os.environ.get("HF_TOKEN")
-        self._requested_device = device
+        self._requested_device = (
+            "cpu" if device == "auto" and sys.platform == "win32" and get_selected_variant() == "cpu"
+            else device
+        )
         self.device: str | None = None
         self.min_speakers = min_speakers
         self.max_speakers = max_speakers

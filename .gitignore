@@ -99,6 +99,7 @@ docs/*
 !docs/RELEASE_NOTES_3.0.1.md
 !docs/RELEASE_NOTES_3.0.2.md
 !docs/RELEASE_NOTES_3.0.3.md
+!docs/RELEASE_NOTES_3.1.0.md
 
 # Rust build artifacts
 tui/target/

@@ -124,12 +124,15 @@ def apply_data_dir(
     for key, value in values.items():
         if key == DATA_DIR_ENV or force_specialized or key not in os.environ:
             os.environ[key] = str(value)
-    # Explicit Hub cache overrides HF_HOME, and an independently configured
-    # Transformers cache must not be changed by the directory chooser.
+    # Explicit Hub cache overrides HF_HOME unless the caller forces a new root.
     hf_hub = Path(os.environ["HF_HOME"]) / "hub"
-    if force_specialized or "HUGGINGFACE_HUB_CACHE" not in os.environ:
+    if force_specialized:
+        for key in ("HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
+                    "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE"):
+            os.environ[key] = str(hf_hub)
+    if "HUGGINGFACE_HUB_CACHE" not in os.environ:
         os.environ["HUGGINGFACE_HUB_CACHE"] = str(hf_hub)
-    if force_specialized or "TRANSFORMERS_CACHE" not in os.environ:
+    if "TRANSFORMERS_CACHE" not in os.environ:
         os.environ["TRANSFORMERS_CACHE"] = os.environ.get(
             "PYTORCH_TRANSFORMERS_CACHE",
             os.environ.get(
