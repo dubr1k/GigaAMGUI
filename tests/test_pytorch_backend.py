@@ -16,6 +16,13 @@ from src.core.asr.pytorch_backend import PyTorchBackend
 from src.core.asr.vad import PyannoteVadSegmenter
 
 
+def test_transformers_loader_uses_selected_cache(tmp_path, monkeypatch):
+    selected = tmp_path / "selected"
+    monkeypatch.setenv("TRANSFORMERS_CACHE", str(selected))
+    monkeypatch.setenv("PYTORCH_TRANSFORMERS_CACHE", str(tmp_path / "old"))
+    assert pytorch_backend._transformers_cache_dir() == selected
+
+
 def test_select_device_uses_mps_without_saved_runtime(monkeypatch):
     from src.utils import runtime_manager
 

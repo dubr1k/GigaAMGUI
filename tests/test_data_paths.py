@@ -83,14 +83,13 @@ def test_specialized_environment_override_wins_over_data_dir(tmp_path, monkeypat
     "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE",
 ])
 def test_forced_directory_redirects_model_loaders_from_old_cache(tmp_path, monkeypatch, old_key):
-    from src.core.asr.pytorch_backend import _transformers_cache_dir
     from src.utils.model_cache import hf_hub_cache_dir
 
     monkeypatch.setenv(old_key, str(tmp_path / "old"))
     layout = data_paths.apply_data_dir(tmp_path / "new", force_specialized=True)
     expected = layout.huggingface_dir / "hub"
     assert hf_hub_cache_dir() == expected
-    assert _transformers_cache_dir() == expected
+    assert os.environ["TRANSFORMERS_CACHE"] == str(expected)
     assert os.environ[old_key] == str(expected)
 
 
