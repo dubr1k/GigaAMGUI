@@ -493,7 +493,15 @@ class PreferencesMixin:
             if source is not None and target is not None:
                 target.setText(source.text())
         if hasattr(self, "settings_data_dir_value"):
-            self.settings_data_dir_value.setText(os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default")))
+            pending_data_dir = getattr(self, "_pending_data_dir", None)
+            if pending_data_dir:
+                data_dir = self._t(
+                    f"{pending_data_dir} (после перезапуска)",
+                    f"{pending_data_dir} (after restart)",
+                )
+            else:
+                data_dir = os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default"))
+            self.settings_data_dir_value.setText(data_dir)
         if hasattr(self, "settings_output_dir_value"):
             self.settings_output_dir_value.setText(
                 self.output_dir or self._t("Рядом с исходным файлом", "Next to the source file")

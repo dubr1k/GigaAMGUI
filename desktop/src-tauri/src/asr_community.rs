@@ -419,7 +419,6 @@ impl Pipeline {
     where F: FnMut(Region) -> Result<(), String>
     {
         let speakers = labels.iter().flat_map(|row| row.iter().flatten()).copied().max().map_or(0, |x| x + 1);
-        if speakers == 0 { return Ok(()); }
         let starts: Vec<usize> = (0..chunks.len()).map(|i|
             ((i as f64) / frame_step).round_ties_even() as usize).collect();
         let last_time = (chunks.len() - 1) as f64 + WINDOW as f64 / RATE as f64;
@@ -465,9 +464,15 @@ impl Pipeline {
             let status = match count {
                 0 => None,
                 1 => {
-                    let mut best = 0;
-                    for k in 1..speakers { if activations[k] > activations[best] { best = k; } }
-                    Some(RegionKind::Speaker(u32::try_from(best).map_err(|_| "Слишком много говорящих")?))
+                    let mut best = None;
+                    let mut highest = 0;
+                    for (k, &votes) in activations.iter().enumerate() {
+                        if votes > highest { highest = votes; best = Some(k); }
+                    }
+                    match best {
+                        Some(k) => Some(RegionKind::Speaker(u32::try_from(k).map_err(|_| "Слишком много говорящих")?)),
+                        None => Some(RegionKind::Unknown),
+                    }
                 }
                 _ => Some(RegionKind::Overlap),
             };
@@ -544,6 +549,30 @@ mod tests {
             (11 * RATE) as u64, 0.016875, 0.0619375, &flag,
             &mut |region| { regions.push(region.kind); Ok(()) }).unwrap();
         assert_eq!(regions, vec![RegionKind::Speaker(0)]);
+    }
+
+    #[test]
+    fn unassigned_speech_is_unknown_instead_of_the_first_speaker() {
+        let mut frames = vec![0; FRAMES];
+        frames[10..120].fill(1);
+        let chunk = Chunk { frames, fragment_ends: vec![40, 80, FRAMES], embeddings: Vec::new() };
+        let labels = [[Some(0), None, None], [None, None, None], [Some(1), None, None]];
+        let mut regions = Vec::new();
+        Pipeline::reconstruct(&[chunk], &labels, &[0], WINDOW as u64, 0.016875, 0.0619375,
+            &AtomicBool::new(false), &mut |region| { regions.push(region.kind); Ok(()) }).unwrap();
+        assert_eq!(regions, vec![RegionKind::Speaker(0), RegionKind::Unknown, RegionKind::Speaker(1)]);
+    }
+
+    #[test]
+    fn speech_without_any_assigned_speaker_is_unknown() {
+        let mut frames = vec![0; FRAMES];
+        frames[10..40].fill(1);
+        let chunk = Chunk { frames, fragment_ends: vec![FRAMES], embeddings: Vec::new() };
+        let mut regions = Vec::new();
+        Pipeline::reconstruct(&[chunk], &[[None, None, None]], &[0], WINDOW as u64,
+            0.016875, 0.0619375, &AtomicBool::new(false),
+            &mut |region| { regions.push(region.kind); Ok(()) }).unwrap();
+        assert_eq!(regions, vec![RegionKind::Unknown]);
     }
 
     #[test]

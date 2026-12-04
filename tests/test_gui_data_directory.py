@@ -33,6 +33,7 @@ def test_gui_persists_selected_data_directory_and_requires_restart(tmp_path, mon
     app = QApplication.instance() or QApplication([])
     window = GigaTranscriberQtApp()
     selected = tmp_path / "large-disk"
+    monkeypatch.setenv("GIGAAM_DATA_DIR", str(tmp_path / "current"))
     selected.mkdir()
     saved = []
     shown = []
@@ -53,6 +54,15 @@ def test_gui_persists_selected_data_directory_and_requires_restart(tmp_path, mon
 
     assert saved == [str(selected)]
     assert any("Перезапустите" in message for message in shown)
+    assert str(selected) in window.settings_data_dir_value.text()
+    assert "после перезапуска" in window.settings_data_dir_value.text()
+    window.tabs.setCurrentWidget(window._tab_pages["journal"])
+    window.tabs.setCurrentWidget(window._tab_pages["settings"])
+    assert str(selected) in window.settings_data_dir_value.text()
+    assert "после перезапуска" in window.settings_data_dir_value.text()
+    window._toggle_language()
+    assert str(selected) in window.settings_data_dir_value.text()
+    assert "after restart" in window.settings_data_dir_value.text()
 
     window.close()
     app.processEvents()

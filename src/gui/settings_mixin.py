@@ -46,8 +46,9 @@ class SettingsMixin:
                 self._t("Не удалось сохранить выбор:\n", "Could not save the selection:\n") + str(exc),
             )
             return
+        self._pending_data_dir = selected
         if hasattr(self, "settings_data_dir_value"):
-            self.settings_data_dir_value.setText(selected)
+            self._sync_support_surface_settings()
         QMessageBox.information(
             self,
             self._t("Папка данных", "Data directory"),

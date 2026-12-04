@@ -673,6 +673,7 @@ body {
     .card { padding: 12px 14px; }
     .row { flex-direction: column; align-items: stretch; }
     .input { min-width: 100%; }
+    .input-small { max-width: none; flex: 0 0 auto; }
     .formats-row { gap: 12px; }
     .results-danger-zone { flex-direction: column; align-items: stretch; }
     .results-delete-all-btn { width: 100%; }
