@@ -57,7 +57,7 @@ def test_all_desktop_specs_use_required_native_runtime():
 
 
 def test_docker_builds_then_copies_native_runtime():
-    text = Path("Dockerfile").read_text()
+    text = Path("Dockerfile").read_text(encoding="utf-8")
     assert "AS tinyasr-builder" in text
     assert "COPY --from=tinyasr-builder" in text
     assert "packaging/tinyasr/build.py" in text
@@ -69,7 +69,7 @@ def test_tui_distribution_installs_native_runtime():
         "distribution/npm/gigaam-tui/bin/gigaam.js",
         "distribution/homebrew/Formula/gigaam-tui.rb",
     ):
-        assert "packaging/tinyasr/build.py" in Path(path).read_text()
+        assert "packaging/tinyasr/build.py" in Path(path).read_text(encoding="utf-8")
 
 
 def test_real_native_runtime_when_requested(tmp_path, monkeypatch):
@@ -121,7 +121,7 @@ def test_real_native_runtime_when_requested(tmp_path, monkeypatch):
 
 
 def test_release_workflow_smokes_online_and_offline_and_publishes_matching_source():
-    workflow = Path(".github/workflows/build.yml").read_text()
+    workflow = Path(".github/workflows/build.yml").read_text(encoding="utf-8")
     for target in (
         'smoke.sh "${{ matrix.built }}" online',
         'smoke.sh "$BIN" offline',
@@ -134,7 +134,7 @@ def test_release_workflow_smokes_online_and_offline_and_publishes_matching_sourc
     assert "GigaAMGUI-source-" in workflow
     assert "GigaAMGUI/corresponding-source/tinyasr-source.tar.gz" in workflow
     assert "GigaAMGUI/corresponding-source/tinylid-source.tar.gz" in workflow
-    gate = Path("packaging/tinyasr/smoke.sh").read_text()
+    gate = Path("packaging/tinyasr/smoke.sh").read_text(encoding="utf-8")
     assert "HF_HUB_OFFLINE=1" in gate
     assert "for mode in batch live" in gate
     assert "--backend tinyasr --model tinyasr-en-ru-uk" in gate
