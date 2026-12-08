@@ -158,7 +158,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// app name and ⌘Q/⌘W/⌘C/⌘V have no key equivalents. Standard selectors with a nil target
     /// travel the responder chain (text fields, window, NSApp); own actions target self.
     private func installMainMenu() {
-        let appName = "GigaAM"
+        let appName = "GigaAM GUI"
         func item(_ title: String, _ action: Selector?, keyEquivalent: String = "", modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
             let item = NSMenuItem(title: L10n.text(title), action: action, keyEquivalent: keyEquivalent)
             item.keyEquivalentModifierMask = modifiers
@@ -230,7 +230,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let minimum = NSSize(width: min(Self.minimumWindowSize.width, screen.width), height: min(Self.minimumWindowSize.height, screen.height))
         let initial = NSSize(width: min(Self.defaultWindowSize.width, screen.width), height: min(Self.defaultWindowSize.height, screen.height))
         window = ApplicationWindow(contentRect: NSRect(origin: .zero, size: initial), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
-        window.title = "GigaAM"
+        window.title = "GigaAM GUI"
         window.delegate = self
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
@@ -304,7 +304,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let subtitle = label("Транскрибация аудио и видео", size: 14, color: Palette.body)
         subtitle.maximumNumberOfLines = 2
         subtitle.lineBreakMode = .byWordWrapping
-        let brandText = NSStackView(views: [label("GigaAM", size: 28, weight: .medium, color: Palette.ink), subtitle])
+        let brandText = NSStackView(views: [label("GigaAM GUI", size: 26, weight: .medium, color: Palette.ink), subtitle])
         brandText.orientation = .vertical
         brandText.spacing = 3
         brandText.widthAnchor.constraint(equalToConstant: 150).isActive = true
@@ -327,7 +327,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
         stack.addArrangedSubview(spacer)
 
-        stack.addArrangedSubview(label("GigaAMGUI v3", size: 13, color: Palette.body))
+        stack.addArrangedSubview(label("GigaAM GUI", size: 13, color: Palette.body))
         let tagline = label("Локально. Быстро. Точно.", size: 12, color: Palette.muted)
         tagline.maximumNumberOfLines = 2
         tagline.lineBreakMode = .byWordWrapping
