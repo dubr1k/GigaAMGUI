@@ -32,6 +32,7 @@ plist() { /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist"; }
 
 if [[ "${SKIP_WORKER:-0}" != 1 ]]; then
   echo "==> Worker (PyInstaller, ~10 min)"
+  "$PYTHON" packaging/tinyasr/build.py
   GIGAAM_BUNDLE_SORTFORMER=1 GIGAAM_NATIVE_WORKER=1 "$PYTHON" -m PyInstaller \
     packaging/gigaam_app_mac.spec --noconfirm --workpath build/gigaam_worker_mac
 fi
@@ -92,6 +93,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 ditto "$WORKER" "$RESOURCES/GigaAMWorker.app"
 ditto "$MODELS" "$RESOURCES/models/hf"
+"$PYTHON" scripts/build_offline_models.py --tinyasr-only --output "$RESOURCES/models/hf"
 
 COMPANION="$RESOURCES/GigaAMWorker.app/Contents/MacOS/GigaAMWorker"
 for key in GigaAMReleaseVersion CFBundleShortVersionString CFBundleVersion; do
@@ -116,6 +118,7 @@ HF_HOME="$SMOKE/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
   "$PYTHON" scripts/native_worker_smoke.py "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/out"
 HF_HOME="$SMOKE/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
   "$PYTHON" scripts/native_worker_smoke.py --live "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/live"
+PYTHON="$PYTHON" bash packaging/tinyasr/smoke.sh "$COMPANION" offline "$SMOKE/tinyasr"
 rm -rf "$SMOKE"
 
 if [[ "${NO_INSTALL:-0}" == 1 ]]; then

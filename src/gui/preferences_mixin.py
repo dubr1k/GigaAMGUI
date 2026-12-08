@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from ..core.asr.models import ASR_MODELS
+from ..core.asr.models import ASR_MODELS, TINYASR_MODEL
 
 
 class _WrappingPathLabel(QLabel):
@@ -208,6 +208,12 @@ class PreferencesMixin:
             self.settings_model_combo.addItem(f"{model_name} [{model_id}]", model_id)
         self.settings_model_combo.currentIndexChanged.connect(self._set_settings_model)
         self._form_row(form, ("Модель", "Model"), self.settings_model_combo)
+        self.settings_asr_language_combo = QComboBox()
+        for code, title in (("auto", "Auto"), ("ru", "Русский"), ("en", "English"), ("uk", "Українська")):
+            self.settings_asr_language_combo.addItem(title, code)
+        self._bilingual(lambda title: self.settings_asr_language_combo.setItemText(0, title), "Автоматически", "Auto")
+        self.settings_asr_language_combo.currentIndexChanged.connect(self._set_settings_asr_language)
+        self._form_row(form, ("Язык речи (TinyASR)", "Speech language (TinyASR)"), self.settings_asr_language_combo)
         self.settings_backend_button = QPushButton()
         self.settings_backend_button.clicked.connect(self._choose_settings_backend)
         self._form_row(form, ("ASR backend", "ASR backend"), self.settings_backend_button)
@@ -371,6 +377,15 @@ class PreferencesMixin:
         except ValueError:
             return
         self.user_settings.set_value("asr_model", model)
+        self._sync_support_surface_settings()
+
+    def _set_settings_asr_language(self) -> None:
+        if self._refuse_model_change_while_busy(self._t("Смена языка речи", "Speech language change")):
+            self._sync_support_surface_settings()
+            return
+        language = self.settings_asr_language_combo.currentData()
+        self.model_loader.configure_language(language)
+        self.user_settings.set_value("asr_language", language)
 
     def _choose_settings_backend(self) -> None:
         self._select_asr_backend()
@@ -454,7 +469,11 @@ class PreferencesMixin:
         select_data(self.settings_language, self._lang)
         select_data(self.settings_theme, self._theme)
         select_data(self.settings_model_combo, self.model_loader.requested_model)
-        self.settings_backend_button.setText(self.model_loader.requested_backend or "auto")
+        select_data(self.settings_asr_language_combo, getattr(self.model_loader, "requested_language", "auto"))
+        tiny = self.model_loader.requested_model == TINYASR_MODEL
+        self.settings_asr_language_combo.setEnabled(tiny)
+        self.settings_backend_button.setEnabled(not tiny)
+        self.settings_backend_button.setText("TinyASR / CPU" if tiny else self.model_loader.requested_backend or "auto")
         if hasattr(self, "combo_audio_preprocessing"):
             # Подписи режимов — копия вкладки «Обработка», переведённой раньше.
             for index in range(self.settings_audio_preprocessing.count()):

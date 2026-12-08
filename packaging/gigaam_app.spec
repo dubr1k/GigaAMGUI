@@ -8,7 +8,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all, collect_submodules, collect_data_files
 
 sys.path.insert(0, os.path.abspath(SPECPATH))
-from _spec_common import collect_live_capture_deps, collect_onnx_runtime_deps, collect_pure_runtime_deps, collect_static_package, windows_conda_extra_binaries
+from _spec_common import collect_live_capture_deps, collect_onnx_runtime_deps, collect_pure_runtime_deps, collect_static_package, windows_conda_extra_binaries, collect_tinyasr_runtime
 runtime_d, runtime_b, runtime_h = collect_pure_runtime_deps()
 onnx_d, onnx_b, onnx_h = collect_onnx_runtime_deps()
 live_d, live_b, live_h = collect_live_capture_deps()
@@ -101,6 +101,10 @@ hiddenimports = list(set(
     'bz2', '_bz2', 'zlib',
 ]
 ))
+
+tinyasr_data, tinyasr_binaries = collect_tinyasr_runtime(project_root)
+datas += tinyasr_data
+binaries += tinyasr_binaries
 
 a = Analysis(
     [os.path.join(project_root, 'app.py')],

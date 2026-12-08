@@ -146,7 +146,7 @@ async def test_transcribe_schema_enumerates_formats_and_backends(session):
                           "diarize", "diarization_backend", "num_speakers", "audio_preprocessing", "asr_backend",
                           "onnx_provider"}
     assert props["format"]["enum"] == ["text", "json", "verbose", "diarized", "srt", "vtt"]
-    assert props["diarization_backend"]["enum"] == ["pyannote", "pyannote-community", "sortformer", "onnx"]
+    assert props["diarization_backend"]["enum"] == ["pyannote", "pyannote-community", "pyannote-3.1", "sortformer", "onnx"]
     assert props["diarization_backend"]["default"] == DIARIZATION_BACKEND
     assert props["format"]["default"] == "json"
     assert tools["summarize"].input_schema["properties"]["mode"]["enum"] == ["summary", "tasks", "terms", "custom"]

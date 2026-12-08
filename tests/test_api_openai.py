@@ -98,7 +98,7 @@ def test_models_list_shape(client):
     assert body["object"] == "list"
     ids = [m["id"] for m in body["data"]]
     assert ids == [
-        "v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt"
+        "v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt", "tinyasr-en-ru-uk"
     ]
     default = body["data"][0]
     assert default["object"] == "model" and default["owned_by"] == "gigaam" and default["created"] == 0
@@ -652,3 +652,25 @@ def test_progress_comment_formats_event_and_legacy_pair():
         loop.close()
     assert [queue.get_nowait() for _ in range(3)] == [
         ": progress conversion 25%\n\n", ": progress transcription 50%\n\n", ": progress diarization …\n\n"]
+
+
+@pytest.mark.parametrize("response_format,stream", [("json", False), ("verbose_json", False), ("diarized_json", False), ("json", True), ("verbose_json", True)])
+def test_tinyasr_detected_languages_are_not_the_request_hint(client, monkeypatch, response_format, stream):
+    result = {
+        "success": True, "media_duration": 3.25,
+        "language": "uk", "languages": ["ru", "uk"], "asr_language": "auto",
+        "utterances": [{**UTTS[0], "language": "ru"}, {**UTTS[1], "language": "uk"}],
+    }
+    def process(*args, **kwargs):
+        assert kwargs["asr_language"] == "auto"
+        return result
+    monkeypatch.setattr(api.transcription_api, "run_transcription", lambda *a, **kw: process(asr_language=a[2].language))
+    r = _post(client, {"model": "tinyasr-en-ru-uk", "response_format": response_format,
+                       "language": "auto", "stream": str(stream).lower()})
+    assert r.status_code == 200, r.text
+    body = _sse_events(r.text)[-1] if stream else r.json()
+    assert body["language"] == "uk"
+    assert body["asr_language"] == "auto"
+    assert body["languages"] == ["ru", "uk"]
+    if response_format != "json":
+        assert [s["language"] for s in body["segments"]] == ["ru", "uk"]

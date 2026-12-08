@@ -2,7 +2,7 @@
 """Собрать папку models/hf для офлайн-варианта релиза.
 
 По умолчанию офлайн-сборка везёт ONNX-цепочку: распознавание, VAD и
-кластерную диаризацию. --include-transformers-asr дополнительно включает все
+кластерную диаризацию, а также pinned TinyASR/TinyLID. --include-transformers-asr дополнительно включает все
 модели Liquid: две pinned Transformers и обе multilingual CTC (FP32 и int8).
 
 Модели сначала скачиваются в обычный кэш приложения, а затем переносятся в
@@ -260,6 +260,47 @@ def build_full_liquid_direct(source_hub: Path, target_hub: Path) -> int:
     return total
 
 
+def stage_tinyasr_models(
+    target: Path, *, skip_download: bool = False, baseline: Path | None = None,
+) -> int:
+    """Копируем только три проверенных файла в read-only кэш офлайн-релиза."""
+    from src.utils import tinyasr_assets as assets
+
+    records = (*assets.ASSETS, assets.LID_ASSET)
+    relative = Path("tinyasr") / assets.REVISION
+    destination = target / relative
+    candidates = [destination]
+    if baseline is not None:
+        candidates.append(baseline / relative)
+    candidates.append(assets.model_dir())
+
+    def find_source(record):
+        name, _, _, size, digest = record
+        return next((root / name for root in candidates
+                     if assets._valid(root / name, size, digest)), None)
+
+    if not all(find_source(record) for record in records) and not skip_download:
+        _retry_engine(lambda: assets.ensure_assets(print), what="TinyASR")
+        _retry_engine(lambda: assets.ensure_language_model(print), what="TinyLID")
+    sources = []
+    for record in records:
+        source = find_source(record)
+        if source is None:
+            raise SystemExit(f"TinyASR: отсутствует или повреждён {record[0]}")
+        sources.append(source)
+    destination.mkdir(parents=True, exist_ok=True)
+    for source, (name, _, _, size, digest) in zip(sources, records, strict=True):
+        output = destination / name
+        if output.is_symlink():
+            raise SystemExit(f"целевой файл не должен быть символьной ссылкой: {output}")
+        if source != output:
+            shutil.copy2(source, output, follow_symlinks=True)
+        if not assets._valid(output, size, digest):
+            raise SystemExit(f"TinyASR: повреждён {output}")
+        print(f"✓ TinyASR {name} (pinned SHA-256)")
+    return sum(record[3] for record in records)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -269,6 +310,10 @@ def main() -> int:
         help="Куда положить кэш (по умолчанию models/hf в корне репозитория)",
     )
     parser.add_argument("--provider", default="cpu")
+    parser.add_argument(
+        "--tinyasr-only", action="store_true",
+        help="Добавить только TinyASR/TinyLID в существующий models/hf",
+    )
     parser.add_argument(
         "--skip-download",
         action="store_true",
@@ -290,6 +335,8 @@ def main() -> int:
         help="Существующий baseline hub для --direct-expanded-download (без повторной загрузки ONNX)",
     )
     args = parser.parse_args()
+    if args.tinyasr_only and (args.include_transformers_asr or args.direct_expanded_download or args.baseline_hub):
+        parser.error("--tinyasr-only нельзя сочетать с опциями полного Liquid")
     if args.direct_expanded_download and (not args.include_transformers_asr or args.skip_download):
         parser.error("--direct-expanded-download требует --include-transformers-asr и загрузку дополнительных моделей")
     if args.baseline_hub is not None and not args.direct_expanded_download:
@@ -298,6 +345,11 @@ def main() -> int:
     from download_models import force_utf8_output
 
     force_utf8_output()
+
+    if args.tinyasr_only:
+        total = stage_tinyasr_models(args.output, skip_download=args.skip_download)
+        print(f"итого {total / 1024 / 1024:.1f} МБ TinyASR в {args.output}")
+        return 0
 
     from src.utils.model_cache import hf_hub_cache_dir
 
@@ -318,6 +370,7 @@ def main() -> int:
             source_hub, args.output / "hub",
             include_transformers_asr=args.include_transformers_asr,
         )
+    total += stage_tinyasr_models(args.output, skip_download=args.skip_download, baseline=source_hub.parent)
     print(f"итого {total / 1024 / 1024:.0f} МБ в {args.output}")
     return 0
 

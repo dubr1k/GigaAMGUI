@@ -11,7 +11,7 @@ use crate::{
 pub(crate) const BACK_MENU_OPTION: &str = "← Back";
 pub(crate) const ENTER_MANUALLY_OPTION: &str = "Enter manually";
 
-pub(crate) const COMMANDS: [(&str, &str); 39] = [
+pub(crate) const COMMANDS: [(&str, &str); 40] = [
     (
         "/reconnect",
         "reconnect the worker without repeating processing",
@@ -22,7 +22,8 @@ pub(crate) const COMMANDS: [(&str, &str); 39] = [
     ),
     ("/backend", "select the ASR runtime"),
     ("/onnx-provider", "select the ONNX execution provider"),
-    ("/model", "select the GigaAM recognition model"),
+    ("/model", "select the recognition model"),
+    ("/asr-language", "TinyASR speech language: auto, ru, en, uk"),
     ("/formats", "output formats, e.g. txt,srt"),
     ("/subtitle-split", "turn sentence splitting on or off"),
     ("/subtitle-lines", "set 1-4 lines per subtitle cue"),

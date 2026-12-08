@@ -16,11 +16,12 @@ pub(crate) const FORMAT_KEYS: [&str; 7] = [
 ];
 
 /// GigaAM models: the id the worker takes and the label the menu shows.
-pub(crate) const MODEL_OPTIONS: [(&str, &str); 4] = [
+pub(crate) const MODEL_OPTIONS: [(&str, &str); 5] = [
     ("v3_e2e_rnnt", "GigaAM v3 e2e RNNT"),
     ("v4_rnnt", "GigaAM v4 RNNT"),
     ("multilingual_ctc", "Multilingual CTC (220M)"),
     ("multilingual_large_ctc", "Multilingual Large CTC (600M)"),
+    ("tinyasr-en-ru-uk", "TinyASR (RU / EN / UK, CPU)"),
 ];
 
 pub(crate) const ONNX_PROVIDERS: [&str; 6] =

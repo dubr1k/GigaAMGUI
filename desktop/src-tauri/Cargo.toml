@@ -1,6 +1,6 @@
 [package]
 name = "gigaam-desktop"
-version = "3.1.0"
+version = "3.2.0"
 description = "Native desktop shell for GigaAMGUI"
 authors = ["GigaAMGUI"]
 edition = "2021"
@@ -27,6 +27,9 @@ ytdown = "=0.8.1"
 zeroize = "1"
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "8ca4715e57fce38e7e48a3fc2558776dd29b1d53" }
+tinylid = { git = "https://github.com/dkaraush/tinylid", rev = "3aa39d3ffd3fd25c15be35de1fbc8c2646fef238" }
+flate2 = "=1.1.10"
 ryf = "=0.7.4"
 rubato = { version = "=5.0.1", default-features = false }
 audioadapter-buffers = "=5.2.0"

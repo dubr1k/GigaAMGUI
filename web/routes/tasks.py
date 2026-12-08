@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 
 from src.config import OUTPUT_FORMATS
+from src.services.transcript_formats import language_metadata
 from src.utils.output_naming import find_result_file
 from web import auth
 from web.task_registry import ALL_TASK_STATUSES, registry
@@ -75,6 +76,7 @@ async def get_task_result(task_id: str, user: str = Depends(auth.require_auth)):
         'result_files': result_files,
         'processing_time': task.get('processing_time'),
         'media_duration': task.get('media_duration'),
+        **language_metadata(task),
     }
 
 

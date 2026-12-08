@@ -66,6 +66,8 @@ class LiveUiMixin:
         layout.addLayout(workspace, 1)
 
         self.combo_live_source.currentIndexChanged.connect(self._update_live_source_controls)
+        for source, combo in self._live_device_combos():
+            combo.currentIndexChanged.connect(lambda _index, source=source: self._remember_device_choice_during_probe(source))
         self.combo_live_diarization.currentIndexChanged.connect(self._update_live_export_controls)
         for checkbox in self.live_export_checkboxes.values():
             checkbox.stateChanged.connect(self._update_live_export_controls)

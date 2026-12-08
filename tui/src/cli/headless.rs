@@ -71,6 +71,7 @@ pub(super) fn headless_start_payload(settings: &TuiSettings, args: &TranscribeAr
         "num_speakers": num_speakers,
         "backend": backend,
         "model": model,
+        "asr_language": args.asr_language.clone().unwrap_or_else(|| settings.asr_language.clone()),
         "onnx_provider": settings.onnx_provider,
         "audio_preprocessing_mode": args.audio_mode.clone().unwrap_or_else(|| settings.audio_preprocessing_mode.clone()),
         "subtitle_sentence_split": settings.subtitle_sentence_split,

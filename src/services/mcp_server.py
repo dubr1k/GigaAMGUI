@@ -171,7 +171,7 @@ def build_server(backend, *, name: str = "GigaAM", version: str | None = None) -
         model: Annotated[str, Field(description=(
             "Model id or alias (`whisper-1`, `gigaam` map to the default). See `list_models`."))] = mcp_backend.DEFAULT_MODEL,
         language: Annotated[str | None, Field(description=(
-            "Language hint echoed into the result (`ru` by default); GigaAM recognises Russian."))] = None,
+            "TinyASR: auto (default), ru, en or uk; other models accept a language hint."))] = None,
         format: Annotated[Format, Field(description=(
             "`text` / `json` (same object: text + duration + usage), `verbose` (segments, optional words), "
             "`diarized` (segments with `speaker`), `srt` / `vtt` (subtitles in `subtitles`)."))] = "json",

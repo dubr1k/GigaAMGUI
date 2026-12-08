@@ -215,6 +215,7 @@ class WebTaskStore:
             'asr_model': meta.get('asr_model'),
             'onnx_provider': meta.get('onnx_provider'),
             'asr_diagnostics': meta.get('asr_diagnostics'),
+            **{key: meta[key] for key in ("asr_language", "language", "languages") if key in meta},
             'user': user,
         }
         if isinstance(meta.get('processing_time'), (int, float)):

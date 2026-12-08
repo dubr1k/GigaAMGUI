@@ -38,7 +38,7 @@ from src.gui.app_qt import GigaTranscriberQtApp  # noqa: E402
 
 _CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 # Название языка в списке языков пишется на самом языке.
-_ALLOWED = {"Русский"}
+_ALLOWED = {"Русский", "Українська"}
 
 
 @pytest.fixture

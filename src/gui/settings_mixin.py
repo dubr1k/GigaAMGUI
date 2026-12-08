@@ -218,6 +218,11 @@ class SettingsMixin:
             except ValueError:
                 pass
 
+        try:
+            self.model_loader.configure_language(self.user_settings.get_value("asr_language", "auto"))
+        except ValueError:
+            self.model_loader.configure_language("auto")
+
         saved_asr_backend = self.user_settings.get_value("asr_backend", "")
         if isinstance(saved_asr_backend, str) and saved_asr_backend:
             try:
@@ -252,6 +257,7 @@ class SettingsMixin:
         self.user_settings.set_value("asr_backend", self.model_loader.requested_backend)
         self.user_settings.set_value("onnx_provider", self.model_loader.requested_provider)
         self.user_settings.set_value("asr_model", self.model_loader.requested_model)
+        self.user_settings.set_value("asr_language", getattr(self.model_loader, "requested_language", "auto"))
         self.user_settings.set_value("llm_provider", self._normalize_llm_provider(self.combo_llm_provider.currentText()))
         self.user_settings.set_value("llm_api_url", self.entry_llm_api_url.text().strip())
         llm_api_key = self.entry_llm_api_key.text().strip()

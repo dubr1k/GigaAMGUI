@@ -59,6 +59,8 @@ if exist "build\GigaAMTranscriber_portable" rmdir /s /q "build\GigaAMTranscriber
 echo.
 echo [3/3] Сборка onefile EXE (может занять 5-15 минут)...
 echo.
+%PYTHON% packaging\tinyasr\build.py
+if errorlevel 1 exit /b 1
 %PYTHON% -m PyInstaller packaging\gigaam_app_portable.spec --noconfirm
 
 if errorlevel 1 (

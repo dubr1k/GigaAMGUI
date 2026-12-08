@@ -12,6 +12,7 @@ struct LiveSessionSettings {
     var exports: [String: Any] = ["txt": true]
     var backend = "auto"
     var model = "v3_e2e_rnnt"
+    var asrLanguage = "auto"
     var onnxProvider = "auto"
     var hfToken: String?
 }
@@ -22,7 +23,7 @@ enum LiveSessionEvent {
     /// `sessionDir` is where this session's transcript and audio are being written.
     case status(state: String, active: [LiveSource], failed: [LiveSource], sessionDir: URL?)
     case partial(id: String, source: LiveSource, sampleStart: Int, text: String)
-    case final(id: String, source: LiveSource, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?)
+    case final(id: String, source: LiveSource, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, language: String?)
     case level(LiveSource, Float)
     case captureEvent(source: LiveSource, kind: String, detail: String)
     case answerChunk(turnID: String, text: String)
@@ -226,7 +227,7 @@ final class LiveSessionJob {
             "type": "live_start", "session_root": settings.sessionRoot.path, "sources": settings.sources.map(\.rawValue),
             "sample_rate": 16_000, "diarization_mode": settings.diarizationMode, "diarization_backend": settings.diarizationBackend,
             "record_mic": settings.recordMic, "record_system": settings.recordSystem, "exports": settings.exports,
-            "backend": settings.backend, "model": settings.model, "onnx_provider": settings.onnxProvider
+            "backend": settings.backend, "model": settings.model, "asr_language": settings.asrLanguage, "onnx_provider": settings.onnxProvider
         ])
         // Captures wait for `live_status: recording`. Started here, they fed the
         // worker while it was still loading the model: the first phrase was not
@@ -271,8 +272,8 @@ final class LiveSessionJob {
             emit(.loading)
         case .partial(let id, let name, let sampleStart, let text):
             emit(.partial(id: id, source: source(name), sampleStart: sampleStart, text: text))
-        case .final(let id, let name, let sampleStart, let sampleEnd, let text, let speaker):
-            emit(.final(id: id, source: source(name), sampleStart: sampleStart, sampleEnd: sampleEnd, text: text, speaker: speaker))
+        case .final(let id, let name, let sampleStart, let sampleEnd, let text, let speaker, let language):
+            emit(.final(id: id, source: source(name), sampleStart: sampleStart, sampleEnd: sampleEnd, text: text, speaker: speaker, language: language))
         case .captureEvent(let name, let kind, let detail):
             // Our own overflow report comes back from the worker; it was shown already.
             guard !(kind == "overflow" && detail == Self.backlogDetail) else { return }

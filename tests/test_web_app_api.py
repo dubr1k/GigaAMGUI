@@ -867,3 +867,32 @@ def test_single_task_of_another_user_is_404(client, web_dirs):
     _, results_dir = web_dirs
     _completed_task(results_dir, "bob1", user="bob")
     assert client.get("/api/tasks/bob1").status_code == 404
+
+
+def test_tinyasr_web_request_persists_language_selection_and_detection(client, web_dirs, fake_processor):
+    import json
+    upload_dir, results_dir = web_dirs
+    source = upload_dir / "tinyasr_mixed.wav"
+    source.write_bytes(b"RIFF")
+    registry.register("tinyasr", "mixed.wav", 4, state.username)
+    fake_processor.result.update(asr_language="auto", language="uk", languages=["uk", "ru"])
+
+    async def scenario():
+        state.processing_semaphore = asyncio.Semaphore(1)
+        await jobs.process_transcription(
+            "tinyasr", source, "mixed.wav", ["txt"], False, "onnx", None,
+            asr_selection=transcription_service.AsrSelection("auto", "tinyasr-en-ru-uk", "auto", "auto"),
+        )
+
+    asyncio.run(scenario())
+    task = registry.tasks["tinyasr"]
+    assert task["status"] == "completed"
+    assert fake_processor.calls[-1][1]["asr_language"] == "auto"
+    meta = json.loads((results_dir / "tinyasr" / "meta.json").read_text(encoding="utf-8"))
+    restored = registry._restore_completed_from_meta(results_dir / "tinyasr")
+    response = client.get("/api/tasks/tinyasr/result")
+    assert response.status_code == 200, response.text
+    for payload in (task, meta, restored, response.json()):
+        assert payload["asr_language"] == "auto"
+        assert payload["language"] == "uk"
+        assert payload["languages"] == ["uk", "ru"]

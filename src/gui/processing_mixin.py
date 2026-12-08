@@ -21,7 +21,7 @@ from ..core.model_preparation import (
 )
 from ..core.progress import STAGE_LABELS, coerce_progress, stage_label
 from ..core.subtitles import SubtitleOptions
-from ..services import transcription_service
+from ..services import transcript_formats, transcription_service
 from ..utils.output_naming import find_output_collisions
 
 
@@ -327,10 +327,12 @@ class ProcessingMixin:
                         files_processed += 1
                         completed_results.append({
                             "file_path": result.get("file_path", filepath),
+                            "success": True,
                             "file_size": result.get("file_size", 0),
                             "media_duration": result.get("media_duration", 0),
                             "saved_files": list(result.get("saved_files", [])),
                             "diarization": dict(result.get("diarization", {})),
+                            **transcript_formats.language_metadata(result),
                         })
                         for saved_file in result.get('saved_files', []):
                             if saved_file.lower().endswith(('.txt', '.md', '.srt', '.vtt')):

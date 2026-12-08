@@ -276,8 +276,7 @@ class ResultViewMixin:
         duration = float(record.get("media_duration") or 0)
         self._active_processing_result = record
         self.result_title.setText(os.path.basename(source_path))
-        media_info = " · ".join(part for part in (self._format_result_time(duration) if duration else "", self._format_result_size(record.get("file_size", 0)), os.path.splitext(source_path)[1].removeprefix(".").upper()) if part)
-        self.result_meta.setText(media_info)
+        self.result_meta.setText(self._processing_result_media_info(record))
         self.result_media_name.setText(os.path.basename(source_path))
         self.result_timeline.setRange(0, max(0, int(duration * 1000)))
         self.result_timeline.setValue(0)
@@ -329,15 +328,20 @@ class ResultViewMixin:
             self.result_title.setText(self._t("Результат обработки", "Processing result"))
             return
         self._populate_result_documents(record)
-        duration = float(record.get("media_duration") or 0)
-        source_path = record["file_path"]
-        self.result_meta.setText(" · ".join(part for part in (
-            self._format_result_time(duration) if duration else "",
-            self._format_result_size(record.get("file_size", 0)),
-            os.path.splitext(source_path)[1].removeprefix(".").upper(),
-        ) if part))
+        self.result_meta.setText(self._processing_result_media_info(record))
         if getattr(self, "_result_player", True) is None:
             self.result_player_status.setText(self._t("Воспроизведение недоступно в этой сборке.", "Playback is unavailable in this build."))
+
+    def _processing_result_media_info(self, record: dict) -> str:
+        duration = float(record.get("media_duration") or 0)
+        parts = [self._format_result_time(duration) if duration else "",
+                 self._format_result_size(record.get("file_size", 0)),
+                 os.path.splitext(record["file_path"])[1].removeprefix(".").upper()]
+        if "asr_language" in record:
+            languages = ", ".join(code.upper() for code in record.get("languages", []))
+            languages = languages or self._t("не определён", "undetermined")
+            parts.append(self._t(f"Языки речи: {languages}", f"Speech languages: {languages}"))
+        return " · ".join(part for part in parts if part)
 
     @classmethod
     def _clear_layout(cls, layout) -> None:

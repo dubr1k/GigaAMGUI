@@ -164,6 +164,15 @@ class LiveMixin:
         combo = dict(self._live_device_combos())[source]
         return combo.currentData()
 
+    def _remember_device_choice_during_probe(self, source: CaptureSource) -> None:
+        if self._live_devices_probing:
+            combo = dict(self._live_device_combos())[source]
+            # Пользователь может выбрать устройство из предыдущего списка,
+            # пока новая инвентаризация ещё идёт. Запись и итоговый список
+            # должны использовать этот новый, а не сохранённый старый выбор.
+            if combo.currentIndex() >= 0:
+                self._live_device_selection[source] = combo.currentData()
+
     def _refresh_live_devices(self, selected: dict | None = None) -> None:
         """Перечислить устройства захвата в фоновом потоке.
 

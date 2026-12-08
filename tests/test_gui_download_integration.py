@@ -549,6 +549,7 @@ def test_processing_prepares_selected_models_before_first_file(monkeypatch, tmp_
                 "total_time": 0,
                 "success": True,
                 "saved_files": [],
+                "asr_language": "auto", "language": "uk", "languages": ["uk", "ru"],
             }
 
     plan_args = {}
@@ -602,6 +603,10 @@ def test_processing_prepares_selected_models_before_first_file(monkeypatch, tmp_
     }
     assert processor_args["diarization_manager"] is prepared_diarizer
     assert processor_args["diarization_backend"] == "pyannote"
+    assert window._last_processing_results[0]["success"] is True
+    assert window._last_processing_results[0]["asr_language"] == "auto"
+    assert window._last_processing_results[0]["language"] == "uk"
+    assert window._last_processing_results[0]["languages"] == ["uk", "ru"]
     assert "Скачивание модели диаризации" in window.log_text.toPlainText()
     window.close()
 

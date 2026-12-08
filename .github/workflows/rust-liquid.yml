@@ -6,6 +6,9 @@ on:
     paths:
       - "desktop/**"
       - "packaging/rust-liquid/**"
+      - "packaging/tinyasr/**"
+      - "licenses/**"
+      - "LICENSE"
       - ".github/workflows/rust-liquid.yml"
   push:
     branches:
@@ -14,6 +17,9 @@ on:
     paths:
       - "desktop/**"
       - "packaging/rust-liquid/**"
+      - "packaging/tinyasr/**"
+      - "licenses/**"
+      - "LICENSE"
       - ".github/workflows/rust-liquid.yml"
       - ".github/workflows/rust-liquid-ui-proof.yml"
       - ".github/workflows/rust-liquid-int8-proof.yml"
@@ -158,10 +164,20 @@ jobs:
         run: node --check ui/app.js
       - name: Generate Liquid icons outside the Tauri source directory
         run: npx --no-install tauri icon ../assets/icon-liquid.png --output ../packaging/rust-liquid/generated/icons
+      - name: Prepare corresponding TinyASR and TinyLID source resources
+        run: |
+          set -euo pipefail
+          python ../packaging/tinyasr/build.py --source-only
+          mkdir -p ../packaging/rust-liquid/generated/tinyasr-source
+          cp ../build/tinyasr/native/{tinyasr,tinylid}-source.tar.gz ../packaging/rust-liquid/generated/tinyasr-source/
+          tar -tzf ../packaging/rust-liquid/generated/tinyasr-source/tinyasr-source.tar.gz | grep -F 'tinyasr-8ca4715e57fce38e7e48a3fc2558776dd29b1d53/Cargo.toml'
+          tar -tzf ../packaging/rust-liquid/generated/tinyasr-source/tinylid-source.tar.gz | grep -F 'tinylid-3aa39d3ffd3fd25c15be35de1fbc8c2646fef238/Cargo.toml'
       - name: Check inference dependency and supported linking mode
         run: |
           cargo tree --locked --manifest-path src-tauri/Cargo.toml --target "$TARGET" -e features > "$RUNNER_TEMP/rust-liquid-features.txt"
           grep -q 'gigastt-core v' "$RUNNER_TEMP/rust-liquid-features.txt"
+          grep -q 'tinyasr v0.1.0' "$RUNNER_TEMP/rust-liquid-features.txt"
+          grep -q 'tinylid v0.1.0' "$RUNNER_TEMP/rust-liquid-features.txt"
           if grep -q 'ort feature "load-dynamic"' "$RUNNER_TEMP/rust-liquid-features.txt"; then
             echo 'Dynamic ONNX Runtime needs a separately verified packaging and loader configuration.' >&2
             exit 1
@@ -193,6 +209,16 @@ jobs:
         run: >-
           npm run build -- --no-bundle --target "$TARGET"
           --config ../packaging/rust-liquid/tauri.conf.json -- --locked
+      - name: Native TinyASR real CPU file and streaming proof
+        run: |
+          set -euo pipefail
+          export TAURI_CONFIG="$(cat ../packaging/rust-liquid/tauri.conf.json)"
+          unset HF_HUB_OFFLINE
+          if [ "$RUNNER_OS" = Windows ]; then
+            export PATH="$PWD/src-tauri/target/$TARGET/release/build:$PWD/src-tauri/target/$TARGET/release:$PATH"
+          fi
+          python ../packaging/rust-liquid/tinyasr-ui-proof.py --materialize "$RUNNER_TEMP/tinyasr-fixtures"
+          cargo run --locked --release --manifest-path src-tauri/Cargo.toml --target "$TARGET"             --example tinyasr_proof -- "$RUNNER_TEMP/tinyasr-model-cache" "$RUNNER_TEMP/tinyasr-fixtures"
       - name: Stage Linux C++ and audio runtimes
         if: runner.os == 'Linux'
         run: |
@@ -279,6 +305,13 @@ jobs:
           test -s "$media/source/COPYING.LGPLv2.1"
           test -s "$media/source/dependency-copyrights.tar.xz"
           diff -r "$media/source" ../packaging/rust-liquid/generated/ffmpeg/source
+          notices="$root/usr/lib/$product_name/licenses"
+          cmp "$notices/GigaAMGUI-MIT.txt" ../LICENSE
+          cmp "$notices/TinyASR-GPL-3.0.txt" ../licenses/TinyASR-GPL-3.0.txt
+          cmp "$notices/Silero-VAD-MIT.txt" ../licenses/Silero-VAD-MIT.txt
+          cmp "$notices/Whisper-MIT.txt" ../licenses/Whisper-MIT.txt
+          cmp "$notices/TinyASR-distribution.md" ../licenses/TinyASR-distribution.md
+          diff -r "$notices/source" ../packaging/rust-liquid/generated/tinyasr-source
           LC_ALL=C readelf -h "$binary" | grep -q 'Advanced Micro Devices X86-64'
           test -s "$root/usr/lib/libstdc++.so.6"
           # linuxdeploy may strip or patch the library; compare its ELF build ID.
@@ -378,6 +411,23 @@ jobs:
             $bundled = Join-Path $media $relative
             if (!(Test-Path -PathType Leaf $bundled) -or (Get-FileHash $bundled).Hash -ne (Get-FileHash $_.FullName).Hash) {
               throw "FFmpeg source or notice changed during bundling: $relative"
+            }
+          }
+          $notices = Join-Path $app.DirectoryName 'licenses'
+          $checks = @{
+            'GigaAMGUI-MIT.txt' = 'LICENSE'
+            'TinyASR-GPL-3.0.txt' = 'licenses/TinyASR-GPL-3.0.txt'
+            'Silero-VAD-MIT.txt' = 'licenses/Silero-VAD-MIT.txt'
+            'Whisper-MIT.txt' = 'licenses/Whisper-MIT.txt'
+            'TinyASR-distribution.md' = 'licenses/TinyASR-distribution.md'
+            'source/tinyasr-source.tar.gz' = 'packaging/rust-liquid/generated/tinyasr-source/tinyasr-source.tar.gz'
+            'source/tinylid-source.tar.gz' = 'packaging/rust-liquid/generated/tinyasr-source/tinylid-source.tar.gz'
+          }
+          foreach ($name in $checks.Keys) {
+            $bundled = Join-Path $notices $name
+            $expected = Join-Path $env:GITHUB_WORKSPACE $checks[$name]
+            if (!(Test-Path -PathType Leaf $bundled) -or (Get-FileHash $bundled).Hash -ne (Get-FileHash $expected).Hash) {
+              throw "Missing or changed TinyASR corresponding-source resource: $name"
             }
           }
           $ffHeaders = & $dumpbin.FullName /headers $ffmpeg | Out-String

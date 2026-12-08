@@ -24,6 +24,13 @@ MEDIA_TYPES = {
 DEFAULT_LANGUAGE = "ru"
 
 
+def language_metadata(result: dict[str, Any]) -> dict[str, Any]:
+    """Дополнительные поля TinyASR, отсутствующие в старых результатах GigaAM."""
+    if "asr_language" not in result:
+        return {}
+    return {key: result[key] for key in ("asr_language", "language", "languages") if key in result}
+
+
 def _bounds(utt: Utterance) -> tuple[float, float]:
     start, end = utt.get("boundaries", (0.0, 0.0))
     return float(start), float(end)
@@ -88,6 +95,8 @@ def build_verbose(
             "compression_ratio": 0.0,
             "no_speech_prob": 0.0,
         }
+        if utt.get("language"):
+            segment["language"] = utt["language"]
         if diarized:
             segment["speaker"] = letters.get(utt.get("speaker"), "A")
         segments.append(segment)
@@ -118,6 +127,7 @@ def build_diarized(utts: list[Utterance], duration: float) -> dict[str, Any]:
             "end": end,
             "speaker": letters.get(utt.get("speaker"), "A"),
             "text": utt.get("transcription", ""),
+            **({"language": utt["language"]} if utt.get("language") else {}),
         })
     return {"task": "transcribe", "duration": float(duration or 0.0), "text": full_text(utts), "segments": segments}
 

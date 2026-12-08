@@ -158,7 +158,7 @@ public enum LiveWorkerEvent {
     case loading
     case status(state: String, active: [String], failed: [String], sessionDir: String?)
     case partial(id: String, source: String, sampleStart: Int, text: String)
-    case final(id: String, source: String, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?)
+    case final(id: String, source: String, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, language: String?)
     case captureEvent(source: String, kind: String, detail: String)
     case answerChunk(turnID: String, text: String)
     case answer(turnID: String, status: String, text: String)
@@ -213,7 +213,7 @@ public enum LiveEventDecoder {
         case "live_final":
             return .final(id: object["event_id"] as? String ?? "", source: source,
                           sampleStart: object["sample_start"] as? Int ?? 0, sampleEnd: object["sample_end"] as? Int ?? 0,
-                          text: object["text"] as? String ?? "", speaker: object["speaker"] as? String)
+                          text: object["text"] as? String ?? "", speaker: object["speaker"] as? String, language: object["language"] as? String)
         case "live_capture_event":
             return .captureEvent(source: source, kind: object["kind"] as? String ?? "", detail: object["detail"] as? String ?? "")
         case "live_answer_chunk":

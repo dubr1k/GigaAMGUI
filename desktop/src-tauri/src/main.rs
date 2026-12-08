@@ -1,6 +1,11 @@
 mod api_schema;
 mod asr;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+mod asr_tinyasr;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod asr_tinyasr_assets;
+mod asr_tinyasr_language;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod asr_zapformer;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod asr_zapformer_assets;

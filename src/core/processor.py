@@ -140,7 +140,8 @@ class TranscriptionProcessor(DiarizationStageMixin):
                      diarization_backend: str = DIARIZATION_BACKEND,
                      audio_preprocessing_mode: str = "off",
                      subtitle_options: SubtitleOptions | None = None,
-                     cancel_check: CancelCheck | None = None) -> dict:
+                     cancel_check: CancelCheck | None = None,
+                     asr_language: str | None = None) -> dict:
         """
         Обрабатывает один файл
 
@@ -192,6 +193,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
                 audio_preprocessing_mode=audio_preprocessing_mode,
                 subtitle_options=subtitle_options,
                 cancel_check=cancel_check,
+                asr_language=asr_language,
             )
 
     def _process_file(
@@ -210,6 +212,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
         audio_preprocessing_mode: str,
         subtitle_options: SubtitleOptions | None,
         cancel_check: CancelCheck | None = None,
+        asr_language: str | None = None,
     ) -> dict:
         file_start_time = time.time()
         # Используем оригинальное имя если передано, иначе берем из пути
@@ -291,7 +294,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
             transcription_start = time.time()
             try:
                 try:
-                    utterances = self._transcribe(asr_audio, cancel_check)
+                    utterances = self._transcribe(asr_audio, cancel_check, asr_language)
                 except ProcessingCancelled:
                     raise
                 except Exception as e:
@@ -308,6 +311,17 @@ class TranscriptionProcessor(DiarizationStageMixin):
                     result['transcription_time'] = time.time() - transcription_start
                     return fail(error_msg)
 
+                if getattr(self.model_loader, "requested_model", None) == "tinyasr-en-ru-uk":
+                    from .asr.models import tinyasr_language
+                    selected = tinyasr_language(asr_language or getattr(self.model_loader, "requested_language", None))
+                    durations = {}
+                    for segment in utterances or []:
+                        if language := segment.get("language"):
+                            duration = sum(max(0.0, word["end"] - word["start"]) for word in segment.get("words", []))
+                            durations[language] = durations.get(language, 0.0) + duration
+                    result.update(asr_language=selected, language=max(durations, key=durations.get) if durations else "und",
+                                  languages=list(durations))
+                    self.logger(f"TinyASR: язык/языки речи — {', '.join(durations) or 'und'}")
                 result['transcription_time'] = time.time() - transcription_start
                 self._update_progress('transcription', 1.0)
                 self.logger(f"Распознавание завершено: фрагментов текста — {len(utterances) if utterances else 0}")
@@ -464,7 +478,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
             )
         return asr_audio, diarization_audio
 
-    def _transcribe(self, asr_audio: str, cancel_check: CancelCheck | None = None) -> list:
+    def _transcribe(self, asr_audio: str, cancel_check: CancelCheck | None = None, asr_language: str | None = None) -> list:
         self.logger("Распознаём речь…")
         transcribe = self.model_loader.transcribe_longform
         kwargs = {}
@@ -474,6 +488,8 @@ class TranscriptionProcessor(DiarizationStageMixin):
             kwargs["logger"] = self.logger
         if cancel_check is not None and _accepts_keyword(transcribe, "cancel_check"):
             kwargs["cancel_check"] = cancel_check
+        if asr_language is not None and _accepts_keyword(transcribe, "asr_language"):
+            kwargs["asr_language"] = asr_language
         return transcribe(
             asr_audio,
             progress_callback=self._stage_reporter("transcription"),

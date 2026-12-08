@@ -37,6 +37,7 @@ pub(crate) fn start_payload(app: &App, files: &[String]) -> Value {
         "num_speakers": app.num_speakers,
         "backend": app.backend,
         "model": app.model,
+        "asr_language": app.asr_language,
         "onnx_provider": app.onnx_provider,
         "audio_preprocessing_mode": app.audio_preprocessing_mode,
         "subtitle_sentence_split": app.subtitle_sentence_split,

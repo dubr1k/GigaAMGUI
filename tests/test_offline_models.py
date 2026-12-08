@@ -272,6 +272,7 @@ def test_direct_full_liquid_cli_reuses_explicit_baseline_without_fetching(tmp_pa
         builder, "build_full_liquid_direct",
         lambda source_hub, target_hub: calls.append((source_hub, target_hub)) or 0,
     )
+    monkeypatch.setattr(builder, "stage_tinyasr_models", lambda *args, **kwargs: 0)
     monkeypatch.setattr(sys, "argv", [
         "build_offline_models.py", "--include-transformers-asr", "--direct-expanded-download",
         "--baseline-hub", str(source), "--output", str(output),
@@ -420,6 +421,7 @@ def test_offline_builder_transformers_option_is_opt_in(tmp_path, monkeypatch, in
         builder, "copy_without_blobs",
         lambda source, target, **kwargs: calls.append(("copy", source, target, kwargs)) or 0,
     )
+    monkeypatch.setattr(builder, "stage_tinyasr_models", lambda *args, **kwargs: 0)
     args = ["build_offline_models.py", "--output", str(tmp_path / "output")]
     if include_transformers:
         args.append("--include-transformers-asr")

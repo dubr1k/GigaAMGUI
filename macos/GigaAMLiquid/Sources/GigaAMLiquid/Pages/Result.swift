@@ -26,6 +26,12 @@ extension AppController {
         status.maximumNumberOfLines = 3
         status.toolTip = selected?.error ?? selected?.inputURL.path
         body.addArrangedSubview(status)
+        if let data = selected?.metadataJSON.data(using: .utf8),
+           let metadata = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let languages = metadata["languages"] as? [String] {
+            let codes = languages.isEmpty ? "—" : languages.map { $0.uppercased() }.joined(separator: ", ")
+            body.addArrangedSubview(label(L10n.text("Языки речи") + ": " + codes, size: 12, color: Palette.body))
+        }
         resultPages = []
         if let selected {
             if !selected.transcript.isEmpty { resultPages.append(("transcript", "Транскрипция", selected.transcript)) }

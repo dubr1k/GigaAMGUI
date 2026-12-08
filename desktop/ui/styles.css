@@ -158,6 +158,7 @@ h3 { font-size: 14px; font-weight: 600; line-height: 1.35; }
 .button-file { align-self: flex-start; }
 
 .field { display: grid; min-width: 0; gap: 5px; }
+.field[hidden] { display: none; }
 .field > span { color: var(--subtle); font-size: 12px; line-height: 1.2; }
 .field input, .field select, .field textarea, .save-location-card > .action-row input { width: 100%; min-height: var(--control-height); padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; outline: none; background: var(--surface-input); }
 .field select { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

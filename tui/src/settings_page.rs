@@ -75,6 +75,11 @@ pub(crate) fn rows(app: &App) -> Vec<SettingRow> {
             Action::OpenMenu("/model"),
         ),
         row(
+            "settings.asr_language",
+            app.asr_language.as_str(),
+            Action::OpenMenu("/asr-language"),
+        ),
+        row(
             "settings.diarization_backend",
             app.diarization_backend.as_str(),
             Action::OpenMenu("/diarization-backend"),

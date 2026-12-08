@@ -17,7 +17,7 @@ from pathlib import Path
 from src.config import AUDIO_PREPROCESSING_MODE, OUTPUT_FORMATS
 from src.core.progress import coerce_progress, stage_label
 from src.core.subtitles import SubtitleOptions
-from src.services import file_policy, transcription_api, transcription_service
+from src.services import file_policy, transcript_formats, transcription_api, transcription_service
 from src.utils.atomic_json import save_json_atomic
 from src.utils.media_downloader import MediaDownloader
 from src.utils.output_naming import output_filename
@@ -151,6 +151,7 @@ async def process_transcription(
                     audio_preprocessing_mode=AUDIO_PREPROCESSING_MODE,
                     num_speakers=num_speakers,
                     subtitle_options=subtitle_options,
+                    **({"asr_language": asr_selection.asr_language} if asr_selection and asr_selection.asr_language else {}),
                 ),
             )
 
@@ -198,6 +199,7 @@ async def process_transcription(
                 'media_duration': result.get('media_duration', 0),
                 'audio_preprocessing': result.get('audio_preprocessing'),
                 'asr_diagnostics': request_loader.diagnostics(),
+                **transcript_formats.language_metadata(result),
             })
             registry.persist()
             registry.log(task_id, f"Обработка завершена за {time_formatter.format_duration(result['total_time'])}")
@@ -226,6 +228,7 @@ async def process_transcription(
                         'max_line_width': subtitle_options.max_line_width,
                     },
                     **asr_selection.as_dict(),
+                    **transcript_formats.language_metadata(result),
                     'asr_diagnostics': request_loader.diagnostics(),
                     'user': registry.tasks[task_id].get('user'),
                     'processing_time': result['total_time'],

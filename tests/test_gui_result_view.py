@@ -292,3 +292,15 @@ def test_pasted_text_and_transcript_file_get_separate_llm_results(window, tmp_pa
     assert len(inputs) == 2
     assert len(set(saved)) == 2, saved
     assert len({Path(path).read_text(encoding="utf-8") for path in saved}) == 2
+
+
+def test_tinyasr_result_displays_detected_languages_and_retranslates(window, tmp_path):
+    window._result_player = None
+    record = {"file_path": str(tmp_path / "mixed.wav"), "media_duration": 4,
+              "language": "uk", "languages": ["uk", "ru"], "asr_language": "auto"}
+    window._populate_processing_result(record)
+    assert "Языки речи: UK, RU" in window.result_meta.text()
+    assert '"asr_language": "auto"' in window.result_json.toPlainText()
+    window._lang = "en"
+    window._retranslate_result_page(False)
+    assert "Speech languages: UK, RU" in window.result_meta.text()

@@ -28,6 +28,7 @@ class TranscriptionSegment(TypedDict):
     transcription: str
     boundaries: tuple[float, float]
     words: NotRequired[list[TranscriptionWord]]
+    language: NotRequired[str]
 
 
 @dataclass(frozen=True)

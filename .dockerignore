@@ -15,6 +15,12 @@
 !pyproject.toml
 !requirements.txt
 !requirements-sortformer.txt
+!LICENSE
+!licenses/TinyASR-GPL-3.0.txt
+!licenses/TinyASR-distribution.md
+!licenses/Silero-VAD-MIT.txt
+!licenses/Whisper-MIT.txt
+!packaging/tinyasr/build.py
 
 # Внутри разрешённых каталогов: GUI (PyQt6 в образе нет), вендорная копия
 # GigaAM (пакет ставится из git в Dockerfile), кэши, конфликтные копии

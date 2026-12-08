@@ -10,6 +10,14 @@ class GigaamTui < Formula
   def install
     system "cargo", "build", "--release", "--locked", "--manifest-path", "tui/Cargo.toml"
 
+    system Formula["python@3.12"].opt_bin/"python3", "packaging/tinyasr/build.py"
+
+    (libexec/"build/tinyasr").mkpath
+    (libexec/"build/tinyasr").install "build/tinyasr/native"
+    libexec.install "LICENSE", "licenses"
+    (libexec/"licenses/tinyasr").mkpath
+    (libexec/"licenses/tinyasr").install "packaging/tinyasr/build.py"
+
     libexec.install "src", "requirements-tui.txt", "bin"
     libexec.install "tui/target/release/gigaam-tui"
 

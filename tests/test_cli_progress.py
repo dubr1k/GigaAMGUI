@@ -35,12 +35,12 @@ class FakeProcessor:
         estimated_conversion_ratio=0.05,
         estimated_transcription_ratio=0.95,
         enable_diarization=False,
-        diarization_backend="pyannote",
+        diarization_backend="pyannote-community",
         audio_preprocessing_mode="auto",
         num_speakers=None,
         output_formats=None,
     ):
-        assert diarization_backend == "pyannote"
+        assert diarization_backend == "pyannote-community"
         assert audio_preprocessing_mode == "auto"
         if self.progress_callback:
             self.progress_callback(ProgressEvent(
@@ -100,6 +100,7 @@ def test_process_files_with_progress_maps_event_payload_to_rich(monkeypatch):
         FakeModelLoader(),
         FakeStats(),
         FakeLogger(),
+        diarization_backend="pyannote-community",
     )
 
     # 0=main task, 1=current file task
@@ -122,6 +123,7 @@ def test_process_files_with_progress_marks_indeterminate_when_stage_progress_is_
         FakeModelLoader(),
         FakeStats(),
         FakeLogger(),
+        diarization_backend="pyannote-community",
     )
 
     file_updates = [update for tid, update in fake_progress.updates if tid == 1]
@@ -168,6 +170,7 @@ def test_failed_file_keeps_partial_weight_in_batch_progress(monkeypatch):
         FakeModelLoader(),
         FakeStats(),
         FakeLogger(),
+        diarization_backend="pyannote-community",
     )
 
     main_values = [update["completed"] for tid, update in fake_progress.updates if tid == 0]

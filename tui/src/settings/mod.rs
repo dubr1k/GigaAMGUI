@@ -50,6 +50,9 @@ pub(crate) fn apply_settings(app: &mut App, settings: TuiSettings, lang_override
     app.llm_provider = settings.llm_provider;
     app.llm_api_url = settings.llm_api_url;
     app.llm_api_key = settings.llm_api_key;
+    if ["auto", "ru", "en", "uk"].contains(&settings.asr_language.as_str()) {
+        app.asr_language = settings.asr_language;
+    }
     app.llm_model = settings.llm_model;
     app.llm_temperature = settings.llm_temperature;
     app.llm_internal_providers = settings.llm_internal_providers;
@@ -94,6 +97,7 @@ impl From<&App> for TuiSettings {
             onnx_provider: app.onnx_provider.clone(),
             diarization_backend: app.diarization_backend.clone(),
             model: app.model.clone(),
+            asr_language: app.asr_language.clone(),
             subtitle_sentence_split: app.subtitle_sentence_split,
             subtitle_max_lines: app.subtitle_max_lines,
             subtitle_max_width: app.subtitle_max_width,

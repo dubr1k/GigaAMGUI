@@ -329,6 +329,50 @@ pub(super) fn transcribe_zapformer(
     }
 }
 
+/// TinyASR читает окна ограниченного размера с небольшим перекрытием;
+/// диаризация и экспорт используют ту же каноническую временную шкалу.
+pub(super) fn transcribe_tinyasr(
+    app: &AppHandle,
+    job_id: &str,
+    input: &str,
+    model_dir: &str,
+    recognizer: &crate::asr_tinyasr::TinyAsr,
+    language: crate::asr_tinyasr_language::Language,
+    diarization: bool,
+    community_dir: Option<&Path>,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<(super::ProcessedFile, Vec<crate::asr_tinyasr::LanguageSegment>), String> {
+    use crate::asr_tinyasr::{WindowedFile, WINDOW};
+    super::emit_progress(app, job_id, "preparing", None, Some(input), Some("Подготовка записи TinyASR"));
+    let canonical = CanonicalAudio::create(app, Path::new(input), cancelled)?;
+    let result = (|| {
+        let mut recognizer = WindowedFile::new(recognizer, language, canonical.samples);
+        super::emit_progress(app, job_id, "transcribing", Some(0.0), Some(input), Some("Распознавание TinyASR"));
+        audio::for_each_window(&canonical.path, WINDOW, cancelled, |start, chunk| {
+            if let Some(end) = recognizer.push(start, chunk, cancelled)? {
+                super::emit_progress(app, job_id, "transcribing", Some(end as f64 / canonical.samples as f64 * 100.0), Some(input), Some("Распознавание TinyASR"));
+            }
+            Ok(())
+        }).map_err(|error| format!("Не удалось распознать аудио: {error}"))?;
+        let (transcription, languages) = recognizer.finish(canonical.samples, cancelled)?;
+        super::emit_progress(app, job_id, "transcribing", Some(100.0), Some(input), Some("Распознавание TinyASR завершено"));
+        super::check_cancelled(cancelled)?;
+        let processed = if diarization {
+            super::ProcessedFile::Long(diarize(app, job_id, input, model_dir, cancelled, &canonical, transcription, community_dir)?)
+        } else {
+            super::ProcessedFile::Regular { transcription, segments: None, diarized_text: None }
+        };
+        Ok((processed, languages))
+    })();
+    let cleanup = canonical.close();
+    match (result, cleanup) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Err(error), Ok(())) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+        (Err(error), Err(cleanup)) => Err(format!("{error}; {cleanup}")),
+    }
+}
+
 fn process(
     app: &AppHandle,
     job_id: &str,

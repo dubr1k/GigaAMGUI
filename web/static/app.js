@@ -37,6 +37,7 @@ const I18N = {
         cardAsr: '2. Модель распознавания',
         asrBackend: 'Backend:',
         asrModel: 'Модель:',
+        asrLanguage: 'Язык речи (TinyASR)',
         onnxProvider: 'ONNX provider:',
         asrHint: 'Выбор применяется только к новым задачам; все бэкенды остаются доступны.',
         cardDiarization: '3. Диаризация спикеров',
@@ -127,6 +128,7 @@ const I18N = {
         cardAsr: '2. Recognition model',
         asrBackend: 'Backend:',
         asrModel: 'Model:',
+        asrLanguage: 'Speech language (TinyASR)',
         onnxProvider: 'ONNX provider:',
         asrHint: 'The selection applies only to new tasks; every backend remains available.',
         cardDiarization: '3. Speaker diarization',
@@ -328,7 +330,14 @@ async function loadAsrOptions() {
     const backend = document.getElementById('asrBackend');
     const model = document.getElementById('asrModel');
     const provider = document.getElementById('onnxProvider');
-    const updateProvider = () => { provider.disabled = backend.value !== 'onnx'; };
+    const language = document.getElementById('asrLanguage');
+    const updateProvider = () => {
+        const tiny = model.value === 'tinyasr-en-ru-uk';
+        provider.disabled = tiny || backend.value !== 'onnx';
+        backend.disabled = tiny;
+        if (language) language.disabled = !tiny;
+    };
+    model.addEventListener('change', updateProvider);
     backend.addEventListener('change', updateProvider);
     try {
         const res = await fetch(`${API}/asr-options`);
@@ -638,6 +647,7 @@ function setupUrlDownload() {
         formData.append('num_speakers', ns);
         formData.append('asr_backend', asrBackend);
         formData.append('asr_model', asrModel);
+        if (asrModel === 'tinyasr-en-ru-uk') formData.append('asr_language', document.getElementById('asrLanguage').value);
         formData.append('onnx_provider', onnxProvider);
         formData.append('subtitle_sentence_split', subtitleSentenceSplit);
         formData.append('subtitle_max_lines', subtitleMaxLines);
@@ -695,6 +705,7 @@ function setupStartButton() {
         formData.append('num_speakers', ns);
         formData.append('asr_backend', asrBackend);
         formData.append('asr_model', asrModel);
+        if (asrModel === 'tinyasr-en-ru-uk') formData.append('asr_language', document.getElementById('asrLanguage').value);
         formData.append('onnx_provider', onnxProvider);
         formData.append('subtitle_sentence_split', subtitleSentenceSplit);
         formData.append('subtitle_max_lines', subtitleMaxLines);
@@ -1036,7 +1047,7 @@ async function loadResults() {
                     <span class="result-filename">${escapeHtml(task.filename)}</span>
                     ${statusBadge}
                 </div>
-                <div class="result-meta">${time} ${size ? '· ' + size : ''} ${task.message ? '· ' + escapeHtml(task.message) : ''}</div>
+                <div class="result-meta">${time} ${size ? '· ' + size : ''} ${task.message ? '· ' + escapeHtml(task.message) : ''}${Array.isArray(task.languages) ? ' · ' + (currentLang === 'ru' ? 'Языки речи: ' : 'Speech languages: ') + escapeHtml(task.languages.map(code => code.toUpperCase()).join(', ') || (currentLang === 'ru' ? 'не определён' : 'undetermined')) : ''}</div>
                 ${buttons}
                 <div id="result-preview-${htmlTaskId}" class="hidden"></div>
             </div>`;

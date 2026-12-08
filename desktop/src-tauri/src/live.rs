@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use std::time::Instant;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
@@ -25,6 +27,8 @@ use crate::asr::{self, AsrState, LiveAsrJob};
 
 const TARGET_RATE: u32 = 16_000;
 const BUFFER_SECONDS: usize = 8;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const TINYASR_IDLE_FINAL: Duration = Duration::from_secs(5);
 const CAPTURE_POLL: Duration = Duration::from_millis(20);
 
 #[derive(Default)]
@@ -118,6 +122,8 @@ pub enum CaptureSource {
 pub struct LiveRequest {
     session_id: String,
     model: String,
+    #[serde(default)]
+    language: Option<String>,
     source: CaptureSource,
     #[serde(default)]
     output_dir: Option<String>,
@@ -137,11 +143,16 @@ struct LiveEvent {
     recording_complete: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     words: Option<Vec<gigastt_core::inference::WordInfo>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language_segments: Option<Vec<crate::asr_tinyasr::LanguageSegment>>,
 }
 
 fn emit(app: &AppHandle, id: &str, kind: &'static str, text: Option<String>, message: Option<String>) {
     let _ = app.emit("live-event", LiveEvent {
         session_id: id.into(), kind, text, message, recording_path: None, recording_complete: None, words: None,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        language_segments: None,
     });
 }
 
@@ -161,6 +172,7 @@ pub fn live_start(
     if request.model.is_empty() || request.model.len() > 128 {
         return Err("Некорректная модель распознавания".into());
     }
+    asr::validate_language(&request.model, request.language.as_deref())?;
     if matches!(request.source, CaptureSource::System)
         && !cfg!(any(target_os = "windows", target_os = "linux"))
     {
@@ -213,6 +225,8 @@ pub fn live_start(
             let _ = worker_app.emit("live-event", LiveEvent {
                 session_id: id, kind, text: Some(transcript), message,
                 recording_path, recording_complete, words: None,
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                language_segments: None,
             });
         }
     });
@@ -385,7 +399,13 @@ fn run_session(
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut zapformer = job.zapformer_stream(app, &request.model)?;
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let engine = if zapformer.is_none() { Some(job.engine(app, &request.model)?) } else { None };
+    let tinyasr_model = job.tinyasr_model(&request.model)?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut tinyasr = tinyasr_model.as_ref().map(|model| {
+        asr::validate_language(&request.model, request.language.as_deref()).map(|language| model.stream(language))
+    }).transpose()?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let engine = if zapformer.is_none() && tinyasr.is_none() { Some(job.engine(app, &request.model)?) } else { None };
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let engine = Some(job.engine(app, &request.model)?);
     if control.stopping() {
@@ -457,12 +477,18 @@ fn run_session(
     let mut consumer = ready.consumer;
     let chunk_frames = (ready.sample_rate as usize / 10).max(1);
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let mut zap_resampler = if zapformer.is_some() && ready.sample_rate != TARGET_RATE {
+    let mut zap_resampler = if (zapformer.is_some() || tinyasr.is_some()) && ready.sample_rate != TARGET_RATE {
         Some(asr::LiveResampler::new(ready.sample_rate)?)
     } else {
         None
     };
     let mut last_partial = String::new();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut tiny_last_packet = Instant::now();
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut tiny_observed_pending = 0usize;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let mut tiny_pending = false;
     let mut received_audio = false;
     let mut failure: Option<String> = None;
     let mut asr_failed = false;
@@ -472,7 +498,18 @@ fn run_session(
         }
         let finished = control.finished.load(Ordering::Acquire);
         let available = consumer.slots();
-        if available >= chunk_frames || (finished && available > 0) {
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let tiny_idle = {
+            if tinyasr.is_some() && available > tiny_observed_pending {
+                tiny_last_packet = Instant::now();
+            }
+            tiny_observed_pending = available;
+            tinyasr.is_some() && !control.cancelled() && !asr_failed
+                && (tiny_pending || available > 0) && tiny_last_packet.elapsed() >= TINYASR_IDLE_FINAL
+        };
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let tiny_idle = false;
+        if available >= chunk_frames || ((finished || tiny_idle) && available > 0) {
             let count = available.min(chunk_frames);
             let mut samples = Vec::with_capacity(count);
             for _ in 0..count {
@@ -482,6 +519,12 @@ fn run_session(
                 }
             }
             if !samples.is_empty() {
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                if tinyasr.is_some() {
+                    tiny_observed_pending = available.saturating_sub(samples.len());
+                    tiny_pending = true;
+                    if !tiny_idle { tiny_last_packet = Instant::now(); }
+                }
                 received_audio = true;
                 if let Some(writer) = recorder.as_mut() {
                     if !writer.broken {
@@ -493,7 +536,14 @@ fn run_session(
                 }
                 if !control.cancelled() && !asr_failed {
                     #[cfg(any(target_os = "linux", target_os = "windows"))]
-                    let zap_result = if let Some(stream) = zapformer.as_mut() {
+                    let zap_result = if let Some(stream) = tinyasr.as_mut() {
+                        let update = match zap_resampler.as_mut() {
+                            Some(resampler) => resampler.push(&samples, &control.cancelled)
+                                .and_then(|audio| stream.push(&audio, &control.cancelled)),
+                            None => stream.push(&samples, &control.cancelled),
+                        };
+                        Some(update.map(|update| publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial)))
+                    } else if let Some(stream) = zapformer.as_mut() {
                         let update = match zap_resampler.as_mut() {
                             Some(resampler) => resampler.push(&samples, &control.cancelled)
                                 .and_then(|audio| stream.push(&audio, &control.cancelled)),
@@ -526,6 +576,30 @@ fn run_session(
         } else if finished {
             break;
         } else {
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if tiny_idle {
+                if let Some(stream) = tinyasr.as_mut() {
+                    let result = (|| {
+                        if let Some(resampler) = zap_resampler.as_mut() {
+                            let tail = resampler.finish(&control.cancelled)?;
+                            let update = stream.push(&tail, &control.cancelled)?;
+                            publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                            *resampler = asr::LiveResampler::new(ready.sample_rate)?;
+                        }
+                        let update = stream.flush_idle(&control.cancelled)?;
+                        publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                        Ok::<(), String>(())
+                    })();
+                    tiny_pending = false;
+                    if let Err(error) = result {
+                        asr_failed = true;
+                        if !control.cancelled() {
+                            failure.get_or_insert(error);
+                            control.stop.store(true, Ordering::Release);
+                        }
+                    }
+                }
+            }
             thread::park_timeout(CAPTURE_POLL);
         }
     }
@@ -537,12 +611,26 @@ fn run_session(
         }
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let is_zapformer = zapformer.is_some();
+    let is_zapformer = zapformer.is_some() || tinyasr.is_some();
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let is_zapformer = false;
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if !control.cancelled() && !asr_failed {
-        if let Some(stream) = zapformer.as_mut() {
+        if let Some(stream) = tinyasr.as_mut() {
+            let result = (|| {
+                if let Some(resampler) = zap_resampler.as_mut() {
+                    let tail = resampler.finish(&control.cancelled)?;
+                    let update = stream.push(&tail, &control.cancelled)?;
+                    publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                }
+                let update = stream.finish(&control.cancelled)?;
+                publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                Ok::<(), String>(())
+            })();
+            if let Err(error) = result {
+                if !control.cancelled() { failure.get_or_insert(error); }
+            }
+        } else if let Some(stream) = zapformer.as_mut() {
             let result = (|| {
                 if let Some(resampler) = zap_resampler.as_mut() {
                     let tail = resampler.finish(&control.cancelled)?;
@@ -635,6 +723,32 @@ fn publish_zap_update(
             session_id: id.into(), kind: "transcript_delta", text: Some(update.text), message: None,
             recording_path: None, recording_complete: None,
             words: (!update.words.is_empty()).then_some(update.words),
+            language_segments: None,
+        });
+    }
+    if let Some(partial) = update.partial {
+        if partial != *last_partial {
+            *last_partial = partial.clone();
+            emit(app, id, "partial", Some(partial), None);
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn publish_tiny_update(
+    app: &AppHandle,
+    id: &str,
+    update: crate::asr_tinyasr::TinyUpdate,
+    transcript: &mut String,
+    last_partial: &mut String,
+) {
+    if !update.text.is_empty() {
+        transcript.push_str(&update.text);
+        last_partial.clear();
+        let _ = app.emit("live-event", LiveEvent {
+            session_id: id.into(), kind: "transcript_delta", text: Some(update.text), message: None,
+            recording_path: None, recording_complete: None,
+            words: Some(update.words), language_segments: Some(update.languages),
         });
     }
     if let Some(partial) = update.partial {

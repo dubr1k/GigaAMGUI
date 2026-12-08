@@ -100,6 +100,7 @@ transcribe options (defaults come from the saved settings):
   --speakers N|auto            fixed speaker count or automatic detection
   --diarization-backend NAME   pyannote-community|onnx|sortformer (pyannote is a legacy alias)
   --backend NAME               auto|pytorch|mlx|onnx (mlx: macOS only)
+  --language CODE              TinyASR: auto|ru|en|uk
   --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc
   --audio-mode MODE            auto|off|light|denoise
   --json                       one JSON worker event per line on stdout; the worker's stderr is
@@ -134,6 +135,7 @@ pub(super) struct TranscribeArgs {
     pub(super) diarization_backend: Option<String>,
     pub(super) backend: Option<String>,
     pub(super) model: Option<String>,
+    pub(super) asr_language: Option<String>,
     pub(super) audio_mode: Option<String>,
     pub(super) json: bool,
     pub(super) quiet: bool,
@@ -187,6 +189,7 @@ pub(super) fn parse_headless_args(argv: &[String]) -> Result<HeadlessCommand, St
             "--diarization-backend",
             "--backend",
             "--model",
+            "--language",
             "--audio-mode",
         ],
         "llm" => &["--mode", "--prompt", "--output"],
@@ -325,6 +328,10 @@ pub(super) fn parse_headless_args(argv: &[String]) -> Result<HeadlessCommand, St
                     alternatives(selectable_backends())
                 ))
             }
+            "--language" if ["auto", "ru", "en", "uk"].contains(&value.as_str()) => {
+                args.asr_language = Some(value);
+            }
+            "--language" => return Err("--language must be auto, ru, en or uk".into()),
             "--model" if is_model(&value) => args.model = Some(value),
             "--model" => {
                 return Err(format!(

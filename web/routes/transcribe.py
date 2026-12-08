@@ -144,6 +144,7 @@ def _parse_transcribe_form(
     subtitle_sentence_split: bool,
     subtitle_max_lines: int,
     subtitle_max_width: int,
+    asr_language: str = "",
 ) -> TranscribeForm:
     """Разбор и проверка параметров формы; ошибки — HTTP 400."""
     fmt_list = [f.strip() for f in output_formats.split(",") if f.strip()]
@@ -164,6 +165,7 @@ def _parse_transcribe_form(
             backend=asr_backend,
             model=asr_model,
             onnx_provider=onnx_provider,
+            asr_language=asr_language,
         )
         subtitle_options = SubtitleOptions(
             sentence_split=subtitle_sentence_split,
@@ -206,6 +208,7 @@ async def upload_files(
     num_speakers: str = Form(""),
     asr_backend: str = Form(""),
     asr_model: str = Form(""),
+    asr_language: str = Form(""),
     onnx_provider: str = Form(""),
     subtitle_sentence_split: bool = Form(True),
     subtitle_max_lines: int = Form(2),
@@ -223,6 +226,7 @@ async def upload_files(
         num_speakers=num_speakers,
         asr_backend=asr_backend,
         asr_model=asr_model,
+        asr_language=asr_language,
         onnx_provider=onnx_provider,
         subtitle_sentence_split=subtitle_sentence_split,
         subtitle_max_lines=subtitle_max_lines,
@@ -281,6 +285,7 @@ async def download_from_url(
     num_speakers: str = Form(""),
     asr_backend: str = Form(""),
     asr_model: str = Form(""),
+    asr_language: str = Form(""),
     onnx_provider: str = Form(""),
     subtitle_sentence_split: bool = Form(True),
     subtitle_max_lines: int = Form(2),
@@ -298,6 +303,7 @@ async def download_from_url(
         num_speakers=num_speakers,
         asr_backend=asr_backend,
         asr_model=asr_model,
+        asr_language=asr_language,
         onnx_provider=onnx_provider,
         subtitle_sentence_split=subtitle_sentence_split,
         subtitle_max_lines=subtitle_max_lines,

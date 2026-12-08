@@ -9,6 +9,7 @@ import argparse
 import array
 import base64
 import hashlib
+import http.client
 import importlib.util
 import json
 import math
@@ -355,11 +356,33 @@ def run_proof(app, sources, app_data, diagnostics, timeout):
                 UI.wait_for("job to start", lambda: not driver.state("#start-processing", "enabled"), 30)
 
             start()
+            # Poll the proof-owned disk first: WebKitWebDriver can reset its
+            # HTTP proxy under CPU load. Keep the same real UI cancellation
+            # requirement; retry only bounded, read-only state probes.
+            resets = 0
             def cancellable_scratch():
-                if driver.state('[data-page="result"]', "displayed") or driver.state("#start-processing", "enabled"):
+                nonlocal resets
+                if not scratch_dirs(cache):
+                    return False
+                try:
+                    state = driver.command("POST", "/execute/sync", {
+                        "script": """
+                            const result = document.querySelector('[data-page="result"]');
+                            return {shown: !result.hidden && result.classList.contains('active'),
+                                    start: !document.querySelector('#start-processing').disabled,
+                                    cancel: !document.querySelector('#cancel-processing').disabled};
+                        """,
+                        "args": [],
+                    })
+                except (http.client.RemoteDisconnected, ConnectionResetError) as error:
+                    resets += 1
+                    if resets > 5:
+                        raise RuntimeError("WebDriver connection repeatedly reset during cancellation probe") from error
+                    return False
+                if state["shown"] or state["start"]:
                     raise RuntimeError("Job finished before cancellation could be requested")
-                return scratch_dirs(cache) and driver.state("#cancel-processing", "enabled")
-            UI.wait_for("real private scratch and an enabled cancel button", cancellable_scratch, min(timeout, 600))
+                return state["cancel"]
+            UI.wait_for("real private scratch and an enabled cancel button", cancellable_scratch, min(timeout, 600), interval=0.5)
             driver.click("#cancel-processing")
             UI.wait_for("cancelled job to finish", lambda: driver.state("#start-processing", "enabled"), 120)
             status = driver.text("#progress-status")

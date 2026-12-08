@@ -70,6 +70,9 @@ class SpeakerMappingMixin:
                 self._append_mapped_turns(mapped, turns)
                 continue
             turns = self._group_words_into_turns(self._smooth_micro_turns(words))
+            if "language" in trans_seg:
+                for turn in turns:
+                    turn["language"] = trans_seg["language"]
             self._append_mapped_turns(mapped, turns)
         return mapped
 
@@ -92,6 +95,7 @@ class SpeakerMappingMixin:
                 if (
                     abs(start - previous_end) <= TIMELINE_EPSILON_SEC
                     and mapped[-1]["speaker"] == turn["speaker"]
+                    and mapped[-1].get("language") == turn.get("language")
                 ):
                     mapped[-1]["transcription"] += f' {turn["transcription"]}'
                     mapped[-1]["boundaries"] = (

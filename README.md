@@ -643,6 +643,24 @@ python -m pip install -r requirements-macos-x86_64.txt -r requirements-live-maco
 bash packaging/build_exe_mac_x86_64.sh
 ```
 
+### TinyASR (RU / EN / UK, CPU)
+
+Экспериментальная компактная модель `tinyasr-en-ru-uk` для локальных файлов и Live.
+Выберите язык речи автоматически или вручную (`ru`, `en`, `uk`).
+Автоматический режим использует TinyLID для проверки языка распознанных фрагментов.
+Известный язык можно указать вручную — это быстрее и уменьшает риск ложных переключений.
+На первый запуск нужны веса TinyASR, Silero VAD и TinyLID (~37,4 МиБ gzip).
+
+Для запуска Python-клиентов из исходников на Windows, macOS или Linux
+соберите нативные движки: `python packaging/tinyasr/build.py` (нужен Rust
+toolchain). В готовых сборках движки уже присутствуют.
+Пример CLI: `gigaam transcribe meeting.wav --model tinyasr-en-ru-uk --language ru`.
+Для REST/MCP используется параметр `language`.
+TinyASR и TinyLID распространяются на условиях GPLv3,
+веса фиксируются по SHA-256. См. [TinyASR](https://github.com/dkaraush/tinyasr)
+и [TinyLID](https://github.com/dkaraush/tinylid).
+Сборки с этими библиотеками распространяются по GPLv3. Исходные файлы GigaAM GUI остаются под MIT. [Условия распространения и исходники](licenses/TinyASR-distribution.md).
+
 ## Где хранятся модели и данные
 
 Все крупные загрузки — PyTorch runtime, GigaAM, ONNX/MLX, pyannote,

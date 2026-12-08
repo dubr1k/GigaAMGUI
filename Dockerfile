@@ -1,6 +1,14 @@
 # ===== GigaAM v3 Transcriber - Web GUI =====
 # CUDA-образ с поддержкой GPU ускорения
 
+# Собираем C ABI на той же или более старой glibc, чем Ubuntu 22.04.
+FROM rust:1.98-bullseye AS tinyasr-builder
+RUN apt-get update && apt-get install -y --no-install-recommends python3 git \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /source
+COPY packaging/tinyasr/build.py packaging/tinyasr/build.py
+RUN python3 packaging/tinyasr/build.py
+
 FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -89,6 +97,8 @@ assert 'onnxruntime-gpu' in names and 'onnxruntime' not in names, sorted(n for n
 
 # Копирование исходного кода
 COPY . /app/
+COPY --from=tinyasr-builder /source/build/tinyasr/native /app/build/tinyasr/native
+RUN python -c "import ctypes; from src.core.asr.tinyasr_native import library_path; from src.utils.tinyasr_assets import ABI; lib = ctypes.CDLL(str(library_path())); assert lib.tinyasr_version() == ABI; ctypes.CDLL('/app/build/tinyasr/native/libtinylid.so')"
 
 # Создание директорий
 RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin gigaam && \

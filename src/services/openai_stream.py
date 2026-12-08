@@ -73,6 +73,7 @@ async def transcription_events(
             yield sse({"type": "transcript.text.delta", "delta": delta})
         done_event = {"type": "transcript.text.done", "text": transcript_formats.full_text(utts),
                       "usage": transcript_formats.usage(result.get("media_duration") or 0.0)}
+        done_event.update(transcript_formats.language_metadata(result))
         if verbose:
             done_event.update({k: v for k, v in render(result)[0].items() if k not in done_event})
         yield sse(done_event)

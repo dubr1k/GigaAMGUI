@@ -1,4 +1,5 @@
 import AppKit
+import GigaAMLiquidCore
 
 /// Builders for the Liquid controls every page uses: cards, stacks, fields,
 /// popups, switches and buttons, each bound to its UserDefaults key through
@@ -268,6 +269,17 @@ extension AppController {
         view.subviews.forEach { _ = inactive($0) }
         view.toolTip = L10n.text("Параметр задаёт рабочий сервис; отдельное управление недоступно.")
         return view
+    }
+
+    func asrLanguagePopup() -> NSPopUpButton {
+        let control = popup(SettingsSchema.asrLanguages, key: "settings.asrLanguage")
+        let labels = [L10n.text("Автоматически"), "Русский", "English", L10n.text("Українська")]
+        for (index, item) in control.itemArray.enumerated() {
+            item.representedObject = SettingsSchema.asrLanguages[index]
+            item.title = labels[index]
+        }
+        control.isEnabled = option("settings.model", values: SettingsSchema.availableModels) == SettingsSchema.tinyASRModel
+        return control
     }
 
     func popup(_ values: [String], key: String) -> NSPopUpButton {
