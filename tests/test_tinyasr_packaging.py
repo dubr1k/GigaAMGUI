@@ -140,6 +140,32 @@ def test_release_workflow_smokes_online_and_offline_and_publishes_matching_sourc
     assert "--backend tinyasr --model tinyasr-en-ru-uk" in gate
 
 
+def test_release_smoke_accepts_empty_batch_arguments_on_system_bash(tmp_path, monkeypatch):
+    """macOS system Bash 3.2 treats an empty array as unset under set -u."""
+    import os
+    import subprocess
+    import sys
+
+    if sys.platform == "win32":
+        pytest.skip("the macOS system Bash regression is exercised on Unix")
+    log = tmp_path / "argv"
+    stub = tmp_path / "python"
+    stub.write_text("#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$SMOKE_ARGV\"\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PYTHON", str(stub))
+    monkeypatch.setenv("SMOKE_ARGV", str(log))
+    subprocess.run(
+        ["/bin/bash", "packaging/tinyasr/smoke.sh", "worker", "offline", str(tmp_path / "proof")],
+        env=os.environ.copy(), check=True, capture_output=True, text=True,
+    )
+    commands = [line for line in log.read_text(encoding="utf-8").splitlines()
+                if line.startswith("scripts/native_worker_smoke.py")]
+    assert len(commands) == 3
+    assert "--live" not in commands[0] and "--expect-language ru" in commands[0]
+    assert "--language en" in commands[1] and "--live" not in commands[1]
+    assert "--live" in commands[2] and "--expect-language uk" in commands[2]
+
+
 def test_multilingual_smoke_fixtures_are_hash_verified_and_license_documented(tmp_path):
     import json
     import wave

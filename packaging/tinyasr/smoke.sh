@@ -18,8 +18,9 @@ if [[ -z "${PYTHON:-}" ]]; then
 fi
 "$PYTHON" packaging/tinyasr/smoke_fixtures.py "$ROOT/fixtures"
 for mode in batch live; do
-    args=()
-    if [[ "$mode" == live ]]; then args+=(--live); fi
+    # В системном Bash 3.2 macOS пустой массив с set -u считается unset.
+    set --
+    if [[ "$mode" == live ]]; then set -- --live; fi
     # В offline оба режима стартуют без пользовательских весов. В online
     # вторая проверка повторно использует скачанные веса (как у пользователя).
     CACHE="$ROOT/$MODE"
@@ -29,7 +30,7 @@ for mode in batch live; do
     export GIGAAM_RUNTIME_DIR="$CACHE/runtime" HF_HOME="$CACHE/hf"
     # Одна RU→EN→UK запись доказывает автоматическое переключение языков,
     # не заставляя onefile PyInstaller распаковывать библиотеку по три раза.
-    "$PYTHON" scripts/native_worker_smoke.py "${args[@]}" --backend tinyasr --model tinyasr-en-ru-uk \
+    "$PYTHON" scripts/native_worker_smoke.py "$@" --backend tinyasr --model tinyasr-en-ru-uk \
         --language auto --expect-language ru --expect-language en --expect-language uk \
         "$BIN" "$ROOT/fixtures/mixed.wav" "$ROOT/$MODE-$mode-out"
     if [[ "$mode" == batch ]]; then
