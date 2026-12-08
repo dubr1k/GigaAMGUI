@@ -341,3 +341,55 @@ The small oracle-regression checks, which do **not** execute a packaged app, are
 ```sh
 python -m pytest -q tests/test_rust_liquid_long_proof.py
 ```
+
+## TinyASR INT4 (CPU, RU/EN/UK)
+
+The installed Rust Liquid candidate exposes the separate **TinyASR (RU / EN /
+UK, CPU INT4)** model in both Processing and Live, with automatic detection
+(TinyLID) or manual Russian, English and Ukrainian selection. All recognition
+runs in Rust on CPU; no Python process or external native library is used.
+File recognition uses bounded 60-second windows with context, the same
+verified FFmpeg PCM for diarization and absolute word times for export.
+The optional language-segment metadata is available in JSON and the result
+view; unavailable TinyASR word confidence is serialized as null.
+
+The Rust AppImage and NSIS installer are online-first-use packages (not the
+Python offline ZIP). Three pinned weights are fetched on demand. They share
+the Python user cache: `$GIGAAM_DATA_DIR/models/tinyasr/8ca4715e57fce38e7e48a3fc2558776dd29b1d53/`
+(or use `GIGAAM_CONFIG_DIR`, otherwise the platform configuration directory
+under `GigaAMTranscriber`). An already populated cache works offline with
+`HF_HUB_OFFLINE=1`; the app verifies all sizes and SHA-256 values before loading.
+An offline cache must contain the uncompressed `en-ru-uk.tzf`, `silero_vad.onnx`
+and `tinylid.bin` from the documented revisions. The Python offline bundle's
+`models/hf` directory is not searched automatically by Rust Liquid.
+
+The combined Rust binaries are distributed under GPL-3.0. Their package
+resources include the original MIT notices, GPL license, model third-party
+notices and corresponding TinyASR/TinyLID source archives from exact pinned
+Git revisions. For local candidate builds prepare these resources before
+building: `python packaging/tinyasr/build.py --source-only`, then copy
+`build/tinyasr/native/{tinyasr,tinylid}-source.tar.gz` into
+`packaging/rust-liquid/generated/tinyasr-source/`.
+
+### TinyASR inference and installed-UI proofs
+
+`tinyasr-smoke.json` contains three independently hashed and attributed
+public [Google FLEURS](https://huggingface.co/datasets/google/fleurs/tree/70bb2e84b976b7e960aa89f1c648e09c59f894dd)
+dev recordings (RU/EN/UK; [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+The original WAVs were converted to 16 kHz mono PCM16; the source IDs,
+reference transcripts and original/converted hashes are stored in the fixture.
+FLEURS is by Alexis Conneau, Min Ma, Simran Khanuja, Yu Zhang, Vera Axelrod,
+Siddharth Dalmia, Jason Riesa, Clara Rivera and Ankur Bapna,
+[*FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech*](https://arxiv.org/abs/2205.12446), 2022.
+The proof builds mixed-language and >60-second recordings by concatenating
+these clips and adding silence. This is a functional smoke test, not a
+language-identification benchmark or continuous-recording speed measurement.
+
+`tinyasr-ui-proof.py --materialize DIR` creates the fixtures for the native
+`tinyasr_proof` example. Installed-UI proof (Windows/Linux) then requires an
+empty model cache, real automatic mixed transcription, manual RU/EN/UK
+offline application restarts, the long-window timeline, all five exports and
+rejection of same-size corrupted offline weights. It checks the Live selectors
+in the installed UI; the native example separately drives the same streaming
+decoder from real fixtures and checks idle-flush/resume, without claiming
+microphone/loopback device coverage.

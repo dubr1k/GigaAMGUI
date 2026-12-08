@@ -39,6 +39,8 @@ final class AppController: NSObject, NSApplicationDelegate {
     var liveFinalsRevision = 0
     let liveTranscriptRenderer = LiveTranscriptRenderer()
     var livePartials: [LiveSource: String] = [:]
+    var liveLanguages: [LiveSource: String] = [:]
+    weak var liveLanguageLabel: NSTextField?
     var liveStartedAt: Date?
     var liveTimer: Timer?
     var liveAnswerText = ""

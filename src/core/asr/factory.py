@@ -7,7 +7,7 @@ from typing import Any
 
 from ...utils.model_cache import hf_hub_offline, hf_repo_is_cached
 from .mlx_backend import MLXBackend
-from .models import ONNX_ASR_REPOS, onnx_model_repo
+from .models import ONNX_ASR_REPOS, TINYASR_MODEL, onnx_model_repo
 from .onnx_backend import OnnxBackend
 from .pytorch_backend import PyTorchBackend
 from .types import validate_backend_name
@@ -52,6 +52,11 @@ def create_backend(
     repo_is_cached: Callable[[str], bool] = hf_repo_is_cached,
     offline: bool | None = None,
 ) -> tuple[Any, str | None]:
+    if model_revision == TINYASR_MODEL:
+        from .tinyasr_backend import TinyASRBackend
+
+        return TinyASRBackend(), None
+
     requested = validate_backend_name(requested_backend)
     if offline is None:
         offline = hf_hub_offline()

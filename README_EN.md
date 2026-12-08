@@ -574,6 +574,22 @@ python scripts/benchmark_asr_backends.py corpus/asr.json --backend onnx --backen
 python scripts/benchmark_diarization_backends.py corpus/diarization.json --backend onnx --backend pyannote-community --output diarization-metrics.json
 ```
 
+### TinyASR (RU / EN / UK, CPU)
+
+The experimental `tinyasr-en-ru-uk` model supports Russian, English and Ukrainian
+in file and Live recognition. Select a language explicitly or use automatic
+recognition, which verifies the detected language with TinyLID. Manual selection
+is faster for recordings in a known language. The compressed ASR, Silero VAD and
+language identification models total about 37.4 MiB.
+
+For Python clients built from source on Windows, macOS, or Linux, run
+`python packaging/tinyasr/build.py` with a Rust toolchain. The released
+applications already include the native engines.
+Example: `gigaam transcribe meeting.wav --model tinyasr-en-ru-uk --language ru`.
+REST and MCP use the `language` parameter. TinyASR and TinyLID use GPLv3. Combined builds are distributed under GPLv3;
+the original project files retain their MIT notices. [Distribution terms and source](licenses/TinyASR-distribution.md).
+[Upstream TinyASR](https://github.com/dkaraush/tinyasr) · [TinyLID](https://github.com/dkaraush/tinylid).
+
 ## Offline builds
 
 Each release provides two variants:

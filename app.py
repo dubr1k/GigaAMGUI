@@ -226,6 +226,14 @@ def _installed_onnx_cuda_variant(provider: str, *, runtime_manager=None) -> str 
 
 
 def _boot_requires_torch() -> bool:
+    from src.config import ASR_MODEL
+    try:
+        payload = json.loads((_user_config_dir() / "user_settings.json").read_text(encoding="utf-8"))
+        model = payload.get("asr_model", ASR_MODEL)
+    except (OSError, ValueError, AttributeError):
+        model = ASR_MODEL
+    if model == "tinyasr-en-ru-uk":
+        return False
     backend = _saved_asr_backend()
     if backend == "pytorch":
         return True

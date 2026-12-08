@@ -15,6 +15,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::asr_zapformer::ZapformerModel;
+use crate::asr_tinyasr_language::{Language, MODEL_ID as TINYASR_ID};
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use crate::{asr_tinyasr::{LanguageSegment, TinyAsr}, asr_tinyasr_assets};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::{asr_zapformer_assets, asr_zapformer_stream::ZapformerStream};
 
@@ -39,6 +42,8 @@ enum SelectedModel {
     Core(ModelVariant),
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     Zapformer(ZapformerModel),
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    TinyAsr,
 }
 
 #[derive(Default)]
@@ -68,6 +73,8 @@ pub(crate) struct LiveAsrJob {
     cache: Arc<Mutex<Option<CachedEngine>>>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     zapformer_bundle: Mutex<Option<(ZapformerModel, PathBuf)>>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    tinyasr_bundle: Mutex<Option<PathBuf>>,
 }
 
 impl LiveAsrJob {
@@ -78,6 +85,13 @@ impl LiveAsrJob {
     pub(crate) async fn prepare(&self, app: &AppHandle, model_name: &str) -> Result<(), String> {
         let (model_id, model) = find_model(model_name)?;
         let model_dir = models_dir(app)?.join(model_id);
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if matches!(model, SelectedModel::TinyAsr) {
+            let bundle = asr_tinyasr_assets::ensure(&tinyasr_dir(app)?, &self.guard.cancelled, || {}).await?;
+            check_cancelled(&self.guard.cancelled)?;
+            *self.tinyasr_bundle.lock().map_err(|_| "Не удалось сохранить путь модели".to_string())? = Some(bundle);
+            return Ok(());
+        }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let SelectedModel::Zapformer(model) = model {
             let bundle = asr_zapformer_assets::ensure(&model_dir, model, &self.guard.cancelled, || {}).await?;
@@ -109,7 +123,7 @@ impl LiveAsrJob {
         check_cancelled(&self.guard.cancelled)?;
         let (model_id, selected) = find_model(name)?;
         let SelectedModel::Core(variant) = selected else {
-            return Err("Этой модели нужна потоковая сессия Zapformer".into());
+            return Err("Этой модели нужна отдельная потоковая сессия".into());
         };
         let model_dir = models_dir(app)?.join(model_id);
         if !model::is_usable_present(variant, &model_dir) {
@@ -120,6 +134,16 @@ impl LiveAsrJob {
         let engine = get_engine(app, &self.job_id, variant, has_speaker_file, model_dir, &self.cache, &self.guard.cancelled)?;
         check_cancelled(&self.guard.cancelled)?;
         Ok(engine)
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    pub(crate) fn tinyasr_model(&self, name: &str) -> Result<Option<TinyAsr>, String> {
+        let (_, model) = find_model(name)?;
+        if !matches!(model, SelectedModel::TinyAsr) { return Ok(None); }
+        let directory = self.tinyasr_bundle.lock().map_err(|_| "Не удалось открыть путь модели".to_string())?
+            .clone().ok_or_else(|| "Модель TinyASR не подготовлена для Live".to_string())?;
+        drop(self.cache.lock().map_err(|_| "Не удалось открыть кэш модели".to_string())?.take());
+        TinyAsr::load(&directory, &self.guard.cancelled).map(Some)
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -156,6 +180,8 @@ pub struct JobRequest {
     job_id: String,
     inputs: Vec<String>,
     model: String,
+    #[serde(default)]
+    language: Option<String>,
     output_dir: String,
     formats: Vec<String>,
     #[serde(default)]
@@ -200,6 +226,8 @@ struct ValidatedRequest {
     inputs: Vec<String>,
     variant: SelectedModel,
     model_id: &'static str,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    language: Language,
     output_dir: PathBuf,
     formats: Vec<ExportFormat>,
     diarization: bool,
@@ -218,6 +246,9 @@ struct FileResult {
     outputs: Vec<OutputFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
     segments: Option<ResultSegments>,
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    language_segments: Option<Vec<LanguageSegment>>,
 }
 
 #[derive(Serialize)]
@@ -265,6 +296,19 @@ fn emit_progress(app: &AppHandle, job_id: &str, stage: &'static str, percent: Op
     });
 }
 
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+fn tinyasr_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    // Совместимый с Python путь, включая явно заданный каталог данных.
+    let root = if let Some(path) = std::env::var_os("GIGAAM_DATA_DIR").filter(|p| !p.is_empty())
+        .or_else(|| std::env::var_os("GIGAAM_CONFIG_DIR").filter(|p| !p.is_empty())) {
+        PathBuf::from(path)
+    } else {
+        app.path().config_dir().map_err(|err| format!("Не удалось определить каталог TinyASR: {err}"))?
+            .join("GigaAMTranscriber")
+    };
+    Ok(root.join("models").join("tinyasr").join(asr_tinyasr_assets::REVISION))
+}
+
 fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map(|path| path.join("models"))
         .map_err(|err| format!("Не удалось определить каталог моделей: {err}"))
@@ -287,6 +331,9 @@ pub fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
             result.push(ModelInfo { id, label, installed });
         }
     }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    result.push(ModelInfo { id: TINYASR_ID, label: "TinyASR (RU / EN / UK, CPU INT4)",
+        installed: asr_tinyasr_assets::installed_hint(&tinyasr_dir(&app)?) });
     Ok(result)
 }
 
@@ -303,6 +350,7 @@ fn find_model(id: &str) -> Result<(&'static str, SelectedModel), String> {
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     match id {
+        TINYASR_ID => return Ok((TINYASR_ID, SelectedModel::TinyAsr)),
         "v4_rnnt" => return Ok(("v4_rnnt", SelectedModel::Zapformer(ZapformerModel::V4Rnnt))),
         "multilingual_v2_rnnt" => return Ok(("multilingual_v2_rnnt", SelectedModel::Zapformer(ZapformerModel::MultilingualV2Rnnt))),
         _ => {}
@@ -310,9 +358,19 @@ fn find_model(id: &str) -> Result<(&'static str, SelectedModel), String> {
     Err(format!("Неизвестная модель: {id}"))
 }
 
+pub(crate) fn validate_language(model: &str, value: Option<&str>) -> Result<Language, String> {
+    let parsed = Language::parse(value)?;
+    if model != TINYASR_ID && parsed != Language::Auto {
+        return Err("Ручной выбор языка доступен только для TinyASR".into());
+    }
+    find_model(model)?;
+    Ok(parsed)
+}
+
 fn validate_request(request: JobRequest) -> Result<ValidatedRequest, String> {
     validate_job_id(&request.job_id)?;
     let (model_id, variant) = find_model(&request.model)?;
+    let _language = validate_language(&request.model, request.language.as_deref())?;
     let diarization_model = match request.diarization_model.as_deref() {
         Some("wespeaker_resnet34") => DiarizationModel::Wespeaker,
         #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -364,6 +422,8 @@ fn validate_request(request: JobRequest) -> Result<ValidatedRequest, String> {
         inputs: request.inputs,
         variant,
         model_id,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        language: _language,
         output_dir,
         formats,
         diarization: request.diarization,
@@ -389,10 +449,12 @@ pub(crate) fn begin_live_job(state: &AsrState, id: &str) -> Result<LiveAsrJob, S
         cache: state.engine.clone(),
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         zapformer_bundle: Mutex::new(None),
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        tinyasr_bundle: Mutex::new(None),
     })
 }
 
-fn check_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
+pub(crate) fn check_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Relaxed) {
         Err("Задание отменено".into())
     } else {
@@ -448,6 +510,12 @@ pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: Job
                 }
             }
             None
+        }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        SelectedModel::TinyAsr => {
+            Some(asr_tinyasr_assets::ensure(&tinyasr_dir(&app)?, &cancelled, || {
+                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Загрузка TinyASR / TinyLID"));
+            }).await?)
         }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         SelectedModel::Zapformer(model) => {
@@ -524,11 +592,16 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
     let engine = match request.variant {
         SelectedModel::Core(variant) => Some(get_engine(app, &request.job_id, variant, request.diarization && !request.diarization_model.is_community(), model_dir, cache, cancelled)?),
         #[cfg(any(target_os = "linux", target_os = "windows"))]
-        SelectedModel::Zapformer(_) => {
+        SelectedModel::Zapformer(_) | SelectedModel::TinyAsr => {
             drop(cache.lock().map_err(|_| "Не удалось открыть кэш модели".to_string())?.take());
             None
         }
     };
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let tinyasr = if matches!(request.variant, SelectedModel::TinyAsr) {
+        emit_progress(app, &request.job_id, "loading_model", None, None, Some("Загрузка TinyASR / TinyLID"));
+        Some(TinyAsr::load(bundle.ok_or("Не подготовлена модель TinyASR")?, cancelled)?)
+    } else { None };
     check_cancelled(cancelled)?;
     let mut files = Vec::with_capacity(request.inputs.len());
     for (index, input) in request.inputs.iter().enumerate() {
@@ -536,7 +609,17 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
         let duration = audio::probe_duration_file(input).ok().flatten().filter(|d| d.is_finite() && *d > 0.0);
         let mut processed = None;
         #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let mut language_segments = None;
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let community = (request.diarization && request.diarization_model.is_community()).then_some(community_dir);
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if let Some(model) = tinyasr.as_ref() {
+            let (file, languages) = long_diarization::transcribe_tinyasr(
+                app, &request.job_id, input, model_dir, model, request.language, request.diarization, community, cancelled,
+            )?;
+            processed = Some(file);
+            language_segments = Some(languages);
+        }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let SelectedModel::Zapformer(model) = request.variant {
             let directory = bundle.ok_or_else(|| "Не подготовлен каталог модели".to_string())?;
@@ -650,11 +733,22 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
                     (ExportFormat::Txt, Some(text)) => text.clone(),
                     (ExportFormat::Md, Some(text)) => format!("# Transcript\n\n{text}\n"),
                     (ExportFormat::Md, None) => format!("# Transcript\n\n{}\n", transcription.text),
+                    #[cfg(any(target_os = "linux", target_os = "windows"))]
+                    (ExportFormat::Json, _) if language_segments.is_some() =>
+                        serde_json::json!({ "text": transcription.text, "words": transcription.words, "duration": transcription.duration_s }).to_string(),
                     _ => format.render(transcription, &RenderOpts::default()),
                 },
                 #[cfg(any(target_os = "linux", target_os = "windows"))]
                 ProcessedFile::Long(result) => long_diarization::render(*format, result)?,
             };
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            let content = if *format == ExportFormat::Json {
+                if let Some(languages) = &language_segments {
+                    let mut json: serde_json::Value = serde_json::from_str(&content).map_err(|e| e.to_string())?;
+                    json["language_segments"] = serde_json::to_value(languages).map_err(|e| e.to_string())?;
+                    json.to_string()
+                } else { content }
+            } else { content };
             let path = save_output(&request.output_dir, Path::new(input), *format, content.as_bytes())
                 .map_err(|err| format!("Не удалось сохранить результат для {input}: {err}"))?;
             let path = path.to_string_lossy().into_owned();
@@ -667,7 +761,10 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             ProcessedFile::Long(result) => (result.transcript, Some(ResultSegments::Long(result.segments))),
         };
-        files.push(FileResult { input_path: input.clone(), transcript, outputs, segments });
+        files.push(FileResult { input_path: input.clone(), transcript, outputs, segments,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            language_segments,
+        });
     }
     emit_progress(app, &request.job_id, "completed", Some(100.0), None, Some("Распознавание завершено"));
     Ok(JobResult { files })
@@ -794,6 +891,7 @@ mod tests {
             job_id: "job-1".into(),
             inputs: vec![input.to_string_lossy().into_owned()],
             model: model.into(),
+            language: None,
             output_dir: dir.path().to_string_lossy().into_owned(),
             formats: formats.into_iter().map(str::to_owned).collect(),
             diarization: false,
@@ -805,6 +903,19 @@ mod tests {
         assert!(validate_request(request("unknown", vec!["txt"])).is_err());
         assert!(validate_request(request("v3_e2e_rnnt", vec!["txt", "txt"])).is_err());
         assert!(validate_request(request("v3_e2e_rnnt", vec!["exe"])).is_err());
+    }
+
+    #[test]
+    fn tinyasr_ipc_language_tracks_only_supported_model() {
+        assert!(validate_language("v3_e2e_rnnt", Some("uk")).is_err());
+        assert_eq!(validate_language("v3_e2e_rnnt", None).unwrap(), Language::Auto);
+        if cfg!(any(target_os = "linux", target_os = "windows")) {
+            assert_eq!(validate_language(TINYASR_ID, None).unwrap(), Language::Auto);
+            assert_eq!(validate_language(TINYASR_ID, Some("ru")).unwrap(), Language::Ru);
+            assert_eq!(validate_language(TINYASR_ID, Some("en")).unwrap(), Language::En);
+            assert_eq!(validate_language(TINYASR_ID, Some("uk")).unwrap(), Language::Uk);
+            assert!(validate_language(TINYASR_ID, Some("de")).is_err());
+        }
     }
 
     #[test]

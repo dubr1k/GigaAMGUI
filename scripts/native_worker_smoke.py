@@ -31,11 +31,24 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import wave
 from array import array
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+
+
+def _valid_languages(detected, language: str | None, expected: tuple[str, ...]) -> bool:
+    """TinyASR должен вернуть явные распознанные языки в порядке появления."""
+    if not isinstance(detected, list) or not detected:
+        return False
+    if not all(isinstance(value, str) and value in {"ru", "en", "uk"} for value in detected):
+        return False
+    ordered = tuple(dict.fromkeys(detected))
+    if not expected and language in {"ru", "en", "uk"}:
+        expected = (language,)
+    return not expected or ordered == expected
 
 
 def run_smoke(
@@ -46,6 +59,8 @@ def run_smoke(
     backend: str = "auto",
     model: str = "v3_e2e_rnnt",
     timeout: float = 600.0,
+    language: str | None = None,
+    expected_languages: tuple[str, ...] = (),
 ) -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
     command = {
@@ -57,6 +72,7 @@ def run_smoke(
         "model": model,
         "onnx_provider": "auto",
         "diarization": False,
+        **({"asr_language": language} if language is not None else {}),
     }
     env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     started = time.monotonic()
@@ -76,6 +92,8 @@ def run_smoke(
     proc.stdin.flush()
 
     completed: dict | None = None
+    worker_errors: list[str] = []
+    returncode = 1
     try:
         for line in proc.stdout:
             line = line.strip()
@@ -90,7 +108,8 @@ def run_smoke(
             if kind == "log":
                 print(f"[worker] {message.get('message', '')}", flush=True)
             elif kind == "error":
-                print(f"[worker] ERROR: {message.get('message', '')}", flush=True)
+                worker_errors.append(str(message.get("message", "")))
+                print(f"[worker] ERROR: {worker_errors[-1]}", flush=True)
             elif kind == "completed":
                 completed = message
                 break
@@ -103,16 +122,30 @@ def run_smoke(
         except OSError:
             pass
         try:
-            proc.wait(timeout=30)
+            returncode = proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             proc.kill()
 
+    if worker_errors or returncode != 0:
+        print(f"native worker smoke: worker errors={worker_errors}, status={returncode}", flush=True)
+        return 1
     if completed is None:
         print("native worker smoke: worker exited without `completed`", flush=True)
         return 1
     if not completed.get("success"):
         print(f"native worker smoke: completed.success is false: {completed}", flush=True)
         return 1
+    if language is not None or expected_languages:
+        results = completed.get("results", [])
+        if not results or any(
+            result.get("asr_language") != (language or "auto")
+            or not _valid_languages(result.get("languages"), language, expected_languages)
+            or result.get("language") not in result.get("languages", [])
+            for result in results
+        ):
+            print(f"native worker smoke: language metadata not confirmed: {results}", flush=True)
+            return 1
+        print(f"native worker smoke: languages={results[0]['languages']!r}", flush=True)
     result = output_dir / f"{clip.stem}.txt"
     if not result.is_file():
         print(f"native worker smoke: result file missing: {result}", flush=True)
@@ -196,6 +229,8 @@ def run_live_smoke(
     backend: str = "auto",
     model: str = "v3_e2e_rnnt",
     timeout: float = 600.0,
+    language: str | None = None,
+    expected_languages: tuple[str, ...] = (),
     worker_args: tuple[str, ...] = ("--native-worker",),
 ) -> int:
     session_root.mkdir(parents=True, exist_ok=True)
@@ -219,23 +254,42 @@ def run_live_smoke(
         proc.stdin.write(json.dumps(message) + "\n")
         proc.stdin.flush()
 
-    send({
-        "type": "live_start", "session_root": str(session_root), "sources": ["mic"], "sample_rate": 16_000,
-        "diarization_mode": "off", "exports": {"txt": True},
-        "backend": backend, "model": model, "onnx_provider": "auto",
-    })
-    sent = 0
-    for chunk in pcm_chunks(samples, 16_000):
-        send(chunk)
-        sent += 1
-    # Trailing silence lets the scheduler finalize the last utterance before stop.
-    silence = array("h", bytes(16_000 * 4 * 2))
-    for chunk in pcm_chunks(silence, 16_000, first_seq=sent, first_offset=len(samples)):
-        send(chunk)
-    send({"type": "live_stop"})
+    # Send PCM in parallel with reading partial/final events: Windows pipe
+    # buffers can fill before a 25s multilingual clip has been written.
+    send_errors: list[str] = []
+
+    def send_audio() -> None:
+        try:
+            send({
+                "type": "live_start", "session_root": str(session_root), "sources": ["mic"], "sample_rate": 16_000,
+                "diarization_mode": "off", "exports": {"txt": True},
+                "backend": backend, "model": model, "onnx_provider": "auto",
+                **({"asr_language": language} if language is not None else {}),
+            })
+            sent = 0
+            for chunk in pcm_chunks(samples, 16_000):
+                send(chunk)
+                sent += 1
+            # Trailing silence lets the scheduler finalize the last utterance before stop.
+            silence = array("h", bytes(16_000 * 4 * 2))
+            for chunk in pcm_chunks(silence, 16_000, first_seq=sent, first_offset=len(samples)):
+                send(chunk)
+            send({"type": "live_stop"})
+        except OSError as exc:
+            send_errors.append(str(exc))
+            try:
+                proc.stdin.close()
+            except OSError:
+                pass
+
+    sender = threading.Thread(target=send_audio, daemon=True)
+    sender.start()
 
     finals: list[str] = []
+    final_languages: list[str | None] = []
     stopped: dict | None = None
+    worker_errors: list[str] = []
+    returncode = 1
     try:
         for line in proc.stdout:
             line = line.strip()
@@ -250,9 +304,15 @@ def run_live_smoke(
             if kind == "log":
                 print(f"[worker] {message.get('message', '')}", flush=True)
             elif kind == "error":
-                print(f"[worker] ERROR: {message.get('message', '')}", flush=True)
+                worker_errors.append(str(message.get("message", "")))
+                print(f"[worker] ERROR: {worker_errors[-1]}", flush=True)
+            elif kind == "live_capture_event" and message.get("kind") != "status":
+                worker_errors.append(str(message))
+            elif kind == "live_status" and (message.get("state") == "failed" or message.get("failed_sources")):
+                worker_errors.append(str(message))
             elif kind == "live_final":
                 finals.append(str(message.get("text", "")))
+                final_languages.append(message.get("language"))
             elif kind == "live_stopped":
                 stopped = message
                 break
@@ -260,21 +320,34 @@ def run_live_smoke(
                 print(f"live smoke: timeout after {timeout:.0f}s", flush=True)
                 break
     finally:
+        sender.join(timeout=30)
+        if sender.is_alive():
+            proc.kill()
+            sender.join(timeout=5)
+            send_errors.append("PCM writer did not finish")
         try:
             proc.stdin.close()
         except OSError:
             pass
         try:
-            proc.wait(timeout=30)
+            returncode = proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             proc.kill()
 
+    if worker_errors or send_errors or returncode != 0:
+        print(f"live smoke: worker errors={worker_errors}, send errors={send_errors}, status={returncode}", flush=True)
+        return 1
     if stopped is None:
         print("live smoke: worker exited without `live_stopped`", flush=True)
         return 1
     if not finals:
         print("live smoke: no `live_final` events", flush=True)
         return 1
+    if language is not None or expected_languages:
+        if not _valid_languages(final_languages, language, expected_languages):
+            print(f"live smoke: language metadata not confirmed: {final_languages}", flush=True)
+            return 1
+        print(f"live smoke: languages={final_languages!r}", flush=True)
     transcript = next((Path(p) for p in stopped.get("saved_files", []) if p.endswith("transcript.txt")), None)
     if transcript is None or not transcript.is_file() or not transcript.read_text(encoding="utf-8").strip():
         print(f"live smoke: transcript.txt missing or empty: {stopped}", flush=True)
@@ -292,12 +365,24 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", default="auto", help="ASR backend, как его передаёт GigaAMLiquid (по умолчанию auto)")
     parser.add_argument("--model", default="v3_e2e_rnnt", help="ASR model, как его передаёт GigaAMLiquid")
     parser.add_argument("--timeout", type=float, default=600.0)
+    parser.add_argument("--language", choices=("auto", "ru", "en", "uk"), default=None,
+                        help="Язык TinyASR (если указан, проверяет метаданные результата)")
+
+    parser.add_argument(
+        "--expect-language", action="append", choices=("ru", "en", "uk"), default=[],
+        help="Ожидаемый язык речи (повторить для нескольких языков в порядке появления)",
+    )
     parser.add_argument("--live", action="store_true", help="прогнать клип через live_start/live_audio/live_stop")
     parser.add_argument(
         "--worker-arg", action="append", default=None,
         help="аргумент запуска worker'а вместо --native-worker (можно повторять; пустое значение — без аргументов)",
     )
     args = parser.parse_args(argv)
+    if args.expect_language and args.language in {"ru", "en", "uk"} and args.expect_language != [args.language]:
+        parser.error("--expect-language must match the requested manual language")
+    if args.expect_language and args.language is None:
+        args.language = "auto"
+    expected = ({"expected_languages": tuple(args.expect_language)} if args.expect_language else {})
     if not os.access(args.companion, os.X_OK):
         parser.error(f"companion не исполняемый: {args.companion}")
     if not args.clip.is_file():
@@ -311,7 +396,9 @@ def main(argv: list[str] | None = None) -> int:
             backend=args.backend,
             model=args.model,
             timeout=args.timeout,
+            language=args.language,
             worker_args=worker_args,
+            **expected,
         )
     return run_smoke(
         args.companion.resolve(),
@@ -320,6 +407,8 @@ def main(argv: list[str] | None = None) -> int:
         backend=args.backend,
         model=args.model,
         timeout=args.timeout,
+        language=args.language,
+        **expected,
     )
 
 

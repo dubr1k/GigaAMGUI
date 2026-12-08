@@ -110,6 +110,7 @@ echo ""
 echo "[3/4] Сборка .app (может занять 5-20 минут)..."
 echo ""
 export PYTHONPATH="$(pwd)/pyinstaller_hooks${PYTHONPATH:+:$PYTHONPATH}"
+GIGAAM_TINYASR_TARGET=aarch64-apple-darwin "$PYTHON" packaging/tinyasr/build.py
 $PYTHON -m PyInstaller packaging/gigaam_app_mac.spec --noconfirm
 
 echo ""

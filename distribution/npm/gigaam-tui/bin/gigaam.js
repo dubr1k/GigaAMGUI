@@ -29,10 +29,14 @@ function bootstrap() {
   run(systemPython, ["-m", "venv", join(repo, ".venv")]);
   run(python, ["-m", "pip", "install", "--upgrade", "pip", "setuptools<81", "wheel"]);
   run(python, ["-m", "pip", "install", "-r", join(repo, "requirements-tui.txt")]);
+  run(python, [join(repo, "packaging/tinyasr/build.py")]);
   run(python, ["-m", "pip", "install", "--no-build-isolation", "-e", "git+https://github.com/salute-developers/GigaAM.git@559d88d6b72541412743929f633a6ae7c9950b85#egg=gigaam"]);
 }
 
-if (!existsSync(binary) || !existsSync(python)) bootstrap();
+const native = join(repo, "build", "tinyasr", "native");
+const nativeLibraries = ["tinyasr", "tinylid"].map(name =>
+  join(native, isWindows ? name + ".dll" : "lib" + name + (platform() === "darwin" ? ".dylib" : ".so")));
+if (!existsSync(binary) || !existsSync(python) || nativeLibraries.some(file => !existsSync(file))) bootstrap();
 const result = spawnSync(binary, process.argv.slice(2), {
   stdio: "inherit",
   env: { ...process.env, GIGAAM_PROJECT_ROOT: repo, GIGAAM_PYTHON: python },

@@ -2,12 +2,16 @@
 
 from pathlib import Path
 
+TINYASR_MODEL = "tinyasr-en-ru-uk"
+TINYASR_LANGUAGES = ("auto", "ru", "en", "uk")
+
 ASR_MODELS = {
     "v3_e2e_rnnt": "GigaAM v3 e2e RNNT (current)",
     "multilingual_ctc": "GigaAM Multilingual CTC (220M)",
     "multilingual_large_ctc": "GigaAM Multilingual Large CTC (600M)",
     "v4_rnnt": "GigaAM v4 RNNT (238M)",
     "multilingual_v2_rnnt": "GigaAM Multilingual v2 RNNT (776M)",
+    TINYASR_MODEL: "TinyASR (RU / EN / UK, CPU)",
 }
 
 # Both repositories execute custom Transformers code. Pin the code and weights
@@ -92,3 +96,16 @@ def onnx_model_repo(model: str | None) -> str:
     if selected not in ONNX_ASR_REPOS:
         raise ValueError(f"Модель {selected} недоступна в ONNX backend; выберите PyTorch")
     return ONNX_ASR_REPOS[selected]
+
+
+
+def tinyasr_language(language: str | None) -> str:
+    selected = (language or "auto").strip().lower()
+    if selected not in TINYASR_LANGUAGES:
+        raise ValueError(f"Unsupported TinyASR language: {selected}")
+    return selected
+
+
+def tinyasr_candidates(language: str | None) -> bytes:
+    selected = tinyasr_language(language)
+    return ("en,ru,uk" if selected == "auto" else selected).encode("ascii")

@@ -90,7 +90,7 @@ private func data(_ line: String) -> Data { Data(line.utf8) }
         guard case .status("stopped", [], [], _) = event(WorkerFixtures.liveStoppedState) else { Issue.record("stopped state"); return }
         guard case .partial("mic-0", "mic", 0, let draft) = event(WorkerFixtures.livePartial) else { Issue.record("partial"); return }
         #expect(draft.hasPrefix("Testing"))
-        guard case .final("mic-0", "mic", 0, 109_413, _, nil) = event(WorkerFixtures.liveFinal) else { Issue.record("final"); return }
+        guard case .final("mic-0", "mic", 0, 109_413, _, nil, nil) = event(WorkerFixtures.liveFinal) else { Issue.record("final"); return }
         guard case .error("No assistant question is running", nil) = event(WorkerFixtures.liveError) else { Issue.record("error"); return }
         guard case .log(let log) = event(WorkerFixtures.liveLog) else { Issue.record("log"); return }
         #expect(log.hasPrefix("session start"))

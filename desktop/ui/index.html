@@ -81,6 +81,7 @@
                 <article class="card settings-card">
                   <h2>Настройки обработки</h2>
                   <label class="field"><span>Модель распознавания</span><select id="asr-model" aria-describedby="asr-model-cache-status"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
+                  <label class="field" id="asr-language-field" hidden><span>Язык TinyASR</span><select id="asr-language"><option value="auto">Автоматически (TinyLID, RU / EN / UK)</option><option value="ru">Русский</option><option value="en">Английский</option><option value="uk">Украинский</option></select></label>
                   <p id="asr-model-cache-status" class="muted" role="status" aria-live="polite">Проверка файлов модели распознавания…</p>
                   <label class="switch-row"><input id="asr-diarization" type="checkbox" disabled /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
                   <p id="asr-diarization-status" class="muted" role="status" aria-live="polite">Проверка доступных моделей диаризации…</p>
@@ -141,7 +142,7 @@
             <div class="result-grid">
               <article class="card result-main-card">
                 <div class="card-title-row"><div><h2>Результат</h2><p class="muted" id="result-status">Текущая сессия не содержит готовых транскрипций.</p></div></div>
-                <p id="result-speaker-legend" class="muted" hidden></p>
+                <p id="result-language-legend" class="muted" hidden></p><p id="result-speaker-legend" class="muted" hidden></p>
                 <div id="result-content" class="empty-state result-empty"><span class="empty-icon" aria-hidden="true">▤</span><strong>Нет готового результата</strong><p>После завершения обработки здесь появится транскрипция.</p><button class="button" type="button" data-page-target="processing">Перейти к обработке</button></div>
               </article>
               <aside class="card result-side-card">
@@ -158,7 +159,7 @@
           <section class="page" data-page="live" aria-labelledby="live-title" hidden>
             <div class="page-heading"><h1 id="live-title">Live</h1><p>Локальный захват и распознавание речи по фрагментам.</p></div>
             <div class="live-top-grid">
-              <article class="card"><h2>Источник аудио</h2><label class="field"><span>Источник</span><select id="live-source"><option value="microphone">Микрофон по умолчанию</option><option value="system">Системный звук (Windows / Linux)</option></select></label><label class="field"><span>Модель</span><select id="live-model"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label><p class="muted">При первом запуске модель загружается из интернета. На Linux системный звук требует PulseAudio или PipeWire-Pulse.</p></article>
+              <article class="card"><h2>Источник аудио</h2><label class="field"><span>Источник</span><select id="live-source"><option value="microphone">Микрофон по умолчанию</option><option value="system">Системный звук (Windows / Linux)</option></select></label><label class="field"><span>Модель</span><select id="live-model"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label><label class="field" id="live-language-field" hidden><span>Язык TinyASR</span><select id="live-language"><option value="auto">Автоматически (TinyLID, RU / EN / UK)</option><option value="ru">Русский</option><option value="en">Английский</option><option value="uk">Украинский</option></select></label><p class="muted">При первом запуске модель загружается из интернета. На Linux системный звук требует PulseAudio или PipeWire-Pulse.</p></article>
               <article class="card live-recorder-card"><h2>Запись</h2><p id="live-status" class="muted" role="status">Захват не запущен</p><div class="action-row"><button class="button button-dark" id="live-start" type="button">Начать</button><button class="button" id="live-stop" type="button" disabled>Остановить</button><button class="button" id="live-cancel" type="button" disabled>Отменить</button></div></article>
               <article class="card"><h2>Запись в файл</h2><p class="muted">Необязательно: моно WAV сохраняется под новым именем без перезаписи.</p><input id="live-output" aria-label="Папка для записи" readonly placeholder="Не сохранять запись" /><button class="button" id="live-choose-output" type="button">Выбрать папку</button><button class="text-button" id="live-clear-output" type="button">Не сохранять</button><p id="live-recording-path" class="muted"></p></article>
             </div>

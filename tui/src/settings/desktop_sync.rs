@@ -29,12 +29,13 @@ enum Kind {
 }
 
 /// (TUI field, desktop key, kind), in the order new keys are appended.
-const SHARED: [(&str, &str, Kind); 17] = [
+const SHARED: [(&str, &str, Kind); 18] = [
     ("language", "language", Kind::Language),
     ("backend", "asr_backend", Kind::Text),
     ("onnx_provider", "onnx_provider", Kind::Text),
     ("diarization_backend", "diarization_backend", Kind::Text),
     ("model", "asr_model", Kind::Text),
+    ("asr_language", "asr_language", Kind::Text),
     (
         "audio_preprocessing_mode",
         "audio_preprocessing_mode",

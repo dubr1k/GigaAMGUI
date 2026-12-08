@@ -147,7 +147,7 @@ class TuiWorker:
 
     @staticmethod
     def _result_metadata(result: dict[str, Any]) -> dict[str, Any]:
-        return {key: result[key] for key in ("file_path", "success", "error", "saved_files") if key in result}
+        return {key: result[key] for key in ("file_path", "success", "error", "saved_files", "asr_language", "language", "languages") if key in result}
 
     def _log(self, message: str) -> None:
         self.emit("log", message=str(message))
@@ -168,7 +168,7 @@ class TuiWorker:
             # `file_completed`; `completed` повторял их все со словами и на большой
             # пачке перерастал лимит строки клиента в 8 MiB.
             self._compact_completed = tui or "compact_completed" in _features(command)
-            self.emit("ready", protocol_version=1, capabilities=["resolve_inputs", "asr", "llm", "compact_completed"])
+            self.emit("ready", protocol_version=1, capabilities=["resolve_inputs", "asr", "llm", "compact_completed", "tinyasr_language"])
         elif command_type == "ping":
             self.emit("pong")
         elif command_type == "resolve_inputs":
@@ -293,6 +293,7 @@ class TuiWorker:
                 subtitle_options.sentence_split,
                 subtitle_options.max_line_count,
                 subtitle_options.max_line_width,
+                command.get("asr_language"),
             ),
             daemon=True,
         )
@@ -323,6 +324,7 @@ class TuiWorker:
         subtitle_sentence_split,
         subtitle_max_lines,
         subtitle_max_width,
+        asr_language=None,
     ) -> None:
         started_at = time.monotonic()
         results: list[dict[str, Any]] = []
@@ -350,6 +352,7 @@ class TuiWorker:
                 requested_backend=backend,
                 model_revision=model,
                 onnx_provider=onnx_provider,
+                asr_language=asr_language,
             )
             self._log("Загружаем модель распознавания речи…")
             if not loader.load_model(logger=self._log):

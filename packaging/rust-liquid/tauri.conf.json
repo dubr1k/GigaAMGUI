@@ -2,10 +2,18 @@
   "productName": "GigaAMGUI Rust Liquid",
   "identifier": "ru.gigaam.gui.rustliquid",
   "bundle": {
+    "license": "GPL-3.0-only",
+    "licenseFile": "../../licenses/TinyASR-GPL-3.0.txt",
     "resources": {
       "../../licenses/Apache-2.0.txt": "licenses/Apache-2.0.txt",
       "../../licenses/pyannote-community-NOTICES.txt": "licenses/pyannote-community-NOTICES.txt",
-      "../../desktop/ui/fonts/OFL.md": "licenses/Inter-OFL.txt"
+      "../../desktop/ui/fonts/OFL.md": "licenses/Inter-OFL.txt",
+      "../../LICENSE": "licenses/GigaAMGUI-MIT.txt",
+      "../../licenses/TinyASR-GPL-3.0.txt": "licenses/TinyASR-GPL-3.0.txt",
+      "../../licenses/Silero-VAD-MIT.txt": "licenses/Silero-VAD-MIT.txt",
+      "../../licenses/Whisper-MIT.txt": "licenses/Whisper-MIT.txt",
+      "../../licenses/TinyASR-distribution.md": "licenses/TinyASR-distribution.md",
+      "../../packaging/rust-liquid/generated/tinyasr-source/": "licenses/source/"
     },
     "icon": [
       "../../packaging/rust-liquid/generated/icons/32x32.png",

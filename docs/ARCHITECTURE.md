@@ -18,7 +18,7 @@
           ▼                                           ▼
    src/services ── transcription_service / transcription_api / llm_service + cli_tools / …
           │
-   src/core ────── processor (стадии) · asr (pytorch/mlx/onnx, longform, chunking)
+   src/core ────── processor (стадии) · asr (pytorch/mlx/onnx/tinyasr, longform, chunking)
           │        diarization (pyannote/onnx/sortformer) · export · progress · runtime_options
    src/live ────── session (фасад) · asr-планировщик · timeline/mixing · recorder · capture/*
           │
@@ -29,6 +29,26 @@
 `services` и фронтенды; headless-фронтенды никогда не импортируют `src.gui`.
 Протокол worker'а (TUI и Liquid) меняется только аддитивно: клиенты
 выпускаются отдельно от него.
+
+### TinyASR
+
+`tinyasr-en-ru-uk` — отдельная CPU-модель, а не альтернативный способ
+запуска весов GigaAM. Python-ядро выбирает её по идентификатору модели.
+`src/core/asr/tinyasr_native.py` владеет нативными C ABI-сессиями,
+`tinyasr_backend.py` отвечает за окна длинной записи и пословные таймкоды,
+`tinyasr_lid.py` — за независимую проверку языка в режиме Auto.
+В Live отдельный планировщик `src/live/tinyasr_scheduler.py` управляет
+потоковым декодером. Выбор языка `auto|ru|en|uk` передаётся через
+существующие протоколы аддитивно и не меняет устройство или ускоритель
+других моделей.
+
+Rust Liquid для Windows/Linux имеет собственный нативный движок в
+`desktop/src-tauri/src/asr_tinyasr*.rs`, связанный с теми же ревизиями
+TinyASR/TinyLID. Оба клиента проверяют хеши весов и используют общий путь
+к их кэшу. Python-бандлы собирают библиотеки скриптом
+`packaging/tinyasr/build.py`; офлайн-веса включаются в поставку
+с проверкой целостности. Условия распространения комбинированной сборки
+описаны в [уведомлении](../licenses/TinyASR-distribution.md).
 
 ## 2. Как делался рефакторинг
 

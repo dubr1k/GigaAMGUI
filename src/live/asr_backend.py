@@ -50,6 +50,22 @@ class LazyModelBackend:
             self._ensure_loaded()
             return self._model_loader.transcribe_window(audio, sample_rate, offset_samples)
 
+    @property
+    def tinyasr_streaming(self) -> bool:
+        return getattr(self._model_loader, "requested_model", None) == "tinyasr-en-ru-uk"
+
+    @property
+    def language(self) -> str:
+        return self._model_loader.requested_language
+
+    def correct_live(self, pcm, language):
+        return self._model_loader.correct_tinyasr_live(pcm, language)
+
+    def open_stream(self):
+        with self._lock:
+            self._ensure_loaded()
+            return self._model_loader.open_tinyasr_stream()
+
     def _ensure_loaded(self) -> None:
         if not self._model_loader.is_loaded() and not self._model_loader.load_model():
             detail = self._model_loader.diagnostics().get("error")

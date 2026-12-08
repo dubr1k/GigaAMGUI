@@ -481,11 +481,14 @@ async def create_transcription(
             return await loop.run_in_executor(None, blocking)
 
     def render(result):
-        return transcript_formats.render(
+        body, media_type = transcript_formats.render(
             response_format, result.get("utterances") or [], result.get("media_duration") or 0.0,
-            language=language, granularities=granularities,
+            language=result.get("language", language), granularities=granularities,
             diarized=bool(result.get("diarization", {}).get("applied")) or opts.diarize,
             subtitle_options=None)
+        if isinstance(body, dict):
+            body.update(transcript_formats.language_metadata(result))
+        return body, media_type
 
     if not streaming:
         try:

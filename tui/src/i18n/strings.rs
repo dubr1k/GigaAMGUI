@@ -195,6 +195,9 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ("settings.backend", "Движок", "Engine"),
     ("settings.onnx_provider", "ONNX-провайдер", "ONNX provider"),
     ("settings.model", "Модель", "Model"),
+    ("settings.asr_language", "Язык речи TinyASR", "TinyASR speech language"),
+    ("status.asr_language", "Язык речи: {value}", "Speech language: {value}"),
+    ("usage.asr_language", "/asr-language auto|ru|en|uk", "/asr-language auto|ru|en|uk"),
     (
         "settings.diarization_backend",
         "Движок диаризации",
@@ -375,6 +378,7 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
         "выбрать ONNX-провайдер",
         "select the ONNX execution provider",
     ),
+    ("cmd.asr-language", "язык речи TinyASR", "TinyASR speech language"),
     (
         "cmd.model",
         "выбрать модель распознавания GigaAM",

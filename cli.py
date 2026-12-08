@@ -296,6 +296,8 @@ def _interrupt_exit_code(func):
     default=None,
     help='Модель ASR (по умолчанию берется из ASR_MODEL)',
 )
+@click.option("--language", type=click.Choice(["auto", "ru", "en", "uk"]), default=None,
+              help="Язык речи для TinyASR (по умолчанию auto)")
 @click.option(
     '--onnx-provider',
     type=click.Choice(ONNX_PROVIDERS),
@@ -349,7 +351,7 @@ def _interrupt_exit_code(func):
 )
 @_interrupt_exit_code
 def main(
-    data_dir, files, directory, output, interactive, verbose, formats, backend, model, onnx_provider,
+    data_dir, files, directory, output, interactive, verbose, formats, backend, model, onnx_provider, language,
     diarize, diarization_backend, speakers, audio_preprocessing,
     subtitle_sentence_split, subtitle_max_lines, subtitle_max_width,
 ):
@@ -459,6 +461,7 @@ def main(
             model_name=model,
             model_revision=model,
             onnx_provider=onnx_provider or ONNX_PROVIDER,
+            asr_language=language,
         )
         load_messages: list[str] = []
 

@@ -5,7 +5,16 @@ export function setupModelSelectors({ document, invoke, showToast }) {
   let models = null;
   let refreshId = 0;
 
+  function renderLanguages() {
+    for (const [prefix, model] of [["asr", asr], ["live", live]]) {
+      const field = document.querySelector(`#${prefix}-language-field`);
+      if (!field) continue;
+      field.hidden = model.value !== "tinyasr-en-ru-uk";
+      field.querySelector("select").disabled = field.hidden;
+    }
+  }
   function renderStatus() {
+    renderLanguages();
     const selected = models?.find(({ id }) => id === asr.value);
     status.textContent = selected
       ? selected.installed
@@ -15,6 +24,7 @@ export function setupModelSelectors({ document, invoke, showToast }) {
   }
 
   asr.addEventListener("change", renderStatus);
+  live.addEventListener("change", renderLanguages);
 
   async function refresh() {
     const id = ++refreshId;

@@ -5,6 +5,7 @@ struct NativeTranscriptionSettings {
     var formats: [String] = ["txt"]
     var backend = "auto"
     var model = "v3_e2e_rnnt"
+    var asrLanguage = "auto"
     var onnxProvider = "auto"
     var diarization = false
     var diarizationBackend = SettingsSchema.diarizationEngine(stored: nil)
@@ -131,7 +132,7 @@ final class NativeTranscriptionJob {
         secrets = WorkerRedaction.secrets(in: environment)
         let command: [String: Any] = [
             "type": "start", "files": files.map(\.path), "output_dir": outputDirectory?.path ?? "",
-            "formats": settings.formats, "backend": settings.backend, "model": settings.model,
+            "formats": settings.formats, "backend": settings.backend, "model": settings.model, "asr_language": settings.asrLanguage,
             "onnx_provider": settings.onnxProvider, "diarization": settings.diarization,
             "diarization_backend": settings.diarizationBackend,
             "num_speakers": settings.numSpeakers.map { $0 as Any } ?? NSNull(),

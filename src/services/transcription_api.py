@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from src.config import AUDIO_PREPROCESSING_MODE, DIARIZATION_BACKEND, HF_TOKEN
-from src.core.asr.models import ASR_MODELS
+from src.core.asr.models import ASR_MODELS, TINYASR_MODEL, tinyasr_language
 from src.core.progress import coerce_progress
 from src.services import transcript_formats, transcription_service
 from src.utils.audio_preprocessing import normalize_preprocessing_mode
@@ -117,6 +117,11 @@ def prepare_options(opts: TranscribeOptions, model_loader, *, hf_token: str | No
         raise BackendError("invalid_request", f"Unsupported format '{opts.format}'. Use one of: {', '.join(FORMATS)}.",
                            param="format")
     model = resolve_model(opts.model)
+    if model == TINYASR_MODEL:
+        try:
+            opts = dataclasses.replace(opts, language=tinyasr_language(opts.language))
+        except ValueError as exc:
+            raise BackendError("unsupported_parameter", str(exc), param="language") from exc
     diarize = bool(opts.diarize) or opts.format == "diarized"
     try:
         diarization_backend = normalize_diarization_backend(opts.diarization_backend)
@@ -234,6 +239,7 @@ def run_transcription(file_path: Path, work_dir: Path, opts: TranscribeOptions, 
             str(file_path), str(work_dir), 0, 1, file_path.name,
             enable_diarization=opts.diarize, num_speakers=opts.num_speakers, output_formats=[],
             diarization_backend=opts.diarization_backend, audio_preprocessing_mode=opts.audio_preprocessing,
+            **({"asr_language": opts.language} if opts.model == TINYASR_MODEL else {}),
         )
         if not result.get("success"):
             # Процессор кладёт понятную пользователю причину в result["error"]; без неё — общий текст.
@@ -257,15 +263,19 @@ def render_result(result: dict[str, Any], opts: TranscribeOptions) -> dict[str, 
     diarization = result.get("diarization") or {}
     applied = bool(diarization.get("applied"))
     diarized = applied or bool(opts.diarize)
+    result_language = result.get("language") if opts.model == TINYASR_MODEL else opts.language
     out: dict[str, Any] = {
         "text": transcript_formats.full_text(utts),
         "duration": duration,
-        "language": opts.language or transcript_formats.DEFAULT_LANGUAGE,
+        "language": result_language or transcript_formats.DEFAULT_LANGUAGE,
         "usage": transcript_formats.usage(duration),
     }
+    if opts.model == TINYASR_MODEL:
+        out["languages"] = result.get("languages", [])
+        out["asr_language"] = opts.language
     if opts.format == "verbose":
         granularities = {"segment", "word"} if opts.word_timestamps else {"segment"}
-        verbose = transcript_formats.build_verbose(utts, duration, opts.language, granularities, diarized)
+        verbose = transcript_formats.build_verbose(utts, duration, result_language, granularities, diarized)
         out["segments"] = verbose["segments"]
         if "words" in verbose:
             out["words"] = verbose["words"]

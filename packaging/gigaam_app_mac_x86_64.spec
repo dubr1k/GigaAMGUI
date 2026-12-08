@@ -22,7 +22,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 
 sys.path.insert(0, os.path.abspath(SPECPATH))
-from _spec_common import APP_BUILD_VERSION, APP_MARKETING_VERSION, APP_VERSION, collect_community_runtime_files, collect_live_capture_deps, collect_onnx_runtime_deps, collect_required
+from _spec_common import APP_BUILD_VERSION, APP_MARKETING_VERSION, APP_VERSION, collect_community_runtime_files, collect_live_capture_deps, collect_onnx_runtime_deps, collect_required, collect_tinyasr_runtime
 
 # collect_pure_runtime_deps() сюда не подмешивается сознательно: PIL и
 # asteroid_filterbanks нужны рантайм-torchvision и pyannote, которых в этой
@@ -137,6 +137,10 @@ hiddenimports = sorted(set(hiddenimports + [
     # core/utils/services штатно (в PYZ), а не только как сырые src/*.py.
     "src.gui.app_qt",
 ]))
+
+tinyasr_data, tinyasr_binaries = collect_tinyasr_runtime(project_root)
+datas += tinyasr_data
+binaries += tinyasr_binaries
 
 a = Analysis(
     [os.path.join(project_root, "app.py")],

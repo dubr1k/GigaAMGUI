@@ -382,3 +382,39 @@ def test_device_enumeration_does_not_block_the_window_and_restores_the_saved_dev
     finally:
         instance.close()
         app.processEvents()
+
+
+def test_device_choice_during_refresh_is_used_for_start_and_preserved(window, monkeypatch, tmp_path):
+    from src.live.types import CaptureDevice
+
+    assert _pump_until(lambda: not window._live_devices_probing)
+    window.combo_live_source.setCurrentIndex(window.combo_live_source.findData("system"))
+    old = CaptureDevice("old-monitor", "Old monitor", CaptureSource.SYSTEM, 48000, 1, True)
+    new = CaptureDevice("new-sink", "New sink", CaptureSource.SYSTEM, 48000, 1, False)
+    combo = window.combo_live_system_device
+    combo.clear()
+    combo.addItem(old.name, old.id)
+    combo.addItem(new.name, new.id)
+    combo.setCurrentIndex(0)
+    release = threading.Event()
+
+    def delayed_probe(source):
+        assert release.wait(5)
+        return [old, new] if source is CaptureSource.SYSTEM else []
+
+    monkeypatch.setattr(window, "_probe_devices", delayed_probe)
+    window._refresh_live_devices()
+    try:
+        assert window._live_devices_probing
+        combo.setCurrentIndex(1)
+        window._save_live_settings()
+        assert window.user_settings.get_value("live_settings")["system_device_id"] == new.id
+        request = window._live_start_request(tmp_path)
+        try:
+            assert request["settings"].system_device_id == new.id
+        finally:
+            window._release_live_adapters(request["adapters"])
+    finally:
+        release.set()
+        assert _pump_until(lambda: not window._live_devices_probing)
+    assert combo.currentData() == new.id

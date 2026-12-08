@@ -23,7 +23,7 @@ extension AppController {
             defaults.set(liveDeviceIDs.indices.contains(sender.indexOfSelectedItem) ? liveDeviceIDs[sender.indexOfSelectedItem] : "default", forKey: key)
             return
         }
-        defaults.set(value, forKey: key)
+        defaults.set(sender.selectedItem?.representedObject as? String ?? value, forKey: key)
         if key == "settings.theme" || key == "settings.language" { rebuildInterface() }
         if key == "settings.diarizationEngine" { resetManualSpeakerCountIfUnavailable() }
         if key == "llm.provider" { refreshLLMProviderStatus() }

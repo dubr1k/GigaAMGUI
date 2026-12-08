@@ -19,6 +19,7 @@ pub(crate) enum Setting {
     Backend(String),
     OnnxProvider(String),
     Model(String),
+    AsrLanguage(String),
     Diarization(bool),
     AudioMode(String),
     DiarizationBackend(String),
@@ -54,6 +55,10 @@ impl Setting {
                 Ok(Self::OnnxProvider(lower))
             }
             "/onnx-provider" => usage("usage.onnx-provider"),
+            "/asr-language" if ["auto", "ru", "en", "uk"].contains(&lower.as_str()) => {
+                Ok(Self::AsrLanguage(lower))
+            }
+            "/asr-language" => usage("usage.asr_language"),
             "/model" if is_model(argument) => Ok(Self::Model(argument.into())),
             "/model" => usage("usage.model"),
             "/diarize" if matches!(argument, "on" | "off") => {
@@ -110,6 +115,7 @@ impl Setting {
             "/backend" => Self::Backend(option.into()),
             "/onnx-provider" => Self::OnnxProvider(option.into()),
             // The menu shows `id · label`.
+            "/asr-language" => Self::AsrLanguage(option.into()),
             "/model" => Self::Model(
                 option
                     .split_whitespace()
@@ -145,6 +151,10 @@ impl Setting {
                     "status.onnx_provider",
                     &[("value", &app.onnx_provider)],
                 );
+            }
+            Self::AsrLanguage(value) => {
+                app.asr_language = value;
+                app.status = tf(lang, "status.asr_language", &[("value", &app.asr_language)]);
             }
             Self::Model(value) => {
                 app.model = value;

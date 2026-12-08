@@ -42,7 +42,7 @@ worker.close()
 values = [json.loads(line) for line in out.getvalue().splitlines()]
 assert values == [
     {'type': 'ready', 'protocol_version': 1,
-     'capabilities': ['resolve_inputs', 'asr', 'llm', 'compact_completed']},
+     'capabilities': ['resolve_inputs', 'asr', 'llm', 'compact_completed', 'tinyasr_language']},
     {'type': 'pong'},
 ], values
 assert not {'torch', 'gigaam', 'pyannote.audio', 'mlx'}.intersection(sys.modules)
@@ -90,7 +90,7 @@ def test_hello_negotiates_which_asr_events_are_compact(hello, compact_file, comp
         if hello is not None:
             worker.handle(hello)
             assert _messages(output)[-1] == {
-                "type": "ready", "protocol_version": 1, "capabilities": ["resolve_inputs", "asr", "llm", "compact_completed"],
+                "type": "ready", "protocol_version": 1, "capabilities": ["resolve_inputs", "asr", "llm", "compact_completed", "tinyasr_language"],
             }
         result = {"file_path": "/long.wav", "success": True, "saved_files": ["/long.txt"],
                   "utterances": [{"text": "длинная запись"}]}
@@ -407,8 +407,8 @@ def test_tui_worker_forwards_onnx_provider(tmp_path, monkeypatch):
         "subtitle_max_width": 72,
     })
 
-    assert captured["args"][-7:-4] == ("onnx", "v3_e2e_rnnt", "cuda")
-    assert captured["args"][-4:] == ("denoise", False, 3, 72)
+    assert captured["args"][-8:-5] == ("onnx", "v3_e2e_rnnt", "cuda")
+    assert captured["args"][-5:] == ("denoise", False, 3, 72, None)
 
 
 def test_tui_worker_defaults_preprocessing_to_config(tmp_path, monkeypatch):
@@ -432,7 +432,7 @@ def test_tui_worker_defaults_preprocessing_to_config(tmp_path, monkeypatch):
 
     TuiWorker(output=io.StringIO()).handle({"type": "start", "files": [str(sample)]})
 
-    assert captured["args"][-4] == "light"
+    assert captured["args"][-5] == "light"
     assert captured["args"][4] == "onnx"
 
 
@@ -722,3 +722,22 @@ def test_cancel_reply_says_the_current_file_is_interrupted():
     assert reply["type"] == "cancelling"
     assert "прерываем текущий файл" in reply["message"]
     assert worker._cancel_requested.is_set()
+
+
+def test_compact_tui_completion_retains_small_language_metadata():
+    output = io.StringIO()
+    worker = TuiWorker(output)
+    try:
+        worker.handle({"type": "hello", "client": "tui"})
+        result = {"file_path": "mixed.wav", "success": True, "saved_files": ["mixed.txt"],
+                  "language": "uk", "languages": ["uk", "ru"], "asr_language": "auto", "utterances": [{}]}
+        worker.emit("file_completed", file="mixed.wav", result=result)
+        worker.emit("completed", success=True, results=[result])
+        file_completed, completed = _messages(output)[-2:]
+        for metadata in (file_completed["result"], completed["results"][0]):
+            assert metadata["language"] == "uk"
+            assert metadata["languages"] == ["uk", "ru"]
+            assert metadata["asr_language"] == "auto"
+            assert "utterances" not in metadata
+    finally:
+        worker.close()

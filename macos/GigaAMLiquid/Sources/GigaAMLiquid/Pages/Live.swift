@@ -4,6 +4,15 @@ import GigaAMLiquidCore
 /// The Live page: capture sources, the live session job, its transcript and
 /// the assistant's questions.
 extension AppController {
+    private func liveLanguageStatus() -> String {
+        [LiveSource.mic, .system].compactMap { source in
+            liveLanguages[source].map { language in
+                let title = source == .mic ? L10n.text("Микрофон") : L10n.text("Системный звук")
+                return "\(title): \(language.uppercased())"
+            }
+        }.joined(separator: " · ")
+    }
+
     func buildLive(into content: NSStackView) {
         let source = card("Источник аудио", dense: true)
         let sourceBody = contentStack(source)
@@ -22,7 +31,12 @@ extension AppController {
         diarizationMode.toolTip = L10n.text("Оценка спикеров во время записи пока недоступна: спикеры размечаются после остановки.")
         sourceBody.addArrangedSubview(compactField("Диаризация", control: diarizationMode))
         sourceBody.addArrangedSubview(compactField("Движок", control: popup(SettingsSchema.availableDiarizationEngines, key: "live.diarizationEngine")))
-        source.heightAnchor.constraint(equalToConstant: 306).isActive = true
+        sourceBody.addArrangedSubview(compactField("Модель", control: popup(SettingsSchema.availableModels, key: "settings.model")))
+        sourceBody.addArrangedSubview(compactField("Язык речи (TinyASR)", control: asrLanguagePopup()))
+        let languageLabel = label(liveLanguageStatus(), size: 11, color: Palette.muted)
+        liveLanguageLabel = languageLabel
+        sourceBody.addArrangedSubview(languageLabel)
+        source.heightAnchor.constraint(equalToConstant: 408).isActive = true
 
         let recorder = card("Запись")
         let recorderBody = contentStack(recorder)
@@ -212,6 +226,8 @@ extension AppController {
         settings.exports = liveExports
         settings.backend = option("settings.backend", values: SettingsSchema.backends)
         settings.model = option("settings.model", values: SettingsSchema.availableModels)
+        settings.asrLanguage = option("settings.asrLanguage", values: SettingsSchema.asrLanguages)
+        if settings.model == SettingsSchema.tinyASRModel { settings.backend = "auto" }
         settings.onnxProvider = option("settings.onnxProvider", values: SettingsSchema.onnxProviders)
         do { settings.hfToken = try storedHFToken() } catch {
             liveStatusLabel?.stringValue = L10n.text("Запись не начата")
@@ -356,7 +372,11 @@ extension AppController {
         case .partial(_, let source, _, let text):
             livePartials[source] = text
             renderLiveTranscript()
-        case .final(let id, let source, _, _, let text, let speaker):
+        case .final(let id, let source, _, _, let text, let speaker, let language):
+            if let language {
+                liveLanguages[source] = language
+                liveLanguageLabel?.stringValue = liveLanguageStatus()
+            }
             // Only this source's draft is settled; the other source may still be talking.
             livePartials.removeValue(forKey: source)
             let firstFinal = liveFinals.isEmpty
@@ -432,6 +452,8 @@ extension AppController {
         // A draft whose final never came (too short, low confidence) is not in
         // the exports; leaving it on screen after stop misrepresented the session.
         livePartials.removeAll()
+        liveLanguages.removeAll()
+        liveLanguageLabel?.stringValue = liveLanguageStatus()
         renderLiveTranscript()
         refreshLiveFolderLabel()
         // Quitting waited for this session to end.

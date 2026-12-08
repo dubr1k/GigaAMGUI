@@ -324,6 +324,7 @@ class LiveWorkerService:
                 text=value.text,
                 speaker=value.speaker,
                 paragraph_break_after=value.paragraph_break_after,
+                **({"language": value.language} if value.language else {}),
             )
 
     def _prepare_scheduler_factory(self, command: dict[str, Any]):
@@ -354,4 +355,5 @@ class LiveWorkerService:
             requested_backend=str(command.get("backend") or "auto"),
             model_revision=str(command.get("model") or "v3_e2e_rnnt"),
             onnx_provider=str(command.get("onnx_provider") or "auto"),
+            asr_language=command.get("asr_language"),
         )

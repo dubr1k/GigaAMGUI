@@ -31,6 +31,7 @@ pub(crate) fn command_menu_options(app: &App) -> Vec<String> {
         .collect(),
         Some("/backend") => with_back(selectable_backends().iter().copied()),
         Some("/onnx-provider") => with_back(ONNX_PROVIDERS),
+        Some("/asr-language") => with_back(["auto", "ru", "en", "uk"]),
         Some("/model") => MODEL_OPTIONS
             .iter()
             .map(|(id, label)| format!("{id} · {label}"))
@@ -134,6 +135,7 @@ pub(crate) fn open_command_menu(app: &mut App, command: &str) -> bool {
             | "/queue-actions"
             | "/onnx-provider"
             | "/model"
+            | "/asr-language"
             | "/diarize"
             | "/diarization-backend"
             | "/audio-mode"

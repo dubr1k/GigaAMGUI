@@ -15,7 +15,7 @@ from ..config import (
 )
 from ..utils.model_cache import hf_repo_is_cached
 from .asr.factory import create_backend_from_config
-from .asr.models import TRANSFORMERS_ASR_MODELS, onnx_model_repo, validate_asr_model
+from .asr.models import TINYASR_MODEL, TRANSFORMERS_ASR_MODELS, onnx_model_repo, tinyasr_language, validate_asr_model
 from .asr.pytorch_backend import PyTorchBackend, gigaam_checkpoint_files
 from .asr.types import ProgressCallback
 from .devices import empty_accelerator_cache
@@ -37,6 +37,7 @@ class ModelLoader:
         onnx_quantization: str | None = None,
         onnx_model_dir: str | None = None,
         onnx_vad_model: str | None = None,
+        asr_language: str | None = None,
     ):
         self.model = None
         self.device = None
@@ -45,6 +46,7 @@ class ModelLoader:
         self._allow_fallback = ASR_ALLOW_FALLBACK if allow_fallback is None else bool(allow_fallback)
         self._model_name = model_name or ASR_MODEL
         self._model_revision = validate_asr_model(model_revision or ASR_MODEL)
+        self._asr_language = tinyasr_language(asr_language)
         self._mlx_model_repo = mlx_model_repo or MLX_MODEL_REPO
         self._onnx_provider = onnx_provider or ONNX_PROVIDER
         self._onnx_quantization = (
@@ -178,6 +180,7 @@ class ModelLoader:
         if logger:
             logger(f"Не удалось загрузить модель через движок {self._backend.name}")
         self._factory_error = (
+            getattr(self._backend, "error", None) or
             f"Не удалось загрузить модель через движок {self._backend.name if self._backend else 'неизвестный'}"
         )
         return False
@@ -190,6 +193,9 @@ class ModelLoader:
         backend = self._backend
         if backend is None:
             return ()
+
+        if backend.name == "tinyasr":
+            return backend.missing_resources()
 
         if backend.name == "onnx":
             repo_id = onnx_model_repo(backend.model_revision)
@@ -245,6 +251,7 @@ class ModelLoader:
         progress_callback: ProgressCallback | None = None,
         logger=None,
         cancel_check=None,
+        asr_language=None,
     ):
         """Транскрибирует длинное аудио через выбранную стратегию сегментации.
 
@@ -262,6 +269,8 @@ class ModelLoader:
             kwargs["logger"] = logger
         if cancel_check is not None:
             kwargs["cancel_check"] = cancel_check
+        if self._model_revision == TINYASR_MODEL:
+            kwargs["language"] = tinyasr_language(asr_language if asr_language is not None else self._asr_language)
         try:
             return self._backend.transcribe_longform(audio_path, **kwargs)
         finally:
@@ -275,9 +284,19 @@ class ModelLoader:
         if self._backend is None or not self._backend.is_loaded():
             raise RuntimeError("Модель не загружена")
         try:
+            if self._model_revision == TINYASR_MODEL:
+                return self._backend.transcribe_window(audio, sample_rate, offset_samples, language=self._asr_language)
             return self._backend.transcribe_window(audio, sample_rate, offset_samples)
         finally:
             self._sync_from_backend()
+
+    def correct_tinyasr_live(self, pcm, language):
+        return self._backend.correct_live(pcm, language)
+
+    def open_tinyasr_stream(self):
+        if self._model_revision != TINYASR_MODEL or not self.is_loaded():
+            raise RuntimeError("TinyASR model not loaded")
+        return self._backend.model.streaming(self._asr_language)
 
     def unload(self):
         """Выгружает модель и освобождает память."""
@@ -350,6 +369,13 @@ class ModelLoader:
     @property
     def requested_model(self) -> str:
         return self._model_revision
+
+    @property
+    def requested_language(self) -> str:
+        return self._asr_language
+
+    def configure_language(self, language: str) -> None:
+        self._asr_language = tinyasr_language(language)
 
     def configure_model(self, model_revision: str) -> None:
         """Select an ASR model for the next load."""

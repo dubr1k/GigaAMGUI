@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Предварительная загрузка ONNX и legacy PyTorch моделей GigaAM."""
+"""Предварительная загрузка моделей GigaAM и TinyASR/TinyLID."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from collections.abc import Callable, Iterable
 
 from src.core.asr.models import (
     ONNX_ASR_MODELS,
+    TINYASR_MODEL,
     onnx_model_name,
     validate_asr_model,
 )
@@ -146,6 +147,20 @@ def download_pytorch_models(*, loader: Callable | None = None) -> tuple[list[str
     return downloaded, failed
 
 
+def download_tinyasr_models() -> tuple[list[str], list[str]]:
+    """Загрузить и проверить все веса TinyASR/TinyLID без загрузки native DLL."""
+    from src.utils.tinyasr_assets import ensure_assets, ensure_language_model
+
+    try:
+        ensure_assets(print)
+        ensure_language_model(print)
+        print("✓ TinyASR/TinyLID модели загружены")
+        return [TINYASR_MODEL], []
+    except Exception as exc:
+        print(f"✗ TinyASR: {exc}")
+        return [], [TINYASR_MODEL]
+
+
 def main() -> int:
     force_utf8_output()
     parser = argparse.ArgumentParser(description=__doc__)
@@ -153,13 +168,17 @@ def main() -> int:
         "--data-dir",
         help="Единая папка runtime и моделей (также GIGAAM_DATA_DIR)",
     )
-    parser.add_argument("--backend", choices=("onnx", "pytorch", "all"), default="onnx")
+    parser.add_argument("--backend", choices=("onnx", "pytorch", "tinyasr", "all"), default="onnx")
     parser.add_argument("--provider", default="cpu")
     parser.add_argument("--quantization", choices=("int8",), default=None)
     parser.add_argument("--model-dir", default=None)
-    parser.add_argument("--model", action="append", choices=DEFAULT_ONNX_MODELS)
+    parser.add_argument("--model", action="append", choices=(*DEFAULT_ONNX_MODELS, TINYASR_MODEL))
     parser.add_argument("--skip-vad", action="store_true")
     args = parser.parse_args()
+    if args.backend == "tinyasr" and any(model != TINYASR_MODEL for model in args.model or ()):
+        parser.error("--backend tinyasr требует --model tinyasr-en-ru-uk")
+    if args.backend != "tinyasr" and TINYASR_MODEL in (args.model or ()):
+        parser.error("--model tinyasr-en-ru-uk требует --backend tinyasr")
 
     if args.data_dir:
         apply_data_dir(args.data_dir, force_specialized=True)
@@ -190,6 +209,9 @@ def main() -> int:
     if args.backend in {"pytorch", "all"}:
         _, pytorch_failed = download_pytorch_models()
         failed.extend(pytorch_failed)
+    if args.backend in {"tinyasr", "all"}:
+        _, tinyasr_failed = download_tinyasr_models()
+        failed.extend(tinyasr_failed)
     return 1 if failed else 0
 
 

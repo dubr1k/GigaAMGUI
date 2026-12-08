@@ -354,3 +354,40 @@ def test_editable_package_roots_point_the_analysis_at_editable_sources(monkeypat
     roots = common.editable_package_roots(["gigaam", "numpy", "missing"])
 
     assert roots == [str((tmp_path / "venv" / "src" / "gigaam").resolve())]
+
+
+def test_collect_tinyasr_runtime_requires_both_libraries_sources_and_notices(monkeypatch, tmp_path):
+    import pytest
+
+    common = _load_spec_common(monkeypatch)
+    for platform, prefix, suffix in (
+        ("linux", "lib", ".so"), ("darwin", "lib", ".dylib"), ("win32", "", ".dll"),
+    ):
+        monkeypatch.setattr(common.sys, "platform", platform)
+        monkeypatch.delenv("GIGAAM_TINYASR_LIBRARY", raising=False)
+        monkeypatch.delenv("GIGAAM_TINYLID_LIBRARY", raising=False)
+        with pytest.raises(SystemExit, match="TinyASR runtime/source missing"):
+            common.collect_tinyasr_runtime(tmp_path)
+        for path in (
+            "LICENSE", "licenses/TinyASR-GPL-3.0.txt", "licenses/TinyASR-distribution.md",
+            "licenses/Silero-VAD-MIT.txt", "licenses/Whisper-MIT.txt",
+            "packaging/tinyasr/build.py",
+            "build/tinyasr/native/tinyasr-source.tar.gz", "build/tinyasr/native/tinylid-source.tar.gz",
+            f"build/tinyasr/native/{prefix}tinyasr{suffix}",
+            f"build/tinyasr/native/{prefix}tinylid{suffix}",
+        ):
+            file = tmp_path / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b"fixture")
+        datas, binaries = common.collect_tinyasr_runtime(tmp_path)
+        assert [Path(p).name for p, dest in binaries if dest == "native"] == [
+            f"{prefix}tinyasr{suffix}", f"{prefix}tinylid{suffix}",
+        ]
+        assert [Path(p).name for p, _ in datas] == [
+            "LICENSE", "TinyASR-GPL-3.0.txt", "TinyASR-distribution.md",
+            "Silero-VAD-MIT.txt", "Whisper-MIT.txt",
+            "build.py", "tinyasr-source.tar.gz", "tinylid-source.tar.gz",
+        ]
+        (tmp_path / f"build/tinyasr/native/{prefix}tinylid{suffix}").unlink()
+        with pytest.raises(SystemExit, match="tinylid"):
+            common.collect_tinyasr_runtime(tmp_path)

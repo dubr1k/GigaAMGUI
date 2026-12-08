@@ -10,7 +10,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from src.core.asr.models import validate_asr_model
+from src.core.asr.models import TINYASR_MODEL, tinyasr_language, validate_asr_model
 from src.core.model_preparation import (
     ModelPreparationPlan,
     PreparationCancelled,
@@ -51,12 +51,14 @@ class AsrSelection:
     backend: str
     model: str
     onnx_provider: str
+    asr_language: str | None = None
 
     def as_dict(self) -> dict[str, str]:
         return {
             "asr_backend": self.backend,
             "asr_model": self.model,
             "onnx_provider": self.onnx_provider,
+            **({"asr_language": self.asr_language} if self.asr_language is not None else {}),
         }
 
 
@@ -66,11 +68,14 @@ def normalize_asr_selection(
     backend: str | None = None,
     model: str | None = None,
     onnx_provider: str | None = None,
+    asr_language: str | None = None,
 ) -> AsrSelection:
     """Заполнить пустые поля настройками серверного loader и проверить значения."""
 
     selected_backend = validate_backend_name(backend or default_loader.requested_backend)
     selected_model = validate_asr_model(model or default_loader.requested_model)
+    if selected_model == TINYASR_MODEL:
+        return AsrSelection("auto", selected_model, "auto", tinyasr_language(asr_language))
     selected_provider = (onnx_provider or default_loader.requested_provider).strip().lower()
     if selected_provider not in ONNX_PROVIDERS:
         raise ValueError(f"Unsupported ONNX provider: {selected_provider}")

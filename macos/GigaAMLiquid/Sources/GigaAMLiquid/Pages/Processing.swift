@@ -38,6 +38,7 @@ extension AppController {
         settings.spacing = 12
         settings.addArrangedSubview(compactField("Подготовка аудио", control: popup(SettingsSchema.audioPreprocessing, key: "processing.preprocessing")))
         settings.addArrangedSubview(compactField("Модель", control: popup(SettingsSchema.availableModels, key: "settings.model")))
+        settings.addArrangedSubview(compactField("Язык речи (TinyASR)", control: asrLanguagePopup()))
         settings.addArrangedSubview(toggleRow("Диаризация", key: "settings.diarization", defaultValue: false))
         settings.addArrangedSubview(compactField("Кол-во спикеров", control: speakerCountPopup()))
         settings.bottomAnchor.constraint(equalTo: processing.bottomAnchor, constant: -16).isActive = true
@@ -197,6 +198,8 @@ extension AppController {
         settings.formats = outputFormats
         settings.backend = option("settings.backend", values: SettingsSchema.backends)
         settings.model = option("settings.model", values: SettingsSchema.availableModels)
+        settings.asrLanguage = option("settings.asrLanguage", values: SettingsSchema.asrLanguages)
+        if settings.model == SettingsSchema.tinyASRModel { settings.backend = "auto" }
         settings.onnxProvider = option("settings.onnxProvider", values: SettingsSchema.onnxProviders)
         settings.diarization = enabledOption("settings.diarization", defaultValue: false)
         settings.diarizationBackend = option("settings.diarizationEngine", values: SettingsSchema.availableDiarizationEngines)
@@ -259,8 +262,11 @@ extension AppController {
         let busy = transcriptionJob != nil || mediaDownloadJob != nil || liveJob != nil || isClosing
         func update(_ view: NSView) {
             if let control = view as? NSControl, let key = control.identifier?.rawValue {
-                if key.hasPrefix("processing.") || key.hasPrefix("output.") || key.hasPrefix("subtitle.") || ["settings.backend", "settings.model", "settings.onnxProvider", "settings.diarization", "settings.diarizationEngine", "settings.hfToken"].contains(key) {
+                if key.hasPrefix("processing.") || key.hasPrefix("output.") || key.hasPrefix("subtitle.") || ["settings.backend", "settings.model", "settings.asrLanguage", "settings.onnxProvider", "settings.diarization", "settings.diarizationEngine", "settings.hfToken"].contains(key) {
                     control.isEnabled = !busy
+                    if key == "settings.asrLanguage" {
+                        control.isEnabled = !busy && option("settings.model", values: SettingsSchema.availableModels) == SettingsSchema.tinyASRModel
+                    }
                     if key == "processing.speakers" {
                         control.isEnabled = !busy && manualSpeakerCountAvailable
                         if !manualSpeakerCountAvailable, let popup = control as? NSPopUpButton { popup.selectItem(withTitle: "Авто") }

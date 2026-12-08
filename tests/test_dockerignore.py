@@ -97,6 +97,12 @@ RUNTIME_FILES = [
     "docker-entrypoint.sh",
     "requirements.txt",
     "requirements-sortformer.txt",
+    "packaging/tinyasr/build.py",
+    "licenses/TinyASR-GPL-3.0.txt",
+    "licenses/TinyASR-distribution.md",
+    "licenses/Silero-VAD-MIT.txt",
+    "licenses/Whisper-MIT.txt",
+    "LICENSE",
 ]
 
 
@@ -125,6 +131,10 @@ def test_dockerfile_copies_only_through_the_context():
     copies = [line for line in dockerfile.splitlines() if line.strip().upper().startswith("COPY")]
     rules = _patterns()
     for line in copies:
+        if "--from=" in line:
+            # Cross-stage paths belong to the builder image, not the context.
+            assert "COPY --from=tinyasr-builder /source/build/tinyasr/native /app/build/tinyasr/native" in line
+            continue
         sources = line.split()[1:-1]
         for source in sources:
             if source != ".":

@@ -6,7 +6,7 @@ name: Rust Liquid packaged UI proof
 on:
   push:
     branches: [feat/rust-liquid-windows-linux]
-    paths: [".github/workflows/rust-liquid-ui-proof.yml", ".github/workflows/rust-liquid.yml", ".github/workflows/rust-liquid-int8-proof.yml", ".github/workflows/build.yml", "desktop/**", "packaging/rust-liquid/**", "tests/fixtures/rust_liquid_long_sources.json", "tests/fixtures/rust_liquid_community_smoke.json"]
+    paths: [".github/workflows/rust-liquid-ui-proof.yml", ".github/workflows/rust-liquid.yml", ".github/workflows/rust-liquid-int8-proof.yml", ".github/workflows/build.yml", "desktop/**", "packaging/rust-liquid/**", "packaging/tinyasr/**", "licenses/**", "LICENSE", "tests/fixtures/rust_liquid_long_sources.json", "tests/fixtures/rust_liquid_community_smoke.json"]
   workflow_dispatch:
     inputs:
       source_run_id:
@@ -267,6 +267,30 @@ jobs:
             "$($link.Name)=$($link.Path)" >> $env:GITHUB_ENV
             Write-Host "Tauri known-folder path $($link.Path) -> $($link.Target)"
           }
+      - name: Exercise TinyASR online and offline through the installed Linux UI
+        if: runner.os == 'Linux'
+        timeout-minutes: 25
+        shell: bash
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          set -euo pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' sh -c '
+            openbox > "$RUNNER_TEMP/rust-liquid-tinyasr-openbox.log" 2>&1 &
+            exec /usr/bin/python3 packaging/rust-liquid/tinyasr-ui-proof.py               --app "$PROOF_APP"               --fixtures "$GITHUB_WORKSPACE/candidate-source/packaging/rust-liquid/tinyasr-smoke.json"               --diagnostics "$GITHUB_WORKSPACE/ui-proof-diagnostics/tinyasr" --timeout 600
+          '
+      - name: Exercise TinyASR online and offline through the installed Windows UI
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python packaging/rust-liquid/tinyasr-ui-proof.py `
+            --app "$env:PROOF_APP" `
+            --fixtures "$env:GITHUB_WORKSPACE/candidate-source/packaging/rust-liquid/tinyasr-smoke.json" `
+            --diagnostics "$env:GITHUB_WORKSPACE/ui-proof-diagnostics/tinyasr" --timeout 600
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify automatic Community-1 delivery through the installed Linux UI
         if: runner.os == 'Linux'
         timeout-minutes: 15
@@ -695,6 +719,7 @@ jobs:
           echo 'Both new models were downloaded to initially empty model directories and transcribed the short fixture through the packaged UI. This does not prove streaming or long-recording quality.' >> "$GITHUB_STEP_SUMMARY"
           echo 'A separate Community-1 UI run used size- and SHA-256-verified public FP32 files and attributed LibriSpeech clips from three separated speakers; it required two distinct numbered labels, not diarization accuracy or the app download flow.' >> "$GITHUB_STEP_SUMMARY"
           echo 'A separate WeSpeaker UI run selected Multilingual v2, required two numbered speakers on the attributed short fixture, verified the WeSpeaker model hash and required Community-1 to remain absent. The ASR bundle was hard-linked from the previous verified cache, not downloaded again; this is not a diarization accuracy benchmark.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'The installed TinyASR UI was tested from an empty shared weights cache, with mixed RU/EN/UK automatic language selection and manual RU/EN/UK offline restarts, TXT/JSON/SRT/VTT/MD exports, a >60s window-crossing file and refusal of a same-size corrupted TinyLID file offline. Live model/language controls were checked; the candidate-build native streaming proof consumed the attributed audio directly, not through microphone capture.' >> "$GITHUB_STEP_SUMMARY"
           echo 'The external Python controller is not an app backend. The long sample is short attributed read-speech clips with a long silent gap, not a quality benchmark, continuous-hour performance proof, GPU or live-audio coverage.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record the successful installed-UI attestation
         if: ${{ success() }}

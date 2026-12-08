@@ -162,6 +162,10 @@ def asr_scheduler_factory(backend: WindowBackend, *, scheduler_class: type | Non
     that its tests replace).
     """
     def factory(source, on_final, on_partial, on_error):
+        if getattr(backend, "tinyasr_streaming", False) is True:
+            from .tinyasr_scheduler import TinyASRScheduler
+
+            return TinyASRScheduler(backend.open_stream, source, backend.language, on_final, on_partial, on_error, correct=backend.correct_live)
         cls = scheduler_class or LiveAsrScheduler
         return cls(backend, on_final=on_final, on_partial=on_partial, on_error=on_error)
 

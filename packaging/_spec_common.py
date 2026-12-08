@@ -14,6 +14,7 @@ PyInstaller НЕ видит, что они импортируют. Их чист
 импорта: добавь <pkg> в PURE_RUNTIME_DEPS — НЕ перечисляй подмодули вручную в спеке.
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -27,9 +28,9 @@ from PyInstaller.utils.hooks import (
 
 #: Тег релиза показывается в About; macOS требует числовой маркетинговый
 #: номер и не более трёх компонентов в CFBundleVersion.
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.2.0"
 APP_MARKETING_VERSION = APP_VERSION.split("-", 1)[0]
-APP_BUILD_VERSION = "3.1.0"
+APP_BUILD_VERSION = "3.2.0"
 
 def collect_community_runtime_files(project_root, destination="src/core/diarization"):
     """Collect the standalone Community-1 worker, installer, and requirements."""
@@ -39,6 +40,36 @@ def collect_community_runtime_files(project_root, destination="src/core/diarizat
         (str(root / "src/core/diarization/install_community_runtime.py"), destination),
         (str(root / "requirements-community.txt"), destination),
     ]
+
+
+
+def collect_tinyasr_runtime(project_root):
+    """Обе pinned библиотеки обязательны, включая исходники и лицензии."""
+    root = Path(project_root)
+    native = root / "build" / "tinyasr" / "native"
+    prefix, suffix = ("", ".dll") if sys.platform == "win32" else (
+        ("lib", ".dylib") if sys.platform == "darwin" else ("lib", ".so")
+    )
+    binaries = []
+    for crate in ("tinyasr", "tinylid"):
+        path = Path(os.environ.get(f"GIGAAM_{crate.upper()}_LIBRARY") or native / f"{prefix}{crate}{suffix}")
+        if path.name != f"{prefix}{crate}{suffix}":
+            raise SystemExit(f"TinyASR runtime file must be named {prefix}{crate}{suffix}: {path}")
+        binaries.append((str(path), "native"))
+    datas = [
+        (str(root / "LICENSE"), "licenses"),
+        (str(root / "licenses" / "TinyASR-GPL-3.0.txt"), "licenses"),
+        (str(root / "licenses" / "TinyASR-distribution.md"), "licenses"),
+        (str(root / "licenses" / "Silero-VAD-MIT.txt"), "licenses"),
+        (str(root / "licenses" / "Whisper-MIT.txt"), "licenses"),
+        (str(root / "packaging" / "tinyasr" / "build.py"), "licenses/tinyasr"),
+        *((str(native / f"{crate}-source.tar.gz"), "licenses/tinyasr")
+          for crate in ("tinyasr", "tinylid")),
+    ]
+    for path, _destination in binaries + datas:
+        if not Path(path).is_file() or Path(path).stat().st_size == 0:
+            raise SystemExit(f"TinyASR runtime/source missing: {path}; run packaging/tinyasr/build.py")
+    return datas, binaries
 
 
 # Пакеты, которые импортирует рантайм-torchvision/pyannote, но не видит
@@ -204,6 +235,8 @@ def collect_optional(package):
 
 def collect_onnx_runtime_deps():
     """Собирает Python-код, model metadata/data и native-библиотеки ONNX runtime."""
+    from PyInstaller.utils.hooks import copy_metadata
+
     datas, binaries, hiddenimports = [], [], []
     for package in ("onnx_asr", "onnxruntime"):
         try:
@@ -215,6 +248,7 @@ def collect_onnx_runtime_deps():
         datas += d
         binaries += b
         hiddenimports += h
+    datas += copy_metadata("onnx-asr")
     return datas, binaries, hiddenimports
 
 

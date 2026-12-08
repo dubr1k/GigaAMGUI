@@ -249,6 +249,12 @@ function renderResult(result) {
   const speakerLegend = document.querySelector("#result-speaker-legend");
   speakerLegend.textContent = speakerExplanations.length ? `Метки приблизительны: ${speakerExplanations.join("; ")}.${speakerKinds.has("known") ? " Номера говорящих относятся к одному файлу." : ""}` : "";
   speakerLegend.hidden = !speakerExplanations.length;
+  const languages = new Set(result.files.flatMap(file => (file.language_segments ?? []).map(segment => segment.language)));
+  const languageLegend = document.querySelector("#result-language-legend");
+  if (languageLegend) {
+    languageLegend.textContent = languages.size ? `Языки распознанных фрагментов TinyASR: ${[...languages].map(code => code.toUpperCase()).join(", ")}` : "";
+    languageLegend.hidden = !languages.size;
+  }
   document.querySelector("#result-status").textContent = `Обработано файлов: ${result.files.length}`;
   document.querySelector("#copy-result").disabled = !currentTranscript;
   document.querySelector("#result-to-llm").disabled = !currentTranscript;
@@ -452,6 +458,7 @@ function setupProcessing() {
       const result = await tauri.core.invoke("transcribe", { request: {
         job_id: jobId, inputs: selectedFiles, model: document.querySelector("#asr-model").value,
         output_dir: output.value, formats, diarization: diarizationEnabled,
+        ...(document.querySelector("#asr-model").value === "tinyasr-en-ru-uk" ? { language: document.querySelector("#asr-language").value } : {}),
         ...(diarizationEnabled ? { diarization_model: diarizationModelId } : {}),
       } });
       history.complete(jobId, result);
@@ -538,6 +545,10 @@ function setupLive() {
         } else if (payload.kind === "transcript_delta") {
           text.textContent += payload.text || "";
           partial.textContent = "";
+          if (payload.language_segments?.length) {
+            const languages = [...new Set(payload.language_segments.map(segment => segment.language.toUpperCase()))];
+            status.textContent = `Распознавание TinyASR: ${languages.join(", ")}`;
+          }
         } else if (payload.kind === "partial") {
           partial.textContent = payload.text || "";
         } else if (["stopped", "cancelled", "failed"].includes(payload.kind)) {
@@ -551,6 +562,7 @@ function setupLive() {
       await tauri.core.invoke("live_start", { request: {
         session_id: sessionId,
         model: document.querySelector("#live-model").value,
+        ...(document.querySelector("#live-model").value === "tinyasr-en-ru-uk" ? { language: document.querySelector("#live-language").value } : {}),
         source: document.querySelector("#live-source").value,
         output_dir: output.value || null,
       } });

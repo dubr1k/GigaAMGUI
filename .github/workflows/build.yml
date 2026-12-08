@@ -255,8 +255,17 @@ jobs:
           tests/test_download_models.py
           -q
 
+      - name: Build pinned TinyASR and TinyLID C ABI
+        uses: dtolnay/rust-toolchain@stable
+      - run: python packaging/tinyasr/build.py
+
       - name: Build (PyInstaller, portable spec)
         run: python -m PyInstaller packaging/gigaam_app_portable.spec --noconfirm
+
+      - name: Verify TinyASR online in frozen portable worker
+        shell: bash
+        timeout-minutes: 15
+        run: bash packaging/tinyasr/smoke.sh "${{ matrix.built }}" online "$RUNNER_TEMP/tinyasr-portable"
 
       - name: Verify new ONNX models in the frozen portable worker
         shell: bash
@@ -343,6 +352,7 @@ jobs:
           BIN="offline/${{ matrix.asset }}"
           chmod +x "$BIN" || true
           "$BIN" --offline-models-smoke
+          bash packaging/tinyasr/smoke.sh "$BIN" offline "$RUNNER_TEMP/tinyasr-portable"
 
       - name: Archive offline bundle (macOS/Linux)
         if: runner.os != 'Windows'
@@ -436,8 +446,48 @@ jobs:
       - name: Test macOS packaging configuration
         run: python -m pytest tests/test_macos_packaging_config.py tests/test_packaging_runtime_deps.py -q
 
+      - name: Setup Rust for pinned TinyASR/TinyLID
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
       - name: Build and verify full app bundle
         run: bash packaging/build_exe_mac.sh
+
+      - name: Verify TinyASR online in full app
+        shell: bash
+        timeout-minutes: 15
+        run: bash packaging/tinyasr/smoke.sh dist/GigaAMTranscriber.app/Contents/MacOS/GigaAMTranscriber online "$RUNNER_TEMP/tinyasr-app"
+
+      - name: Archive matching application and pinned library source
+        id: archive_source
+        shell: bash
+        run: |
+          SAFE_REF_NAME="${GITHUB_REF_NAME//\//-}"
+          ROOT="$(mktemp -d "$RUNNER_TEMP/gigaam-source.XXXXXX")"
+          mkdir -p "$ROOT/GigaAMGUI/corresponding-source" out
+          cp build/tinyasr/native/{tinyasr,tinylid}-source.tar.gz "$ROOT/GigaAMGUI/corresponding-source/"
+          (cd "$ROOT/GigaAMGUI/corresponding-source" && shasum -a 256 *-source.tar.gz > SHA256SUMS)
+          git archive --format=tar --prefix=GigaAMGUI/ HEAD > "$ROOT/source.tar"
+          tar -rf "$ROOT/source.tar" -C "$ROOT" GigaAMGUI/corresponding-source
+          ARCHIVE="out/GigaAMGUI-source-${SAFE_REF_NAME}.tar.gz"
+          gzip -c "$ROOT/source.tar" > "$ARCHIVE"
+          tar -tzf "$ARCHIVE" > "$ROOT/contents.txt"
+          grep -Fx "GigaAMGUI/licenses/TinyASR-distribution.md" "$ROOT/contents.txt"
+          grep -Fx "GigaAMGUI/licenses/Silero-VAD-MIT.txt" "$ROOT/contents.txt"
+          grep -Fx "GigaAMGUI/licenses/Whisper-MIT.txt" "$ROOT/contents.txt"
+          grep -Fx "GigaAMGUI/corresponding-source/tinyasr-source.tar.gz" "$ROOT/contents.txt"
+          grep -Fx "GigaAMGUI/corresponding-source/tinylid-source.tar.gz" "$ROOT/contents.txt"
+          echo "path=$ARCHIVE" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$ARCHIVE")" >> "$GITHUB_OUTPUT"
+
+      - name: Upload matching application and library source
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.archive_source.outputs.name }}
+          path: ${{ steps.archive_source.outputs.path }}
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Verify release version and archive full app
         id: archive
@@ -530,6 +580,7 @@ jobs:
               HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
               offline/GigaAMTranscriber.app/Contents/MacOS/GigaAMTranscriber \
               --offline-models-smoke
+          bash packaging/tinyasr/smoke.sh offline/GigaAMTranscriber.app/Contents/MacOS/GigaAMTranscriber offline "$RUNNER_TEMP/tinyasr-app"
 
           SAFE_REF_NAME="${GITHUB_REF_NAME//\//-}"
           ARCHIVE="out/GigaAMTranscriber-macos-app-offline-${SAFE_REF_NAME}.zip"
@@ -657,8 +708,18 @@ jobs:
       - name: Test macOS packaging configuration
         run: python -m pytest tests/test_macos_x86_64_packaging.py tests/test_packaging_runtime_deps.py -q
 
+      - name: Setup Rust for pinned TinyASR/TinyLID
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+
       - name: Build and verify Intel app bundle
         run: bash packaging/build_exe_mac_x86_64.sh
+
+      - name: Verify TinyASR online in Intel app
+        shell: bash
+        timeout-minutes: 15
+        run: bash packaging/tinyasr/smoke.sh dist/GigaAMTranscriber.app/Contents/MacOS/GigaAMTranscriber online "$RUNNER_TEMP/tinyasr-app"
 
       - name: Verify new ONNX models in the Intel app bundle
         shell: bash
@@ -700,6 +761,7 @@ jobs:
               HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
               offline/GigaAMTranscriber.app/Contents/MacOS/GigaAMTranscriber \
               --offline-models-smoke
+          bash packaging/tinyasr/smoke.sh offline/GigaAMTranscriber.app/Contents/MacOS/GigaAMTranscriber offline "$RUNNER_TEMP/tinyasr-app"
 
           SAFE_REF_NAME="${GITHUB_REF_NAME//\//-}"
           ARCHIVE="out/GigaAMTranscriber-macos-x86_64-app-offline-${SAFE_REF_NAME}.zip"
@@ -842,6 +904,7 @@ jobs:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$APP/Contents/Info.plist")" = "GigaAMLiquid.icns"
           test "$(/usr/libexec/PlistBuddy -c 'Print :GigaAMReleaseVersion' "$APP/Contents/Info.plist")" = "$VERSION"
           test "$(lipo -archs "$APP/Contents/MacOS/GigaAMLiquid")" = "arm64"
+          bash packaging/tinyasr/smoke.sh "$COMPANION" online "$RUNNER_TEMP/tinyasr-liquid"
           # Exercise the actual frozen worker on a cold cache for both new models.
           for model in v4_rnnt multilingual_v2_rnnt; do
             CACHE="${RUNNER_TEMP}/liquid-online-${model}-hf"
@@ -935,6 +998,7 @@ jobs:
           HF_HOME="${RUNNER_TEMP}/liquid-offline-smoke-hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
             python3 scripts/native_worker_smoke.py --live "$COMPANION" "$SMOKE_CLIP" "${RUNNER_TEMP}/liquid-offline-live-sessions"
 
+          bash packaging/tinyasr/smoke.sh "$COMPANION" offline "$RUNNER_TEMP/tinyasr-liquid"
           ARCHIVE="out/$OFFLINE_PRODUCT.zip"
           ditto -c -k --sequesterRsrc --keepParent "$ROOT" "$ARCHIVE"
           unzip -tq "$ARCHIVE"
@@ -995,6 +1059,7 @@ jobs:
                 "$COMPANION" tests/fixtures/liquid_smoke.wav "${RUNNER_TEMP}/liquid-full-${model}-${mode}-out"
             done
           done
+          bash packaging/tinyasr/smoke.sh "$COMPANION" offline "$RUNNER_TEMP/tinyasr-liquid-full"
           PREFIX="GigaAMLiquid-macos-arm64-full-offline-${SAFE_REF_NAME}.tar.gz.part"
           tar -C stage -czf - "$OFFLINE_PRODUCT" | split -b 1800000000 -d -a 3 - "out/$PREFIX"
           parts=(out/"$PREFIX"*)

@@ -112,14 +112,107 @@ def test_worker_utf8_output_is_decoded_under_non_utf8_locale(tmp_path, monkeypat
         + json.dumps({"type": "completed", "success": True}) + "\n"
     ).encode("utf-8")
     original_popen = subprocess.Popen
-    monkeypatch.setattr(subprocess, "_text_encoding", lambda: "cp1252")
-    monkeypatch.setattr(
-        native_worker_smoke.subprocess,
-        "Popen",
-        lambda _args, **kwargs: original_popen(
+    def popen_with_non_utf8_locale(_args, **kwargs):
+        # Python 3.10 defaults to the text wrapper's "locale" encoding, while
+        # later versions resolve it in subprocess. Emulate both at the public
+        # boundary, preserving any explicitly requested encoding.
+        if kwargs.get("encoding") is None:
+            kwargs["encoding"] = "cp1252"
+        return original_popen(
             [sys.executable, "-c", f"import sys; sys.stdin.readline(); sys.stdout.buffer.write({lines!r}); sys.stdout.flush()"],
             **kwargs,
-        ),
-    )
+        )
+
+    monkeypatch.setattr(native_worker_smoke.subprocess, "Popen", popen_with_non_utf8_locale)
     assert native_worker_smoke.run_smoke(tmp_path / "worker", clip, output) == 0
     assert "Привет" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize("live", [False, True])
+def test_cli_forwards_manual_language(tmp_path, monkeypatch, live):
+    companion = tmp_path / "worker"
+    clip = tmp_path / "clip.wav"
+    companion.touch()
+    clip.touch()
+    monkeypatch.setattr(native_worker_smoke.os, "access", lambda *_args: True)
+    calls = []
+
+    def run(*args, **kwargs):
+        calls.append(kwargs)
+        return 0
+
+    monkeypatch.setattr(native_worker_smoke, "run_smoke", run)
+    monkeypatch.setattr(native_worker_smoke, "run_live_smoke", run)
+    args = [str(companion), str(clip), str(tmp_path / "out"),
+            "--backend", "tinyasr", "--model", "tinyasr-en-ru-uk", "--language", "en"]
+    if live:
+        args.append("--live")
+    assert native_worker_smoke.main(args) == 0
+    assert calls == [{"backend": "tinyasr", "model": "tinyasr-en-ru-uk", "timeout": 600.0,
+                      "language": "en", **({"worker_args": ("--native-worker",)} if live else {})}]
+
+
+@pytest.mark.parametrize("live", [False, True])
+@pytest.mark.parametrize("detected,expected_status", [
+    (["ru", "en", "uk"], 0), (["ru", "en"], 1), (["ru", "en", "ru"], 1),
+])
+def test_auto_language_smoke_checks_real_language_metadata(tmp_path, monkeypatch, live, detected, expected_status):
+    class FakeProcess:
+        def __init__(self, events):
+            self.stdin = io.StringIO()
+            self.stdout = io.StringIO("".join(json.dumps(event) + "\n" for event in events))
+
+        def wait(self, timeout):
+            return 0
+
+    clip = Path("tests/fixtures/liquid_smoke.wav").resolve()
+    output = tmp_path / "output"
+    output.mkdir()
+    if live:
+        transcript = output / "transcript.txt"
+        transcript.write_text("speech", encoding="utf-8")
+        events = [
+            {"type": "live_final", "text": "speech", "language": language}
+            for language in detected
+        ] + [{"type": "live_stopped", "saved_files": [str(transcript)]}]
+    else:
+        (output / f"{clip.stem}.txt").write_text("speech", encoding="utf-8")
+        events = [{
+            "type": "completed", "success": True,
+            "results": [{"asr_language": "auto", "language": detected[0], "languages": detected}],
+        }]
+    monkeypatch.setattr(native_worker_smoke.subprocess, "Popen", lambda *_args, **_kwargs: FakeProcess(events))
+    run = native_worker_smoke.run_live_smoke if live else native_worker_smoke.run_smoke
+    assert run(tmp_path / "worker", clip, output, language="auto",
+               expected_languages=("ru", "en", "uk")) == expected_status
+
+
+@pytest.mark.parametrize("live,issue", [
+    (False, {"type": "error", "message": "ASR error"}),
+    (True, {"type": "error", "message": "ASR error"}),
+    (True, {"type": "live_capture_event", "kind": "overflow", "detail": "dropped samples"}),
+    (True, {"type": "live_status", "state": "failed", "failed_sources": ["mic"]}),
+])
+def test_worker_smoke_rejects_worker_errors_even_with_transcript(tmp_path, monkeypatch, live, issue):
+    class FakeProcess:
+        def __init__(self, events):
+            self.stdin = io.StringIO()
+            self.stdout = io.StringIO("".join(json.dumps(event) + "\n" for event in events))
+
+        def wait(self, timeout):
+            return 0
+
+    clip = Path("tests/fixtures/liquid_smoke.wav").resolve()
+    output = tmp_path / "output"
+    output.mkdir()
+    if live:
+        transcript = output / "transcript.txt"
+        transcript.write_text("speech", encoding="utf-8")
+        events = [issue, {"type": "live_final", "text": "speech"},
+                  {"type": "live_stopped", "saved_files": [str(transcript)]}]
+    else:
+        (output / f"{clip.stem}.txt").write_text("speech", encoding="utf-8")
+        events = [issue, {"type": "completed", "success": True}]
+    monkeypatch.setattr(native_worker_smoke.subprocess, "Popen", lambda *_args, **_kwargs: FakeProcess(events))
+    run = native_worker_smoke.run_live_smoke if live else native_worker_smoke.run_smoke
+    assert run(tmp_path / "worker", clip, output) == 1

@@ -100,6 +100,7 @@ docs/*
 !docs/RELEASE_NOTES_3.0.2.md
 !docs/RELEASE_NOTES_3.0.3.md
 !docs/RELEASE_NOTES_3.1.0.md
+!docs/RELEASE_NOTES_3.2.0.md
 
 # Rust build artifacts
 tui/target/
@@ -138,6 +139,9 @@ checkpoints/
 !licenses/Apache-2.0.txt
 !licenses/pyannote-community-NOTICES.txt
 !licenses/GigaAM-MIT.txt
+!licenses/TinyASR-GPL-3.0.txt
+!licenses/Silero-VAD-MIT.txt
+!licenses/Whisper-MIT.txt
 !requirements.txt
 !requirements-community.txt
 !requirements-tui.txt

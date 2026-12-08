@@ -101,6 +101,7 @@ rm -rf "dist/GigaAMTranscriber.app" "build/gigaam_app_mac_x86_64" "build/GigaAMT
 echo ""
 echo "[3/4] Сборка .app (может занять 5-20 минут)..."
 export PYTHONPATH="$(pwd)/pyinstaller_hooks${PYTHONPATH:+:$PYTHONPATH}"
+GIGAAM_TINYASR_TARGET=x86_64-apple-darwin "$PYTHON" packaging/tinyasr/build.py
 $PYTHON -m PyInstaller packaging/gigaam_app_mac_x86_64.spec --noconfirm
 
 echo ""
