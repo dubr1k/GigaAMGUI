@@ -816,3 +816,22 @@ def test_no_liquid_swift_source_is_git_ignored() -> None:
     assert sources
     result = subprocess.run(["git", "check-ignore", "--stdin"], input="\n".join(sources), capture_output=True, text=True)
     assert result.stdout.split() == []
+
+
+def test_liquid_branding_is_not_tied_to_asr_model_version() -> None:
+    source = _liquid_sources()
+    localization = (LIQUID_APP / "Localization.swift").read_text(encoding="utf-8")
+    assert 'label("GigaAM", size: 28' in source
+    assert 'window.title = "GigaAM"' in source
+    assert 'let appName = "GigaAM"' in source
+    assert 'label("GigaAM Transcriber", size: 22' in source
+    assert '"О приложении GigaAM": "About GigaAM"' in localization
+    assert '"Скрыть GigaAM": "Hide GigaAM"' in localization
+    assert '"Завершить GigaAM": "Quit GigaAM"' in localization
+    assert 'wrappedLabel("Транскрибация русской речи из аудио и видео на базе GigaAM."' in source
+    assert '"Транскрибация русской речи из аудио и видео на базе GigaAM.": "Russian speech transcription from audio and video, powered by GigaAM."' in localization
+
+    # Такая же шапка у Rust Liquid; название конкретной модели остаётся.
+    desktop = Path("desktop/ui/index.html").read_text(encoding="utf-8")
+    assert "<strong>GigaAM</strong>" in desktop
+    assert "GigaAM v3 E2E RNNT" in desktop

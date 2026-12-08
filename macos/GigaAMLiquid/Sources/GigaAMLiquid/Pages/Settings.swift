@@ -129,8 +129,8 @@ extension AppController {
             let releaseVersion = (Bundle.main.object(forInfoDictionaryKey: "GigaAMReleaseVersion") as? String)
                 ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
                 ?? "—"
-            body.addArrangedSubview(label("GigaAM v3 Transcriber", size: 22, weight: .medium, color: Palette.ink))
-            body.addArrangedSubview(wrappedLabel("Транскрибация русской речи из аудио и видео на базе GigaAM-v3.", size: 14, color: Palette.body))
+            body.addArrangedSubview(label("GigaAM Transcriber", size: 22, weight: .medium, color: Palette.ink))
+            body.addArrangedSubview(wrappedLabel("Транскрибация русской речи из аудио и видео на базе GigaAM.", size: 14, color: Palette.body))
             body.addArrangedSubview(divider())
             body.addArrangedSubview(settingsField("Версия приложения", control: label(releaseVersion, size: 15, color: Palette.ink)))
             body.addArrangedSubview(wrappedLabel("Импорт медиа, распознавание, live-захват и LLM используют встроенные Python-сервисы проекта; звук захватывает само приложение.", size: 13, color: Palette.body))
