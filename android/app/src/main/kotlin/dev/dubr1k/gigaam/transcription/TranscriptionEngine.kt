@@ -11,6 +11,8 @@ import dev.dubr1k.gigaam.core.asr.TranscriptionPipeline
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.VadDetector
 import dev.dubr1k.gigaam.core.asr.Vocabulary
+import dev.dubr1k.gigaam.core.diarization.Diarizer
+import dev.dubr1k.gigaam.core.diarization.withSpeakers
 import dev.dubr1k.gigaam.core.models.AsrModelKind
 import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
@@ -28,6 +30,10 @@ class TranscriptionEngine(
     context: Context,
     private val root: java.io.File,
     private val specProvider: () -> dev.dubr1k.gigaam.core.models.AsrModelSpec,
+    /** Включена ли диаризация: без моделей флаг ничего не даёт. */
+    private val diarizationEnabled: () -> Boolean = { false },
+    /** Пути к моделям диаризации, если они на диске. */
+    private val diarizationPaths: () -> Pair<String, String>? = { null },
 ) : AutoCloseable {
 
     private val decoder = PlatformAudioDecoder(context)
@@ -43,10 +49,30 @@ class TranscriptionEngine(
         // Модель могли сменить между файлами: старые сессии не должны
         // оставаться в памяти рядом с новыми.
         if (builtFor != specProvider().key) reset()
-        return (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, onProgress)
+        val transcript = (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, onProgress)
+        return withSpeakers(clip, transcript)
+    }
+
+    /**
+     * Диаризация идёт после распознавания: сначала текст с таймкодами, потом
+     * голоса. Если моделей нет или флаг выключен, возвращается исходный текст
+     * без подписей — распознавание от этого не страдает.
+     */
+    private fun withSpeakers(clip: AudioClip, transcript: Transcript): Transcript {
+        if (!diarizationEnabled()) return transcript
+        val paths = diarizationPaths() ?: return transcript
+
+        val speakerEngine = diarizer ?: Diarizer(
+            segmentationPath = paths.first,
+            embeddingPath = paths.second,
+        ).also { diarizer = it }
+
+        val turns = speakerEngine.diarize(clip.samples, clip.sampleRate)
+        return if (turns.isEmpty()) transcript else transcript.withSpeakers(turns)
     }
 
     private var builtFor: String? = null
+    private var diarizer: Diarizer? = null
 
     private fun buildPipeline(): TranscriptionPipeline {
         val spec = specProvider()
@@ -94,6 +120,8 @@ class TranscriptionEngine(
         vad = null
         pipeline = null
         builtFor = null
+        runCatching { diarizer?.close() }
+        diarizer = null
     }
 
     override fun close() = reset()

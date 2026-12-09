@@ -32,10 +32,19 @@ class ModelsScreenTest {
         state: ModelsState,
         onSelect: (String) -> Unit = {},
         onDownload: () -> Unit = {},
+        onDownloadDiarization: () -> Unit = {},
+        onDiarizationChange: (Boolean) -> Unit = {},
     ) {
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
-                ModelsScreen(state = state, onDownload = onDownload, onRetry = {}, onSelect = onSelect)
+                ModelsScreen(
+                    state = state,
+                    onDownload = onDownload,
+                    onRetry = {},
+                    onSelect = onSelect,
+                    onDownloadDiarization = onDownloadDiarization,
+                    onDiarizationChange = onDiarizationChange,
+                )
             }
         }
     }
@@ -102,6 +111,33 @@ class ModelsScreenTest {
 
         compose.onNodeWithText("Нет сети").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.models_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun speakerModelsOfferDownloadWhenMissing() {
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc", diarizationInstalled = false))
+
+        compose.onNodeWithText(context.getString(R.string.diarization_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.diarization_download)).assertIsDisplayed()
+    }
+
+    @Test
+    fun installedSpeakerModelsEnableTheSwitch() {
+        var enabled: Boolean? = null
+        setState(
+            ModelsState.Ready(
+                options(selected = "v3_ctc", installed = setOf("v3_ctc")),
+                selectedKey = "v3_ctc",
+                diarizationInstalled = true,
+                diarizationEnabled = false,
+            ),
+            onDiarizationChange = { enabled = it },
+        )
+
+        compose.onNodeWithText(context.getString(R.string.diarization_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.diarization_download)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.models_ready_selected, ModelCatalog.v3Ctc.title))
+            .assertIsDisplayed()
     }
 
     @Test

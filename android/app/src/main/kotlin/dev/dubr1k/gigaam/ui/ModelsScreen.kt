@@ -18,6 +18,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,6 +45,8 @@ fun ModelsScreen(
     onRetry: () -> Unit,
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onDownloadDiarization: () -> Unit = {},
+    onDiarizationChange: (Boolean) -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -76,6 +79,13 @@ fun ModelsScreen(
                         ModelCard(option, onSelect)
                     }
                 }
+
+                DiarizationCard(
+                    installed = state.diarizationInstalled,
+                    enabled = state.diarizationEnabled,
+                    onDownload = onDownloadDiarization,
+                    onChange = onDiarizationChange,
+                )
 
                 val selected = state.selected
                 if (selected.installed) {
@@ -133,6 +143,55 @@ fun ModelsScreen(
                 )
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.models_retry))
+                }
+            }
+        }
+    }
+}
+
+/** Диаризация: общая для всех моделей, поэтому отдельной карточкой. */
+@Composable
+private fun DiarizationCard(
+    installed: Boolean,
+    enabled: Boolean,
+    onDownload: () -> Unit,
+    onChange: (Boolean) -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.diarization_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.diarization_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = enabled && installed,
+                    onCheckedChange = onChange,
+                    enabled = installed,
+                )
+            }
+            if (!installed) {
+                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.diarization_download))
                 }
             }
         }

@@ -25,6 +25,13 @@
     <string name="models_ready_selected">Ready: %1$s</string>
     <string name="models_installed">%1$s · %2$s · downloaded</string>
     <string name="models_not_installed">%1$s · %2$s · not downloaded</string>
+    <string name="diarization_title">Speakers</string>
+    <string name="diarization_note">Who is speaking: pyannote segmentation and WeSpeaker embeddings, ~33 MB</string>
+    <string name="diarization_enable">Separate speakers</string>
+    <string name="diarization_requires_download">Download the speaker models first</string>
+    <string name="diarization_download">Download speaker models</string>
+    <string name="diarization_ready">Speaker models downloaded</string>
+
 
     <string name="journal_title">Journal</string>
     <string name="journal_count">Records: %1$d</string>

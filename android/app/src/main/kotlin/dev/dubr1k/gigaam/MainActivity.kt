@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.models.ModelVerifier
 import dev.dubr1k.gigaam.models.AsrModelPreferences
+import dev.dubr1k.gigaam.models.DiarizationPreferences
 import dev.dubr1k.gigaam.models.ModelDownloader
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.models.ModelsViewModel
@@ -66,6 +67,8 @@ class MainActivity : ComponentActivity() {
                             onDownload = modelsViewModel::download,
                             onRetry = modelsViewModel::refresh,
                             onSelect = modelsViewModel::select,
+                            onDownloadDiarization = modelsViewModel::downloadDiarization,
+                            onDiarizationChange = modelsViewModel::setDiarization,
                         )
                         return@Surface
                     }
@@ -144,6 +147,7 @@ class MainActivity : ComponentActivity() {
                 verifier = verifier,
                 downloader = ModelDownloader(verifier),
                 preferences = AsrModelPreferences(context),
+                diarization = DiarizationPreferences(context),
             ) as T
         }
     }

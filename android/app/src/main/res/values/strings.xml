@@ -25,6 +25,13 @@
     <string name="models_ready_selected">Готово: %1$s</string>
     <string name="models_installed">%1$s · %2$s · уже скачана</string>
     <string name="models_not_installed">%1$s · %2$s · не скачана</string>
+    <string name="diarization_title">Спикеры</string>
+    <string name="diarization_note">Кто говорит: сегментация pyannote и эмбеддинги WeSpeaker, ~33 МБ</string>
+    <string name="diarization_enable">Разделять спикеров</string>
+    <string name="diarization_requires_download">Сначала скачайте модели спикеров</string>
+    <string name="diarization_download">Скачать модели спикеров</string>
+    <string name="diarization_ready">Модели спикеров скачаны</string>
+
 
     <string name="journal_title">Журнал</string>
     <string name="journal_count">Записей: %1$d</string>

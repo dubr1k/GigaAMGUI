@@ -36,7 +36,10 @@ class ProductionTranscriptionViewModel(
                     } ?: error("Не удалось открыть файл для записи")
                 }
                 val preferences = dev.dubr1k.gigaam.models.AsrModelPreferences(application)
+                val diarization = dev.dubr1k.gigaam.models.DiarizationPreferences(application)
                 val modelsRoot = File(application.filesDir, "models")
+                val segmentation = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationSegmentation.name)
+                val embedding = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationEmbedding.name)
 
                 @Suppress("UNCHECKED_CAST")
                 return ProductionTranscriptionViewModel(
@@ -44,6 +47,14 @@ class ProductionTranscriptionViewModel(
                         context = application,
                         root = modelsRoot,
                         specProvider = preferences::spec,
+                        diarizationEnabled = { diarization.enabled },
+                        diarizationPaths = {
+                            if (segmentation.isFile && embedding.isFile) {
+                                segmentation.absolutePath to embedding.absolutePath
+                            } else {
+                                null
+                            }
+                        },
                     ),
                     history = history,
                     writeText = writeText,
