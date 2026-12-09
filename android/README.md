@@ -15,10 +15,12 @@ Android-клиент для транскрибации и диаризации �
 - чтение WAV (PCM 8/16/24/32, float 32/64) и приведение к 16 кГц —
   модуль `core/media`;
 - Silero VAD и сегментация речи с паритетом против `onnx-asr` — модуль
-  `core/asr`.
+  `core/asr`;
+- распознавание GigaAM v3 CTC (INT8) и сквозной пайплайн «аудио → текст с
+  таймкодами» — модуль `core/asr`.
 
-Дальше по плану: распознавание через ONNX Runtime (M2), диаризация и экспорт
-(M3), экраны очереди и результата (M4).
+Дальше по плану: приём видео и сжатых форматов через Media3, диаризация и
+экспорт (M3), экраны очереди и результата (M4).
 
 ## Что нужно для сборки
 
@@ -86,13 +88,17 @@ uv pip install --python /tmp/gigaam-ref/bin/python onnxruntime onnx-asr python-d
 с точностью 2e-3 в лог-домене, каналы у пола логарифма — только на
 разумность), вероятности VAD — до 1e-4, сегменты и регионы — точно.
 
-Тест Silero VAD требует модель (1,25 МБ, `istupakov/silero-vad-onnx`). Весов
-в репозитории нет, поэтому без переменной окружения тест помечается
-пропущенным, а не зелёным:
+Тесты VAD и распознавания требуют весов (в репозитории их нет), поэтому без
+переменных окружения помечаются пропущенными, а не зелёными:
 
 ```
-GIGAAM_VAD_MODEL=/path/silero_vad_16k_op15.onnx ./gradlew :core:asr:test
+GIGAAM_VAD_MODEL=/path/silero_vad_16k_op15.onnx \
+GIGAAM_CTC_MODEL=/path/v3_e2e_ctc.int8.onnx \
+GIGAAM_CTC_VOCAB=/path/v3_e2e_ctc_vocab.txt \
+./gradlew :core:asr:test
 ```
+
+Модели берутся из `istupakov/gigaam-v3-onnx` и `istupakov/silero-vad-onnx`.
 
 ## Устройство проекта
 

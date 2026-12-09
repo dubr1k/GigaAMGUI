@@ -17,6 +17,9 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core:features"))
+    implementation(project(":core:media"))
+
     // Только API ONNX Runtime: на устройстве придёт onnxruntime-android из :app,
     // в тестах — обычный onnxruntime с нативной частью под Linux.
     compileOnly(libs.onnxruntime)
@@ -32,6 +35,8 @@ tasks.test {
         events("passed", "failed", "skipped")
         showStandardStreams = true
     }
-    // Путь к модели VAD передаётся снаружи: весов в репозитории нет.
+    // Пути к весам передаются снаружи: моделей в репозитории нет.
     systemProperty("gigaam.vadModel", providers.environmentVariable("GIGAAM_VAD_MODEL").orNull ?: "")
+    systemProperty("gigaam.ctcModel", providers.environmentVariable("GIGAAM_CTC_MODEL").orNull ?: "")
+    systemProperty("gigaam.ctcVocab", providers.environmentVariable("GIGAAM_CTC_VOCAB").orNull ?: "")
 }
