@@ -4,6 +4,7 @@ import dev.dubr1k.gigaam.core.asr.RecognitionResult
 import dev.dubr1k.gigaam.core.asr.Recognizer
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
+import dev.dubr1k.gigaam.core.asr.TranscriptionListener
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -49,8 +50,17 @@ class TinyAsrEngine(
     /** Языки, которые знает модель: `en`, `ru`, `uk`. */
     fun version(): Int = TinyAsrNative.version()
 
-    /** Файл целиком: слова с таймкодами в порядке появления. */
-    fun words(samples: FloatArray, onProgress: ((Float) -> Unit)? = null): List<TinyWord> {
+    /**
+     * Файл целиком: слова с таймкодами в порядке появления.
+     *
+     * [onChunk] вызывается после каждой порции — по ней интерфейс показывает
+     * текст по мере разбора.
+     */
+    fun words(
+        samples: FloatArray,
+        onProgress: ((Float) -> Unit)? = null,
+        onChunk: ((List<TinyWord>) -> Unit)? = null,
+    ): List<TinyWord> {
         val file = TinyAsrNative.fileNew(models, samples, languages, beam)
         require(file != 0L) {
             "TinyASR не начал разбор: ${TinyAsrNative.lastError().ifBlank { "неизвестная причина" }}"
@@ -60,7 +70,11 @@ class TinyAsrEngine(
         try {
             while (true) {
                 val chunk = TinyAsrNative.fileNext(file) ?: break
-                collected += parseWords(chunk)
+                val words = parseWords(chunk)
+                if (words.isNotEmpty()) {
+                    collected += words
+                    onChunk?.invoke(collected)
+                }
                 onProgress?.invoke(TinyAsrNative.fileProgress(file))
             }
         } finally {
@@ -70,8 +84,25 @@ class TinyAsrEngine(
     }
 
     /** Реплики: слова склеиваются, пока пауза между ними меньше порога. */
-    fun transcribe(samples: FloatArray, durationSeconds: Double, onProgress: ((Double) -> Unit)? = null): Transcript {
-        val words = words(samples) { progress -> onProgress?.invoke(progress * durationSeconds) }
+    fun transcribe(
+        samples: FloatArray,
+        durationSeconds: Double,
+        listener: TranscriptionListener? = null,
+    ): Transcript {
+        var reported = 0
+        val words = words(
+            samples = samples,
+            onProgress = { progress -> listener?.onProgress(progress * durationSeconds) },
+            onChunk = { collected ->
+                // Отдаём только новые реплики: интерфейс не должен получать
+                // один и тот же текст повторно.
+                val replies = groupIntoReplies(collected)
+                for (index in reported until replies.size) {
+                    listener?.onSegment(replies[index])
+                }
+                reported = replies.size
+            },
+        )
         return Transcript(segments = groupIntoReplies(words), durationSeconds = durationSeconds)
     }
 
@@ -138,5 +169,5 @@ fun transcribeWithTinyAsr(
     engine: TinyAsrEngine,
     samples: FloatArray,
     sampleRate: Int,
-    onProgress: ((Double) -> Unit)? = null,
-): Transcript = engine.transcribe(samples, samples.size.toDouble() / sampleRate, onProgress)
+    listener: TranscriptionListener? = null,
+): Transcript = engine.transcribe(samples, samples.size.toDouble() / sampleRate, listener)

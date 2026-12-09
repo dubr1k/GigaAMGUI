@@ -7,6 +7,7 @@ import dev.dubr1k.gigaam.core.asr.GigaAmCtcRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmRnntRecognizer
 import dev.dubr1k.gigaam.core.asr.Recognizer
 import dev.dubr1k.gigaam.core.asr.SileroVad
+import dev.dubr1k.gigaam.core.asr.TranscriptionListener
 import dev.dubr1k.gigaam.core.asr.TranscriptionPipeline
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.VadDetector
@@ -46,16 +47,16 @@ class TranscriptionEngine(
     fun decode(uri: Uri): AudioClip = decoder.decode(uri)
 
     @Synchronized
-    fun transcribe(clip: AudioClip, onProgress: (Double) -> Unit): Transcript {
+    fun transcribe(clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
         // Модель могли сменить между файлами: старые сессии не должны
         // оставаться в памяти рядом с новыми.
         val spec = specProvider()
         if (builtFor != spec.key) reset()
 
         val transcript = if (spec.kind == AsrModelKind.TINY_ASR) {
-            transcribeTiny(clip, onProgress)
+            transcribeTiny(clip, listener)
         } else {
-            (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, onProgress)
+            (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, listener)
         }
         return withSpeakers(clip, transcript)
     }
@@ -64,7 +65,7 @@ class TranscriptionEngine(
      * TinyASR идёт мимо общего пайплайна: он работает по звуку и сам режет
      * файл по тишине и концам реплик, поэтому признаки ему не нужны.
      */
-    private fun transcribeTiny(clip: AudioClip, onProgress: (Double) -> Unit): Transcript {
+    private fun transcribeTiny(clip: AudioClip, listener: TranscriptionListener?): Transcript {
         val models = ModelStore(root, specProvider())
         val missing = models.missing()
         check(missing.isEmpty()) {
@@ -81,7 +82,7 @@ class TranscriptionEngine(
         }
 
         val duration = clip.samples.size.toDouble() / clip.sampleRate
-        return engine.transcribe(clip.samples, duration, onProgress)
+        return engine.transcribe(clip.samples, duration, listener)
     }
 
     /**

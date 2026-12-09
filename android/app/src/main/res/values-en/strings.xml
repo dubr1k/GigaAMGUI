@@ -46,6 +46,13 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">SRT subtitles</string>
     <string name="format_vtt">VTT subtitles</string>
+    <string name="streaming_title">Show text as it arrives</string>
+    <string name="streaming_hint">Print replies while recognizing instead of waiting for the whole file</string>
+    <string name="queue_position">File %1$d of %2$d</string>
+    <string name="queue_done">Done %1$d of %2$d</string>
+    <string name="queue_failed">Failed: %1$s</string>
+    <string name="queue_partial_hint">Text will appear as it is recognized</string>
+    <string name="action_pick_files">Pick files</string>
     <string name="appearance_title">Appearance</string>
     <string name="appearance_hint">Accent colour for buttons, timecodes and highlights</string>
     <string name="appearance_dynamic">System colours</string>

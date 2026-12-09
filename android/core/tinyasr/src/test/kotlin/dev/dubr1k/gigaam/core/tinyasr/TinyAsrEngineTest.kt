@@ -114,4 +114,75 @@ class TinyAsrEngineTest {
         assertTrue("должна быть понятная ошибка, а не падение", error is IllegalArgumentException)
         println("ошибка: ${error?.message}")
     }
+
+    @Test
+    fun threadsDoNotChangeTheResult() {
+        assumeTrue("нужны библиотека и веса TinyASR", modelsPresent())
+
+        val clip = WavDecoder().decode(
+            checkNotNull(javaClass.classLoader?.getResourceAsStream("tinyasr/two_speakers.wav")) { "нет WAV" }
+                .use { it.readBytes() },
+        )
+        val samples = Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE).samples
+
+        fun textWith(threads: Int): Pair<String, Long> {
+            val started = System.nanoTime()
+            val text = TinyAsrEngine(
+                asrBytes = File(weights).readBytes(),
+                vadBytes = File(vadWeights).readBytes(),
+                threads = threads,
+            ).use { engine -> engine.words(samples).joinToString(" ") { it.text } }
+            return text to (System.nanoTime() - started) / 1_000_000
+        }
+
+        val (single, singleMillis) = textWith(1)
+        val (parallel, parallelMillis) = textWith(4)
+        println("время: 1 поток $singleMillis мс, 4 потока $parallelMillis мс")
+
+        // Многопоточность не должна менять текст: расходиться может только
+        // скорость. Пустой текст здесь означал бы, что потоки сломали разбор.
+        assertTrue("в однопоточном режиме есть текст: '$single'", single.isNotBlank())
+        assertEquals("потоки не меняют результат", single, parallel)
+        println("потоки: 1 → '$single', 4 → '$parallel'")
+    }
+
+    @Test
+    fun reportsSegmentsWhileWorking() {
+        assumeTrue("нужны библиотека и веса TinyASR", modelsPresent())
+
+        val clip = WavDecoder().decode(
+            checkNotNull(javaClass.classLoader?.getResourceAsStream("tinyasr/two_speakers.wav")) { "нет WAV" }
+                .use { it.readBytes() },
+        )
+        val samples = Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE).samples
+        val duration = samples.size.toDouble() / Resampler.TARGET_RATE
+
+        val streamed = mutableListOf<String>()
+        val progress = mutableListOf<Double>()
+
+        TinyAsrEngine(
+            asrBytes = File(weights).readBytes(),
+            vadBytes = File(vadWeights).readBytes(),
+            threads = 2,
+        ).use { engine ->
+            val listener = object : dev.dubr1k.gigaam.core.asr.TranscriptionListener {
+                override fun onProgress(processedSeconds: Double) {
+                    progress += processedSeconds
+                }
+
+                override fun onSegment(segment: dev.dubr1k.gigaam.core.asr.TranscriptSegment) {
+                    streamed += segment.text
+                }
+            }
+            engine.transcribe(samples, duration, listener)
+        }
+
+        assertTrue("слушатель должен получить реплики: $streamed", streamed.isNotEmpty())
+        assertTrue("прогресс должен расти: $progress", progress.isNotEmpty())
+        assertTrue(
+            "прогресс не выходит за длительность",
+            progress.all { it >= 0.0 && it <= duration + 0.5 },
+        )
+        println("на лету: $streamed")
+    }
 }

@@ -29,10 +29,23 @@ class AppearanceStore(context: Context) {
             preferences.edit().putBoolean(KEY_DYNAMIC, value).apply()
         }
 
+    /**
+     * Показывать распознанный текст по ходу обработки файла.
+     *
+     * По умолчанию включено: на длинном файле это единственный признак, что
+     * приложение не зависло.
+     */
+    var streaming: Boolean
+        get() = preferences.getBoolean(KEY_STREAMING, true)
+        set(value) {
+            preferences.edit().putBoolean(KEY_STREAMING, value).apply()
+        }
+
     private companion object {
         const val FILE = "appearance"
         const val KEY_ACCENT = "accent"
         const val KEY_DYNAMIC = "dynamic_color"
+        const val KEY_STREAMING = "streaming"
     }
 }
 

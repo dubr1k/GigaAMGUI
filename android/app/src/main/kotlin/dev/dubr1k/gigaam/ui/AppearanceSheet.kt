@@ -44,8 +44,10 @@ fun AppearanceSheet(
     accent: AccentPalette,
     dynamicColor: Boolean,
     dynamicAvailable: Boolean,
+    streaming: Boolean,
     onAccentChange: (AccentPalette) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
+    onStreamingChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -110,6 +112,29 @@ fun AppearanceSheet(
                     onCheckedChange = onDynamicChange,
                     enabled = dynamicAvailable,
                 )
+            }
+
+            HorizontalDivider()
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.streaming_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = stringResource(R.string.streaming_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(checked = streaming, onCheckedChange = onStreamingChange)
             }
         }
     }

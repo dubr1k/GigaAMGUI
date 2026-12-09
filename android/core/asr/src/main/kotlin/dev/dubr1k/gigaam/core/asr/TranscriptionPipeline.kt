@@ -21,10 +21,10 @@ class TranscriptionPipeline(
 ) {
 
     /**
-     * [onProgress] вызывается после каждого окна с концом обработанного
-     * участка в секундах — по нему экран показывает прогресс.
+     * [listener] получает прогресс и каждую готовую реплику — по ним экран
+     * показывает текст по мере распознавания.
      */
-    fun transcribe(clip: AudioClip, onProgress: ((Double) -> Unit)? = null): Transcript {
+    fun transcribe(clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
         val duration = clip.samples.size.toDouble() / clip.sampleRate
         if (clip.samples.isEmpty()) return Transcript(emptyList(), 0.0)
 
@@ -36,12 +36,14 @@ class TranscriptionPipeline(
             if (windowFeatures.isEmpty()) return@mapNotNull null
             val result = recognizer.recognize(windowFeatures)
             if (result.text.isBlank()) return@mapNotNull null
-            onProgress?.invoke(region.endSeconds)
-            TranscriptSegment(
+            val segment = TranscriptSegment(
                 startSeconds = region.startSeconds,
                 endSeconds = region.endSeconds,
                 text = result.text,
             )
+            listener?.onSegment(segment)
+            listener?.onProgress(region.endSeconds)
+            segment
         }
 
         return Transcript(segments, duration)

@@ -30,6 +30,7 @@ import dev.dubr1k.gigaam.models.ModelDownloader
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.models.ModelsViewModel
 import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
+import dev.dubr1k.gigaam.transcription.QueuedFile
 import dev.dubr1k.gigaam.ui.GigaAmApp
 import dev.dubr1k.gigaam.ui.ModelsScreen
 import dev.dubr1k.gigaam.ui.theme.AppearanceStore
@@ -51,6 +52,7 @@ class MainActivity : ComponentActivity() {
             val appearance = remember { AppearanceStore(this) }
             var accent by remember { mutableStateOf(appearance.accent) }
             var dynamicColor by remember { mutableStateOf(appearance.dynamicColor) }
+            var streaming by remember { mutableStateOf(appearance.streaming) }
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
             GigaAmTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamicColor, accent = accent) {
@@ -73,10 +75,14 @@ class MainActivity : ComponentActivity() {
                         return@Surface
                     }
 
+                    // Несколько файлов сразу: пользователь отмечает их в
+                    // системном выборе, дальше они идут очередью.
                     val picker = rememberLauncherForActivityResult(
-                        contract = ActivityResultContracts.OpenDocument(),
-                    ) { uri: Uri? ->
-                        if (uri != null) transcriptionViewModel.start(uri, displayName(uri))
+                        contract = ActivityResultContracts.OpenMultipleDocuments(),
+                    ) { uris: List<Uri> ->
+                        if (uris.isNotEmpty()) {
+                            transcriptionViewModel.start(uris.map { QueuedFile(it, displayName(it)) })
+                        }
                     }
 
                     var pendingFormat by remember { mutableStateOf<ExportFormat?>(null) }
@@ -93,6 +99,11 @@ class MainActivity : ComponentActivity() {
                         records = records,
                         opened = opened,
                         onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
+                        streaming = streaming,
+                        onStreamingChange = { enabled ->
+                            streaming = enabled
+                            appearance.streaming = enabled
+                        },
                         onOpenRecord = transcriptionViewModel::openRecord,
                         onDeleteRecord = transcriptionViewModel::deleteRecord,
                         onCloseRecord = transcriptionViewModel::closeRecord,

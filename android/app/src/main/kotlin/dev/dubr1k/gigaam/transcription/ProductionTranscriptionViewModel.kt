@@ -13,11 +13,13 @@ class ProductionTranscriptionViewModel(
     private val engine: TranscriptionEngine,
     history: HistoryStore,
     writeText: suspend (Uri, String) -> Unit,
+    streaming: () -> Boolean,
 ) : TranscriptionViewModel(
     decode = engine::decode,
     transcribe = engine::transcribe,
     history = history,
     writeText = writeText,
+    streaming = streaming,
 ) {
 
     override fun onCleared() {
@@ -58,6 +60,7 @@ class ProductionTranscriptionViewModel(
                     ),
                     history = history,
                     writeText = writeText,
+                    streaming = { dev.dubr1k.gigaam.ui.theme.AppearanceStore(application).streaming },
                 ) as T
             }
         }

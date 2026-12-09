@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -72,6 +74,8 @@ fun GigaAmApp(
     dynamicAvailable: Boolean = false,
     onAccentChange: (AccentPalette) -> Unit = {},
     onDynamicChange: (Boolean) -> Unit = {},
+    streaming: Boolean = true,
+    onStreamingChange: (Boolean) -> Unit = {},
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
 
@@ -128,13 +132,18 @@ fun GigaAmApp(
                 onExport = onExport,
                 onClose = onReset,
                 onDelete = null,
+                failed = state.failed,
+                completed = state.completed,
             )
 
             state is TranscriptionState.Decoding -> ProgressContent(
                 modifier = contentModifier,
                 title = stringResource(R.string.state_decoding),
                 fileName = state.fileName,
+                index = state.index,
+                total = state.total,
                 progress = null,
+                partial = state.partial,
                 onReset = onReset,
             )
 
@@ -142,7 +151,10 @@ fun GigaAmApp(
                 modifier = contentModifier,
                 title = stringResource(R.string.state_transcribing),
                 fileName = state.fileName,
+                index = state.index,
+                total = state.total,
                 progress = state.progress,
+                partial = state.partial,
                 onReset = onReset,
             )
 
@@ -163,8 +175,10 @@ fun GigaAmApp(
             accent = accent,
             dynamicColor = dynamicColor,
             dynamicAvailable = dynamicAvailable,
+            streaming = streaming,
             onAccentChange = onAccentChange,
             onDynamicChange = onDynamicChange,
+            onStreamingChange = onStreamingChange,
             onDismiss = { appearanceMenu = false },
         )
     }
@@ -175,7 +189,10 @@ private fun ProgressContent(
     modifier: Modifier,
     title: String,
     fileName: String,
+    index: Int,
+    total: Int,
     progress: Float?,
+    partial: String,
     onReset: () -> Unit,
 ) {
     Column(
@@ -189,6 +206,13 @@ private fun ProgressContent(
                 .fillMaxWidth()
                 .semantics { heading() },
         )
+        if (total > 1) {
+            Text(
+                text = stringResource(R.string.queue_position, index, total),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         Text(
             text = fileName,
             style = MaterialTheme.typography.bodyLarge,
@@ -208,11 +232,44 @@ private fun ProgressContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+
+        // Текст по ходу распознавания: в прокручиваемой области с меткой,
+        // чтобы длинная реплика не выталкивала кнопку отмены за экран.
+        if (partial.isNotBlank()) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .testTag(LIVE_TEXT_TAG),
+            ) {
+                LazyColumn(
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        Text(
+                            text = partial,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        } else if (progress != null) {
+            Text(
+                text = stringResource(R.string.queue_partial_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         TextButton(onClick = onReset) {
             Text(stringResource(R.string.action_cancel))
         }
     }
 }
+
+/** Метка области с текстом, который появляется по ходу распознавания. */
+const val LIVE_TEXT_TAG = "live-text"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -223,6 +280,8 @@ private fun ResultContent(
     onExport: (ExportFormat) -> Unit,
     onClose: () -> Unit,
     onDelete: (() -> Unit)?,
+    failed: List<String> = emptyList(),
+    completed: Int = 1,
 ) {
     val clipboard = LocalClipboardManager.current
     var exportMenu by remember { mutableStateOf(false) }
@@ -239,6 +298,23 @@ private fun ResultContent(
                 overflow = TextOverflow.MiddleEllipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (completed + failed.size > 1 && failed.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.queue_done, completed, completed + failed.size),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (failed.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.queue_failed, failed.joinToString(", ")),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Text(
                 text = stringResource(
                     R.string.result_summary,
