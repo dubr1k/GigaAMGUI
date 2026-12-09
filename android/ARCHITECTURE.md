@@ -357,10 +357,12 @@ Conformer с rotary attention и динамической длиной на эт
 
 ## 14. Сборка и выпуск
 
-Сборка — Gradle 9.x, JDK 21, AGP и Compose в последних стабильных версиях,
-зафиксированных в `gradle/libs.versions.toml`. `minSdk 28`, `targetSdk` и
-`compileSdk` — текущий стабильный уровень Android. Только `arm64-v8a`:
-x86_64 остаётся для эмулятора в debug.
+Сборка — Gradle 9.9.3 и JDK 21; AGP 9.5.3 сам подключает Kotlin, отдельный
+плагин `kotlin-android` в AGP 9 запрещён. `minSdk 28`, `targetSdk 36`,
+`compileSdk 36`: платформы `android-37` в индексе SDK нет, а Compose 1.12+ и
+`core` 1.19 требуют именно её, поэтому AndroidX зафиксирован на версиях под
+36 (Compose BOM 2026.06.01). Версии живут в `gradle/libs.versions.toml`.
+Только `arm64-v8a`: x86_64 остаётся для эмулятора в debug.
 
 Размер: `app-release.aab` без весов — ориентир 18–25 МБ (Compose, ORT, Media3,
 Room). Точно замерим на M0; если выйдет за 30 МБ, выносим через
