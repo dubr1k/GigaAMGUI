@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GigaAM GUI</string>
-    <string name="home_title">GigaAM GUI для Android</string>
-    <string name="home_body">Транскрибация и диаризация на устройстве. Экран в разработке: очередь файлов, результаты и настройки моделей появятся в следующих сборках.</string>
-    <string name="home_version">Версия %1$s</string>
+    <string name="empty_title">Расшифровка речи на устройстве</string>
+    <string name="empty_body">Выберите аудио или видео — запись останется на телефоне. Работает офлайн, кроме первой загрузки моделей.</string>
+    <string name="action_pick_file">Выбрать файл</string>
+    <string name="action_cancel">Отменить</string>
+    <string name="action_copy">Копировать текст</string>
+    <string name="action_another">Другой файл</string>
+    <string name="action_back">Вернуться</string>
+    <string name="state_decoding">Читаю файл</string>
+    <string name="state_transcribing">Распознаю речь</string>
+    <string name="state_failed">Не получилось</string>
+    <string name="progress_percent">Готово %1$d %%</string>
+    <string name="result_summary">Фрагментов: %1$d · длительность %2$d:%3$02d</string>
+    <string name="result_empty">Речь не найдена: в записи нет участков, похожих на голос.</string>
 </resources>
