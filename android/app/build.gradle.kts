@@ -15,6 +15,13 @@ android {
         targetSdk = 36
         versionCode = 3020000
         versionName = "3.2.0"
+
+        // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
+        // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте
+        // "x86_64" в список ниже.
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
