@@ -4,7 +4,10 @@ import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import dev.dubr1k.gigaam.core.models.ModelCatalog
+import dev.dubr1k.gigaam.models.ModelOption
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.ui.ModelsScreen
 import dev.dubr1k.gigaam.ui.formatSize
@@ -25,28 +28,68 @@ class ModelsScreenTest {
 
     private val context: Context = ApplicationProvider.getApplicationContext()
 
-    private fun setState(state: ModelsState) {
+    private fun setState(
+        state: ModelsState,
+        onSelect: (String) -> Unit = {},
+        onDownload: () -> Unit = {},
+    ) {
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
-                ModelsScreen(state = state, onDownload = {}, onRetry = {})
+                ModelsScreen(state = state, onDownload = onDownload, onRetry = {}, onSelect = onSelect)
             }
         }
     }
 
+    private fun options(selected: String = "v3_ctc", installed: Set<String> = emptySet()) =
+        ModelCatalog.models.map { spec ->
+            ModelOption(spec, installed = spec.key in installed, selected = spec.key == selected)
+        }
+
     @Test
-    fun neededStateShowsSizeAndDownloadButton() {
-        setState(ModelsState.Needed(totalBytes = 226_146_286L))
+    fun listShowsAllFourModelsWithNotes() {
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"))
 
         compose.onNodeWithText(context.getString(R.string.models_title)).assertIsDisplayed()
+        ModelCatalog.models.forEach { spec ->
+            compose.onNodeWithText(spec.title).assertIsDisplayed()
+        }
+        compose.onNodeWithText(ModelCatalog.v4Rnnt.note).assertIsDisplayed()
+    }
+
+    @Test
+    fun notInstalledSelectionShowsDownloadButton() {
+        setState(ModelsState.Ready(options(selected = "v4_rnnt"), selectedKey = "v4_rnnt"))
+
         compose.onNodeWithText(context.getString(R.string.models_download)).assertIsDisplayed()
+    }
+
+    @Test
+    fun installedSelectionOffersWorkInsteadOfDownload() {
+        setState(
+            ModelsState.Ready(
+                options(selected = "v4_rnnt", installed = setOf("v4_rnnt")),
+                selectedKey = "v4_rnnt",
+            ),
+        )
+
         compose.onNodeWithText(
-            context.getString(R.string.models_needed_body, "216 МБ"),
+            context.getString(R.string.models_ready_selected, ModelCatalog.v4Rnnt.title),
         ).assertIsDisplayed()
     }
 
     @Test
+    fun tappingModelAsksToSelectIt() {
+        var chosen: String? = null
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onSelect = { chosen = it })
+
+        compose.onNodeWithText(ModelCatalog.multilingualV2Rnnt.title).performClick()
+
+        assertEquals("multilingual_v2_rnnt", chosen)
+    }
+
+    @Test
     fun downloadingStateShowsPercent() {
-        setState(ModelsState.Downloading(downloadedBytes = 113_073_143L, totalBytes = 226_146_286L))
+        setState(ModelsState.Downloading("GigaAM v4", 113_073_143L, 226_146_286L))
 
         compose.onNodeWithText(
             context.getString(R.string.models_downloading, "108 МБ", "216 МБ"),

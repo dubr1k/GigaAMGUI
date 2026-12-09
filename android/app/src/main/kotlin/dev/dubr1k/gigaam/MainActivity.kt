@@ -24,6 +24,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.models.ModelVerifier
+import dev.dubr1k.gigaam.models.AsrModelPreferences
 import dev.dubr1k.gigaam.models.ModelDownloader
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.models.ModelsViewModel
@@ -58,11 +59,13 @@ class MainActivity : ComponentActivity() {
                     val records by transcriptionViewModel.records.collectAsStateWithLifecycle()
                     val opened by transcriptionViewModel.opened.collectAsStateWithLifecycle()
 
-                    if (models !is ModelsState.Ready) {
+                    val ready = models as? ModelsState.Ready
+                    if (ready == null || !ready.usable) {
                         ModelsScreen(
                             state = models,
                             onDownload = modelsViewModel::download,
                             onRetry = modelsViewModel::refresh,
+                            onSelect = modelsViewModel::select,
                         )
                         return@Surface
                     }
@@ -134,9 +137,14 @@ class MainActivity : ComponentActivity() {
     private class ModelsFactory(private val activity: ComponentActivity) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             val directory = File(activity.applicationContext.filesDir, "models")
+            val context = activity.applicationContext
             val verifier = ModelVerifier(directory)
             @Suppress("UNCHECKED_CAST")
-            return ModelsViewModel(verifier, ModelDownloader(verifier)) as T
+            return ModelsViewModel(
+                verifier = verifier,
+                downloader = ModelDownloader(verifier),
+                preferences = AsrModelPreferences(context),
+            ) as T
         }
     }
 }

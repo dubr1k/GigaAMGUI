@@ -2,29 +2,47 @@ package dev.dubr1k.gigaam.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.models.ModelOption
 import dev.dubr1k.gigaam.models.ModelsState
 
-/** Экран подготовки весов: пока моделей нет, распознавать нечем. */
+/**
+ * Экран моделей: выбор распознающей модели и её загрузка.
+ *
+ * Модели отличаются не только размером: CTC не ставит пунктуацию, RNN-T v4 её
+ * ставит, multilingual понимает 21 язык. Поэтому у каждой строки есть
+ * пояснение, а не только название.
+ */
 @Composable
 fun ModelsScreen(
     state: ModelsState,
     onDownload: () -> Unit,
     onRetry: () -> Unit,
+    onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -40,22 +58,48 @@ fun ModelsScreen(
                 .fillMaxWidth()
                 .semantics { heading() },
         )
+        Text(
+            text = stringResource(R.string.models_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
 
         when (state) {
             is ModelsState.Checking -> CircularProgressIndicator()
 
-            is ModelsState.Needed -> {
-                Text(
-                    text = stringResource(R.string.models_needed_body, formatSize(state.totalBytes)),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.models_download))
+            is ModelsState.Ready -> {
+                LazyColumn(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.options, key = { it.spec.key }) { option ->
+                        ModelCard(option, onSelect)
+                    }
+                }
+
+                val selected = state.selected
+                if (selected.installed) {
+                    Text(
+                        text = stringResource(R.string.models_ready_selected, selected.spec.title),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text(
+                        text = stringResource(R.string.models_needed_body, formatSize(selected.spec.files.sumOf { it.sizeBytes })),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(R.string.models_download))
+                    }
                 }
             }
 
             is ModelsState.Downloading -> {
+                Text(
+                    text = state.title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
                 LinearProgressIndicator(
                     progress = { state.progress },
                     modifier = Modifier.fillMaxWidth(),
@@ -76,11 +120,6 @@ fun ModelsScreen(
                 )
             }
 
-            is ModelsState.Ready -> Text(
-                text = stringResource(R.string.models_ready),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-
             is ModelsState.Failed -> {
                 Text(
                     text = stringResource(R.string.state_failed),
@@ -95,6 +134,57 @@ fun ModelsScreen(
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.models_retry))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelCard(option: ModelOption, onSelect: (String) -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (option.selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = option.selected) { onSelect(option.spec.key) },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(selected = option.selected, onClick = { onSelect(option.spec.key) })
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = option.spec.title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = option.spec.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        if (option.installed) R.string.models_installed else R.string.models_not_installed,
+                        option.spec.kindLabel,
+                        formatSize(option.spec.files.sumOf { it.sizeBytes }),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (option.installed) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
             }
         }
     }

@@ -21,6 +21,11 @@
     <string name="models_download_hint">Не закрывайте приложение: если прервать, загрузка продолжится с того же места.</string>
     <string name="models_ready">Модели готовы</string>
     <string name="models_retry">Попробовать снова</string>
+    <string name="models_subtitle">Модели отличаются языками и пунктуацией. Можно держать несколько и переключаться.</string>
+    <string name="models_ready_selected">Готово: %1$s</string>
+    <string name="models_installed">%1$s · %2$s · уже скачана</string>
+    <string name="models_not_installed">%1$s · %2$s · не скачана</string>
+
     <string name="journal_title">Журнал</string>
     <string name="journal_count">Записей: %1$d</string>
     <string name="record_meta">%1$s · %2$s · фрагментов: %3$d</string>

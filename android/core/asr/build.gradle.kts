@@ -39,4 +39,12 @@ tasks.test {
     systemProperty("gigaam.vadModel", providers.environmentVariable("GIGAAM_VAD_MODEL").orNull ?: "")
     systemProperty("gigaam.ctcModel", providers.environmentVariable("GIGAAM_CTC_MODEL").orNull ?: "")
     systemProperty("gigaam.ctcVocab", providers.environmentVariable("GIGAAM_CTC_VOCAB").orNull ?: "")
+    systemProperty("gigaam.mlModel", providers.environmentVariable("GIGAAM_ML_MODEL").orNull ?: "")
+    systemProperty("gigaam.mlVocab", providers.environmentVariable("GIGAAM_ML_VOCAB").orNull ?: "")
+    systemProperty("gigaam.v4Encoder", providers.environmentVariable("GIGAAM_V4_ENCODER").orNull ?: "")
+    systemProperty("gigaam.v4Advance", providers.environmentVariable("GIGAAM_V4_ADVANCE").orNull ?: "")
+    systemProperty("gigaam.v4Vocab", providers.environmentVariable("GIGAAM_V4_VOCAB").orNull ?: "")
+    systemProperty("gigaam.mlv2Encoder", providers.environmentVariable("GIGAAM_MLV2_ENCODER").orNull ?: "")
+    systemProperty("gigaam.mlv2Advance", providers.environmentVariable("GIGAAM_MLV2_ADVANCE").orNull ?: "")
+    systemProperty("gigaam.mlv2Vocab", providers.environmentVariable("GIGAAM_MLV2_VOCAB").orNull ?: "")
 }

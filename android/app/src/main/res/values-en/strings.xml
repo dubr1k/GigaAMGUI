@@ -21,6 +21,11 @@
     <string name="models_download_hint">Keep the app open: if the download breaks, it resumes where it stopped.</string>
     <string name="models_ready">Models are ready</string>
     <string name="models_retry">Try again</string>
+    <string name="models_subtitle">Models differ in languages and punctuation. You can keep several and switch.</string>
+    <string name="models_ready_selected">Ready: %1$s</string>
+    <string name="models_installed">%1$s · %2$s · downloaded</string>
+    <string name="models_not_installed">%1$s · %2$s · not downloaded</string>
+
     <string name="journal_title">Journal</string>
     <string name="journal_count">Records: %1$d</string>
     <string name="record_meta">%1$s · %2$s · segments: %3$d</string>

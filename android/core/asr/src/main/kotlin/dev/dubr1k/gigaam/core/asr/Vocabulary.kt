@@ -19,9 +19,19 @@ class Vocabulary(
     val size: Int get() = tokens.size
 
     /** Текст из последовательности индексов без blank-токенов. */
-    fun decode(indices: List<Int>): String = buildString {
+    fun decode(indices: List<Int>): String {
+        val withoutBlank = if (indices.any { it == blankIndex }) indices.filter { it != blankIndex } else indices
+        return render(withoutBlank)
+    }
+
+    /**
+     * Текст из готовых индексов: без фильтрации blank.
+     *
+     * Нужен RNN-T: там паддинг помечен −1 и уже отброшен, а последний индекс
+     * словаря — обычный токен, а не blank (у v4 последний кусок это ``.—``).
+     */
+    fun render(indices: List<Int>): String = buildString {
         for (index in indices) {
-            if (index == blankIndex) continue
             append(tokens.getOrElse(index) { "" })
         }
     }.replace(WORD_SEPARATOR, " ").trim()

@@ -6,7 +6,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.dubr1k.gigaam.core.history.HistoryStore
-import dev.dubr1k.gigaam.models.ModelStore
 import java.io.File
 
 /** ViewModel приложения: движок и журнал создаются один раз и живут с экраном. */
@@ -36,9 +35,16 @@ class ProductionTranscriptionViewModel(
                         stream.write(text.toByteArray(Charsets.UTF_8))
                     } ?: error("Не удалось открыть файл для записи")
                 }
+                val preferences = dev.dubr1k.gigaam.models.AsrModelPreferences(application)
+                val modelsRoot = File(application.filesDir, "models")
+
                 @Suppress("UNCHECKED_CAST")
                 return ProductionTranscriptionViewModel(
-                    engine = TranscriptionEngine(application, ModelStore(File(application.filesDir, "models"))),
+                    engine = TranscriptionEngine(
+                        context = application,
+                        root = modelsRoot,
+                        specProvider = preferences::spec,
+                    ),
                     history = history,
                     writeText = writeText,
                 ) as T
