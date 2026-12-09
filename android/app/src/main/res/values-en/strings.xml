@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GigaAM GUI</string>
+    <string name="home_title">GigaAM GUI for Android</string>
+    <string name="home_body">Transcription and diarization on device. This screen is under construction: the file queue, results and model settings arrive in later builds.</string>
+    <string name="home_version">Version %1$s</string>
+</resources>
