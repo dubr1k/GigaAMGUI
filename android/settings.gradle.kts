@@ -24,3 +24,4 @@ rootProject.name = "GigaAMGUI"
 
 include(":app")
 include(":core:features")
+include(":core:media")

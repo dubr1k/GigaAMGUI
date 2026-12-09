@@ -1,0 +1,22 @@
+{
+  "torch": "2.15.0+cpu",
+  "torchaudio": "2.11.1+cpu",
+  "numpy": "2.5.5",
+  "cases": {
+    "mono16k_pcm16": {
+      "samples": 19200
+    },
+    "mono16k_pcm24": {
+      "samples": 8000
+    },
+    "mono48k_float32": {
+      "samples": 38400
+    },
+    "stereo44k_mono": {
+      "samples": 44100
+    },
+    "stereo44k_resampled16k": {
+      "samples": 16000
+    }
+  }
+}
