@@ -14,4 +14,11 @@
     <string name="progress_percent">Готово %1$d %%</string>
     <string name="result_summary">Фрагментов: %1$d · длительность %2$d:%3$02d</string>
     <string name="result_empty">Речь не найдена: в записи нет участков, похожих на голос.</string>
+    <string name="models_title">Модели для распознавания</string>
+    <string name="models_needed_body">Нужно скачать модели: %1$s. После этого приложение работает без сети.</string>
+    <string name="models_download">Скачать модели</string>
+    <string name="models_downloading">Скачано %1$s из %2$s</string>
+    <string name="models_download_hint">Не закрывайте приложение: если прервать, загрузка продолжится с того же места.</string>
+    <string name="models_ready">Модели готовы</string>
+    <string name="models_retry">Попробовать снова</string>
 </resources>

@@ -14,4 +14,11 @@
     <string name="progress_percent">%1$d %% done</string>
     <string name="result_summary">Segments: %1$d · duration %2$d:%3$02d</string>
     <string name="result_empty">No speech found: the recording has no voice-like stretches.</string>
+    <string name="models_title">Recognition models</string>
+    <string name="models_needed_body">The models must be downloaded first: %1$s. After that the app works offline.</string>
+    <string name="models_download">Download models</string>
+    <string name="models_downloading">Downloaded %1$s of %2$s</string>
+    <string name="models_download_hint">Keep the app open: if the download breaks, it resumes where it stopped.</string>
+    <string name="models_ready">Models are ready</string>
+    <string name="models_retry">Try again</string>
 </resources>

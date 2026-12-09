@@ -56,6 +56,7 @@ dependencies {
     implementation(project(":core:features"))
     implementation(project(":core:media"))
     implementation(project(":core:asr"))
+    implementation(project(":core:models"))
     implementation(libs.onnxruntime.android)
 
     implementation(libs.androidx.core.ktx)
