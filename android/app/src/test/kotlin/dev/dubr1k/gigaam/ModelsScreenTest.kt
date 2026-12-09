@@ -3,12 +3,16 @@ package dev.dubr1k.gigaam
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.models.ModelOption
 import dev.dubr1k.gigaam.models.ModelsState
+import dev.dubr1k.gigaam.ui.MODELS_LIST_TAG
 import dev.dubr1k.gigaam.ui.ModelsScreen
 import dev.dubr1k.gigaam.ui.formatSize
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
@@ -55,14 +59,18 @@ class ModelsScreenTest {
         }
 
     @Test
-    fun listShowsAllFourModelsWithNotes() {
+    fun listShowsEveryModelWithNotes() {
         setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"))
 
         compose.onNodeWithText(context.getString(R.string.models_title)).assertIsDisplayed()
+
+        // Список прокручиваемый: до последней строки доходим прокруткой,
+        // иначе тест проверяет только то, что влезло на экран.
         ModelCatalog.models.forEach { spec ->
+            compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(spec.title))
             compose.onNodeWithText(spec.title).assertIsDisplayed()
+            compose.onNodeWithText(spec.note).assertIsDisplayed()
         }
-        compose.onNodeWithText(ModelCatalog.v4Rnnt.note).assertIsDisplayed()
     }
 
     @Test

@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,7 +73,9 @@ fun ModelsScreen(
 
             is ModelsState.Ready -> {
                 LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .testTag(MODELS_LIST_TAG),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(state.options, key = { it.spec.key }) { option ->
@@ -248,6 +251,9 @@ private fun ModelCard(option: ModelOption, onSelect: (String) -> Unit) {
         }
     }
 }
+
+/** Метка списка моделей: по ней тест прокручивает до нужной строки. */
+const val MODELS_LIST_TAG = "models-list"
 
 /** Размер в человеческом виде: 227 МБ, 1,2 ГБ. */
 fun formatSize(bytes: Long): String {

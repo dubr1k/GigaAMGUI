@@ -60,6 +60,7 @@ dependencies {
     implementation(project(":core:export"))
     implementation(project(":core:history"))
     implementation(project(":core:diarization"))
+    implementation(project(":core:tinyasr"))
     implementation(libs.onnxruntime.android)
 
     implementation(libs.androidx.core.ktx)

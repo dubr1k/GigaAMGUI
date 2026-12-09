@@ -14,6 +14,7 @@ import dev.dubr1k.gigaam.core.asr.Vocabulary
 import dev.dubr1k.gigaam.core.diarization.Diarizer
 import dev.dubr1k.gigaam.core.diarization.withSpeakers
 import dev.dubr1k.gigaam.core.models.AsrModelKind
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrEngine
 import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.models.ModelStore
@@ -48,9 +49,39 @@ class TranscriptionEngine(
     fun transcribe(clip: AudioClip, onProgress: (Double) -> Unit): Transcript {
         // Модель могли сменить между файлами: старые сессии не должны
         // оставаться в памяти рядом с новыми.
-        if (builtFor != specProvider().key) reset()
-        val transcript = (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, onProgress)
+        val spec = specProvider()
+        if (builtFor != spec.key) reset()
+
+        val transcript = if (spec.kind == AsrModelKind.TINY_ASR) {
+            transcribeTiny(clip, onProgress)
+        } else {
+            (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, onProgress)
+        }
         return withSpeakers(clip, transcript)
+    }
+
+    /**
+     * TinyASR идёт мимо общего пайплайна: он работает по звуку и сам режет
+     * файл по тишине и концам реплик, поэтому признаки ему не нужны.
+     */
+    private fun transcribeTiny(clip: AudioClip, onProgress: (Double) -> Unit): Transcript {
+        val models = ModelStore(root, specProvider())
+        val missing = models.missing()
+        check(missing.isEmpty()) {
+            "Не установлены модели TinyASR: ${missing.joinToString(", ") { it.name }}"
+        }
+
+        val engine = tinyAsr ?: TinyAsrEngine(
+            asrBytes = models.primary.readBytes(),
+            vadBytes = checkNotNull(models.extra) { "у TinyASR нет файла VAD" }.readBytes(),
+            threads = TINY_THREADS,
+        ).also {
+            tinyAsr = it
+            builtFor = specProvider().key
+        }
+
+        val duration = clip.samples.size.toDouble() / clip.sampleRate
+        return engine.transcribe(clip.samples, duration, onProgress)
     }
 
     /**
@@ -73,6 +104,7 @@ class TranscriptionEngine(
 
     private var builtFor: String? = null
     private var diarizer: Diarizer? = null
+    private var tinyAsr: TinyAsrEngine? = null
 
     private fun buildPipeline(): TranscriptionPipeline {
         val spec = specProvider()
@@ -83,7 +115,8 @@ class TranscriptionEngine(
                 "Скачайте их на экране моделей или скопируйте в ${models.ensureDirectory().absolutePath}"
         }
 
-        val vocabulary = Vocabulary.parse(models.vocabulary.readText())
+        val vocabularyFile = checkNotNull(models.vocabulary) { "у ${models.spec.title} нет словаря" }
+        val vocabulary = Vocabulary.parse(vocabularyFile.readText())
 
         val engine: Recognizer = when (spec.kind) {
             AsrModelKind.CTC -> GigaAmCtcRecognizer(models.primary.absolutePath, vocabulary)
@@ -94,6 +127,9 @@ class TranscriptionEngine(
                 vocabulary = vocabulary,
                 languageSlots = spec.languageSlots,
             )
+
+            // Сюда управление не доходит: TinyASR идёт отдельным путём и по признакам не работает.
+            AsrModelKind.TINY_ASR -> error("TinyASR распознаёт звук, а не признаки")
         }
         recognizer = engine
 
@@ -122,7 +158,14 @@ class TranscriptionEngine(
         builtFor = null
         runCatching { diarizer?.close() }
         diarizer = null
+        runCatching { tinyAsr?.close() }
+        tinyAsr = null
     }
 
     override fun close() = reset()
+
+    private companion object {
+        /** Столько потоков просит Rust-рантайм: на телефоне это big-кластер. */
+        const val TINY_THREADS = 4
+    }
 }
