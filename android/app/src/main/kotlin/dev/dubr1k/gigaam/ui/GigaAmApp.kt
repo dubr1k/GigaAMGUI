@@ -44,6 +44,7 @@ import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.transcription.TranscriptionState
+import dev.dubr1k.gigaam.ui.theme.AccentPalette
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
 
 /**
@@ -66,7 +67,14 @@ fun GigaAmApp(
     onCloseRecord: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    accent: AccentPalette = AccentPalette.Default,
+    dynamicColor: Boolean = false,
+    dynamicAvailable: Boolean = false,
+    onAccentChange: (AccentPalette) -> Unit = {},
+    onDynamicChange: (Boolean) -> Unit = {},
 ) {
+    var appearanceMenu by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -77,6 +85,15 @@ fun GigaAmApp(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                },
+                actions = {
+                    TextButton(onClick = { appearanceMenu = true }) {
+                        Text(
+                            text = "Aa",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 },
             )
         },
@@ -139,6 +156,17 @@ fun GigaAmApp(
                 modifier = contentModifier,
             )
         }
+    }
+
+    if (appearanceMenu) {
+        AppearanceSheet(
+            accent = accent,
+            dynamicColor = dynamicColor,
+            dynamicAvailable = dynamicAvailable,
+            onAccentChange = onAccentChange,
+            onDynamicChange = onDynamicChange,
+            onDismiss = { appearanceMenu = false },
+        )
     }
 }
 

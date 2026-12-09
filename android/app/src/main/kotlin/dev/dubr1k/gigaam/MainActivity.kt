@@ -1,6 +1,7 @@
 package dev.dubr1k.gigaam
 
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
@@ -9,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -28,6 +30,7 @@ import dev.dubr1k.gigaam.models.ModelsViewModel
 import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
 import dev.dubr1k.gigaam.ui.GigaAmApp
 import dev.dubr1k.gigaam.ui.ModelsScreen
+import dev.dubr1k.gigaam.ui.theme.AppearanceStore
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
 import java.io.File
 
@@ -43,7 +46,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            GigaAmTheme {
+            val appearance = remember { AppearanceStore(this) }
+            var accent by remember { mutableStateOf(appearance.accent) }
+            var dynamicColor by remember { mutableStateOf(appearance.dynamicColor) }
+            val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+            GigaAmTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamicColor, accent = accent) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val models by modelsViewModel.state.collectAsStateWithLifecycle()
                     val state by transcriptionViewModel.state.collectAsStateWithLifecycle()
@@ -83,6 +91,17 @@ class MainActivity : ComponentActivity() {
                         onDeleteRecord = transcriptionViewModel::deleteRecord,
                         onCloseRecord = transcriptionViewModel::closeRecord,
                         onReset = transcriptionViewModel::reset,
+                        accent = accent,
+                        dynamicColor = dynamicColor,
+                        dynamicAvailable = dynamicAvailable,
+                        onAccentChange = { palette ->
+                            accent = palette
+                            appearance.accent = palette
+                        },
+                        onDynamicChange = { enabled ->
+                            dynamicColor = enabled
+                            appearance.dynamicColor = enabled
+                        },
                         onExport = { format ->
                             val current = transcriptionViewModel.currentTranscript()
                             if (current != null) {

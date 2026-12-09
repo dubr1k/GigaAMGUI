@@ -34,5 +34,17 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">SRT subtitles</string>
     <string name="format_vtt">VTT subtitles</string>
+    <string name="appearance_title">Appearance</string>
+    <string name="appearance_hint">Accent colour for buttons, timecodes and highlights</string>
+    <string name="appearance_dynamic">System colours</string>
+    <string name="appearance_dynamic_hint">Use the wallpaper palette (Android 12+)</string>
+    <string name="appearance_dynamic_unavailable">Requires Android 12 or newer</string>
+    <string name="accent_lavender">Lavender</string>
+    <string name="accent_ocean">Ocean</string>
+    <string name="accent_emerald">Emerald</string>
+    <string name="accent_sunset">Sunset</string>
+    <string name="accent_cherry">Cherry</string>
+    <string name="accent_graphite">Graphite</string>
+
 
 </resources>

@@ -34,5 +34,17 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">Субтитры SRT</string>
     <string name="format_vtt">Субтитры VTT</string>
+    <string name="appearance_title">Оформление</string>
+    <string name="appearance_hint">Акцентный цвет кнопок, таймкодов и выделений</string>
+    <string name="appearance_dynamic">Цвета системы</string>
+    <string name="appearance_dynamic_hint">Взять палитру из обоев (Android 12+)</string>
+    <string name="appearance_dynamic_unavailable">Нужен Android 12 или новее</string>
+    <string name="accent_lavender">Лаванда</string>
+    <string name="accent_ocean">Океан</string>
+    <string name="accent_emerald">Изумруд</string>
+    <string name="accent_sunset">Закат</string>
+    <string name="accent_cherry">Вишня</string>
+    <string name="accent_graphite">Графит</string>
+
 
 </resources>
