@@ -57,6 +57,8 @@ dependencies {
     implementation(project(":core:media"))
     implementation(project(":core:asr"))
     implementation(project(":core:models"))
+    implementation(project(":core:export"))
+    implementation(project(":core:history"))
     implementation(libs.onnxruntime.android)
 
     implementation(libs.androidx.core.ktx)

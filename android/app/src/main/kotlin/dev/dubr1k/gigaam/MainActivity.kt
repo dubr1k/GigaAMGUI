@@ -1,0 +1,123 @@
+package dev.dubr1k.gigaam
+
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.CreationExtras
+import dev.dubr1k.gigaam.core.export.ExportFormat
+import dev.dubr1k.gigaam.core.models.ModelVerifier
+import dev.dubr1k.gigaam.models.ModelDownloader
+import dev.dubr1k.gigaam.models.ModelsState
+import dev.dubr1k.gigaam.models.ModelsViewModel
+import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
+import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.ui.ModelsScreen
+import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+
+    private val transcriptionViewModel: ProductionTranscriptionViewModel by viewModels {
+        ProductionTranscriptionViewModel.factory(this)
+    }
+
+    private val modelsViewModel: ModelsViewModel by viewModels { ModelsFactory(this) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        setContent {
+            GigaAmTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    val models by modelsViewModel.state.collectAsStateWithLifecycle()
+                    val state by transcriptionViewModel.state.collectAsStateWithLifecycle()
+                    val records by transcriptionViewModel.records.collectAsStateWithLifecycle()
+                    val opened by transcriptionViewModel.opened.collectAsStateWithLifecycle()
+
+                    if (models !is ModelsState.Ready) {
+                        ModelsScreen(
+                            state = models,
+                            onDownload = modelsViewModel::download,
+                            onRetry = modelsViewModel::refresh,
+                        )
+                        return@Surface
+                    }
+
+                    val picker = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument(),
+                    ) { uri: Uri? ->
+                        if (uri != null) transcriptionViewModel.start(uri, displayName(uri))
+                    }
+
+                    var pendingFormat by remember { mutableStateOf<ExportFormat?>(null) }
+                    val exportFile = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.CreateDocument("text/plain"),
+                    ) { uri: Uri? ->
+                        val format = pendingFormat
+                        if (uri != null && format != null) transcriptionViewModel.export(uri, format)
+                        pendingFormat = null
+                    }
+
+                    GigaAmApp(
+                        state = state,
+                        records = records,
+                        opened = opened,
+                        onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
+                        onOpenRecord = transcriptionViewModel::openRecord,
+                        onDeleteRecord = transcriptionViewModel::deleteRecord,
+                        onCloseRecord = transcriptionViewModel::closeRecord,
+                        onReset = transcriptionViewModel::reset,
+                        onExport = { format ->
+                            val current = transcriptionViewModel.currentTranscript()
+                            if (current != null) {
+                                val (fileName, _) = current
+                                val stem = fileName.substringBeforeLast('.', fileName)
+                                pendingFormat = format
+                                exportFile.launch(format.fileName(stem))
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    /** Имя файла для показа: провайдер может отдать своё, иначе берём последний сегмент пути. */
+    private fun displayName(uri: Uri): String {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) {
+                    val name = cursor.getString(index)
+                    if (!name.isNullOrBlank()) return name
+                }
+            }
+        }
+        return uri.lastPathSegment?.substringAfterLast('/') ?: "файл"
+    }
+
+    private class ModelsFactory(private val activity: ComponentActivity) : ViewModelProvider.Factory {
+        override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+            val directory = File(activity.applicationContext.filesDir, "models")
+            val verifier = ModelVerifier(directory)
+            @Suppress("UNCHECKED_CAST")
+            return ModelsViewModel(verifier, ModelDownloader(verifier)) as T
+        }
+    }
+}

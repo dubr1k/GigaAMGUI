@@ -21,4 +21,18 @@
     <string name="models_download_hint">Не закрывайте приложение: если прервать, загрузка продолжится с того же места.</string>
     <string name="models_ready">Модели готовы</string>
     <string name="models_retry">Попробовать снова</string>
+    <string name="journal_title">Журнал</string>
+    <string name="journal_count">Записей: %1$d</string>
+    <string name="record_meta">%1$s · %2$s · фрагментов: %3$d</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_export">Экспорт</string>
+    <string name="export_title">Куда выгрузить</string>
+    <string name="format_txt">Текст (.txt)</string>
+    <string name="format_txt_timecodes">Текст с таймкодами</string>
+    <string name="format_txt_diarize">Текст со спикерами</string>
+    <string name="format_txt_diarize_timecodes">Спикеры и таймкоды</string>
+    <string name="format_markdown">Markdown</string>
+    <string name="format_srt">Субтитры SRT</string>
+    <string name="format_vtt">Субтитры VTT</string>
+
 </resources>

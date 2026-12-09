@@ -1,0 +1,402 @@
+package dev.dubr1k.gigaam.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.core.asr.Transcript
+import dev.dubr1k.gigaam.core.asr.TranscriptSegment
+import dev.dubr1k.gigaam.core.export.ExportFormat
+import dev.dubr1k.gigaam.core.history.HistoryRecord
+import dev.dubr1k.gigaam.transcription.TranscriptionState
+import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+
+/**
+ * Корневой экран: журнал, текущая задача и открытая запись — три состояния
+ * одного экрана, без стека навигации.
+ *
+ * Вёрстка ничего не вычисляет и не ходит в систему: всё приходит параметрами,
+ * поэтому каждый экран проверяется тестом на хосте.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GigaAmApp(
+    state: TranscriptionState,
+    records: List<HistoryRecord>,
+    opened: HistoryRecord?,
+    onPickFile: () -> Unit,
+    onOpenRecord: (String) -> Unit,
+    onDeleteRecord: (String) -> Unit,
+    onExport: (ExportFormat) -> Unit,
+    onCloseRecord: () -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+            )
+        },
+        floatingActionButton = {
+            if (opened == null && state is TranscriptionState.Empty) {
+                ExtendedFloatingActionButton(
+                    onClick = onPickFile,
+                    text = { Text(stringResource(R.string.action_pick_file)) },
+                    icon = {},
+                )
+            }
+        },
+    ) { innerPadding ->
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(innerPadding)
+
+        when {
+            opened != null -> ResultContent(
+                modifier = contentModifier,
+                fileName = opened.fileName,
+                transcript = opened.toTranscript(),
+                onExport = onExport,
+                onClose = onCloseRecord,
+                onDelete = { onDeleteRecord(opened.id) },
+            )
+
+            state is TranscriptionState.Done -> ResultContent(
+                modifier = contentModifier,
+                fileName = state.fileName,
+                transcript = state.transcript,
+                onExport = onExport,
+                onClose = onReset,
+                onDelete = null,
+            )
+
+            state is TranscriptionState.Decoding -> ProgressContent(
+                modifier = contentModifier,
+                title = stringResource(R.string.state_decoding),
+                fileName = state.fileName,
+                progress = null,
+                onReset = onReset,
+            )
+
+            state is TranscriptionState.Transcribing -> ProgressContent(
+                modifier = contentModifier,
+                title = stringResource(R.string.state_transcribing),
+                fileName = state.fileName,
+                progress = state.progress,
+                onReset = onReset,
+            )
+
+            state is TranscriptionState.Failed -> FailureContent(contentModifier, state, onReset, onPickFile)
+
+            else -> JournalContent(
+                records = records,
+                onOpenRecord = onOpenRecord,
+                onDeleteRecord = onDeleteRecord,
+                onPickFile = onPickFile,
+                modifier = contentModifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressContent(
+    modifier: Modifier,
+    title: String,
+    fileName: String,
+    progress: Float?,
+    onReset: () -> Unit,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { heading() },
+        )
+        Text(
+            text = fileName,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = 2,
+            overflow = TextOverflow.MiddleEllipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (progress == null) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                CircularProgressIndicator()
+            }
+        } else {
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            Text(
+                text = stringResource(R.string.progress_percent, (progress * 100).toInt()),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        TextButton(onClick = onReset) {
+            Text(stringResource(R.string.action_cancel))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ResultContent(
+    modifier: Modifier,
+    fileName: String,
+    transcript: Transcript,
+    onExport: (ExportFormat) -> Unit,
+    onClose: () -> Unit,
+    onDelete: (() -> Unit)?,
+) {
+    val clipboard = LocalClipboardManager.current
+    var exportMenu by remember { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = fileName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(
+                    R.string.result_summary,
+                    transcript.segments.count { it.text.isNotBlank() },
+                    (transcript.durationSeconds / 60).toInt(),
+                    transcript.durationSeconds.toInt() % 60,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { clipboard.setText(AnnotatedString(transcript.text)) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.action_copy), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = { exportMenu = true },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.action_export), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.action_back), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (onDelete != null) {
+                    TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (transcript.segments.isEmpty()) {
+            Text(
+                text = stringResource(R.string.result_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(16.dp),
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(transcript.segments) { segment -> SegmentRow(segment) }
+            }
+        }
+    }
+
+    if (exportMenu) {
+        ModalBottomSheet(onDismissRequest = { exportMenu = false }) {
+            ExportMenu(
+                onSelect = { format ->
+                    exportMenu = false
+                    onExport(format)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExportMenu(onSelect: (ExportFormat) -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.export_title),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        HorizontalDivider()
+        ExportFormat.entries.forEach { format ->
+            TextButton(
+                onClick = { onSelect(format) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = stringResource(format.labelRes()),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Spacer(Modifier.heightIn(min = 24.dp))
+    }
+}
+
+/** Подписи форматов для меню выгрузки. */
+fun ExportFormat.labelRes(): Int = when (this) {
+    ExportFormat.TXT -> R.string.format_txt
+    ExportFormat.TXT_TIMECODES -> R.string.format_txt_timecodes
+    ExportFormat.TXT_DIARIZE -> R.string.format_txt_diarize
+    ExportFormat.TXT_DIARIZE_TIMECODES -> R.string.format_txt_diarize_timecodes
+    ExportFormat.MARKDOWN -> R.string.format_markdown
+    ExportFormat.SRT -> R.string.format_srt
+    ExportFormat.VTT -> R.string.format_vtt
+}
+
+@Composable
+private fun SegmentRow(segment: TranscriptSegment) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = buildString {
+                append(formatTime(segment.startSeconds))
+                append(" — ")
+                append(formatTime(segment.endSeconds))
+                segment.speaker?.let { append(" · $it") }
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = segment.text,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private fun formatTime(seconds: Double): String {
+    val total = seconds.toInt().coerceAtLeast(0)
+    return "%d:%02d".format(total / 60, total % 60)
+}
+
+@Composable
+private fun FailureContent(
+    modifier: Modifier,
+    state: TranscriptionState.Failed,
+    onReset: () -> Unit,
+    onPickFile: () -> Unit,
+) {
+    Column(
+        modifier = modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.state_failed),
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.error,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = state.fileName,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.MiddleEllipsis,
+        )
+        Text(
+            text = state.message,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.action_back))
+        }
+        OutlinedButton(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.action_pick_file))
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 411, heightDp = 891)
+@Composable
+private fun EmptyPreview() {
+    GigaAmTheme(dynamicColor = false) {
+        GigaAmApp(
+            state = TranscriptionState.Empty,
+            records = emptyList(),
+            opened = null,
+            onPickFile = {},
+            onOpenRecord = {},
+            onDeleteRecord = {},
+            onExport = {},
+            onCloseRecord = {},
+            onReset = {},
+        )
+    }
+}

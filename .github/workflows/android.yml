@@ -47,7 +47,7 @@ jobs:
         run: chmod +x ./gradlew
 
       - name: Модульные тесты и линтер
-        run: ./gradlew --no-daemon --stacktrace :core:features:test :core:media:test :core:asr:test :app:testDebugUnitTest :app:lintDebug
+        run: ./gradlew --no-daemon --stacktrace :core:features:test :core:media:test :core:asr:test :core:export:test :core:history:test :app:testDebugUnitTest :app:lintDebug
 
       - name: Отладочный APK
         run: ./gradlew --no-daemon --stacktrace :app:assembleDebug

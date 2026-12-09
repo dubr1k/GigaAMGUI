@@ -21,4 +21,18 @@
     <string name="models_download_hint">Keep the app open: if the download breaks, it resumes where it stopped.</string>
     <string name="models_ready">Models are ready</string>
     <string name="models_retry">Try again</string>
+    <string name="journal_title">Journal</string>
+    <string name="journal_count">Records: %1$d</string>
+    <string name="record_meta">%1$s · %2$s · segments: %3$d</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_export">Export</string>
+    <string name="export_title">Export as</string>
+    <string name="format_txt">Text (.txt)</string>
+    <string name="format_txt_timecodes">Text with timecodes</string>
+    <string name="format_txt_diarize">Text with speakers</string>
+    <string name="format_txt_diarize_timecodes">Speakers and timecodes</string>
+    <string name="format_markdown">Markdown</string>
+    <string name="format_srt">SRT subtitles</string>
+    <string name="format_vtt">VTT subtitles</string>
+
 </resources>
