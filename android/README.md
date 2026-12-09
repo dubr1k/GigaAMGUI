@@ -11,10 +11,14 @@ Android-клиент для транскрибации и диаризации �
 - каркас приложения: один экран, тема Material 3, динамические цвета;
 - сборка, линтер и тесты в CI;
 - признаки лог-мел (64 канала, 16 кГц) с паритетом против настоящего
-  `torchaudio` — модуль `core/features`.
+  `torchaudio` — модуль `core/features`;
+- чтение WAV (PCM 8/16/24/32, float 32/64) и приведение к 16 кГц —
+  модуль `core/media`;
+- Silero VAD и сегментация речи с паритетом против `onnx-asr` — модуль
+  `core/asr`.
 
-Дальше по плану: чтение аудио и VAD (M1), распознавание через ONNX Runtime
-(M2), диаризация и экспорт (M3), экраны очереди и результата (M4).
+Дальше по плану: распознавание через ONNX Runtime (M2), диаризация и экспорт
+(M3), экраны очереди и результата (M4).
 
 ## Что нужно для сборки
 
@@ -46,37 +50,49 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 Прогнать тесты, линтер и сборку:
 
 ```
-./gradlew :core:features:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+./gradlew :core:features:test :core:media:test :core:asr:test \
+  :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
 ```
 
 Отчёты: тесты — `*/build/reports/tests/`, находки линтера —
 `app/build/reports/lint-results-debug.html`.
 
-## Эталонные признаки
+## Тесты и эталоны
 
-`core/features` сверяется с признаками, посчитанными настоящим `torchaudio`
-по параметрам GigaAM. Эталоны лежат в
-`core/features/src/test/resources/fbank/` рядом с `manifest.json`; в тесте
-сверяются форма кадров, число мел-каналов и значения.
+Каждый модуль сверяется с эталоном, посчитанным настоящим инструментом:
+признаки — с `torchaudio`, VAD — с `onnx-asr`, ресемплинг — с `torchaudio`,
+разбор WAV — бит-в-бит с теми байтами, которые записала генерация. Эталоны
+лежат в `src/test/resources` соответствующего модуля.
 
-Пересобрать эталоны (нужны `torch` и `torchaudio` в отдельном окружении —
-системный Python и окружение Hermes для этого не годятся):
+Пересобрать эталоны (нужны `torch`, `torchaudio`, `onnx-asr` в отдельном
+окружении — системный Python и окружение Hermes для этого не годятся):
 
 ```
-uv venv /tmp/fbank-ref
-uv pip install --python /tmp/fbank-ref/bin/python \
+uv venv /tmp/gigaam-ref
+uv pip install --python /tmp/gigaam-ref/bin/python \
   --index-url https://download.pytorch.org/whl/cpu torch torchaudio numpy
-/tmp/fbank-ref/bin/python tools/generate_fbank_reference.py \
-  --out core/features/src/test/resources/fbank \
-  --wav ../tests/fixtures/liquid_smoke.wav
+uv pip install --python /tmp/gigaam-ref/bin/python onnxruntime onnx-asr python-dotenv
+
+/tmp/gigaam-ref/bin/python tools/generate_fbank_reference.py \
+  --out core/features/src/test/resources/fbank --wav ../tests/fixtures/liquid_smoke.wav
+/tmp/gigaam-ref/bin/python tools/generate_media_reference.py \
+  --out core/media/src/test/resources/media
+/tmp/gigaam-ref/bin/python tools/generate_vad_reference.py \
+  --wav ../tests/fixtures/liquid_smoke.wav --model /path/silero_vad_16k_op15.onnx \
+  --out core/asr/src/test/resources/vad --name single
 ```
 
-Скрипт печатает для каждого случая число сэмплов, кадров и мел-каналов.
+Допуски выбраны по смыслу: признаки сверяются двухуровнево (значимые каналы
+с точностью 2e-3 в лог-домене, каналы у пола логарифма — только на
+разумность), вероятности VAD — до 1e-4, сегменты и регионы — точно.
 
-Допуск в тесте двухуровневый: значимые каналы сверяются с точностью 2e-3 в
-лог-домене, каналы у нижнего пола логарифма — только на разумность. Эталон
-посчитан в float32, наш расчёт идёт в double, поэтому побитового совпадения
-не будет и не должно быть.
+Тест Silero VAD требует модель (1,25 МБ, `istupakov/silero-vad-onnx`). Весов
+в репозитории нет, поэтому без переменной окружения тест помечается
+пропущенным, а не зелёным:
+
+```
+GIGAAM_VAD_MODEL=/path/silero_vad_16k_op15.onnx ./gradlew :core:asr:test
+```
 
 ## Устройство проекта
 
@@ -88,13 +104,18 @@ android/
       ui/GigaAmApp.kt        корневой экран
       ui/theme/Theme.kt      Material 3, динамические цвета Android 12+
     src/test/kotlin/         тесты на JVM (Robolectric)
-  core/features/            лог-мел признаки, чистый JVM без Android
-  tools/                    генератор эталонных признаков
+  core/features/            лог-мел признаки, чистый JVM
+  core/media/               WAV, ресемплер до 16 кГц, чистый JVM
+  core/asr/                 Silero VAD и сегментация речи, чистый JVM
+  tools/                    генераторы эталонов
   gradle/libs.versions.toml  единственное место с версиями зависимостей
 ```
 
-Остальные модули движка появятся на следующих вехах: `core/media`
-(декодирование), `core/asr`, `core/diarization`, `core/export`.
+Модули движка работают на чистом JVM: ONNX Runtime подключается как API
+(`compileOnly` в модулях, `onnxruntime-android` в приложении), поэтому тесты
+идут на хосте, а на телефоне используется та же библиотека под Android.
+Остальные модули появятся на следующих вехах: `core/diarization`,
+`core/export`, `core/storage`.
 
 ## Ограничения текущей сборки
 
