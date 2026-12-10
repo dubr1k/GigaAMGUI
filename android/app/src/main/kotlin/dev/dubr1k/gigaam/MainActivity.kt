@@ -1,5 +1,7 @@
 package dev.dubr1k.gigaam
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.dubr1k.gigaam.core.export.ExportFormat
@@ -30,6 +33,9 @@ import dev.dubr1k.gigaam.models.ModelDownloader
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.models.ModelsViewModel
 import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
+import dev.dubr1k.gigaam.audio.MicrophoneRecorder
+import dev.dubr1k.gigaam.recording.RecordingState
+import dev.dubr1k.gigaam.recording.RecordingViewModel
 import dev.dubr1k.gigaam.transcription.QueuedFile
 import dev.dubr1k.gigaam.ui.GigaAmApp
 import dev.dubr1k.gigaam.ui.ModelsScreen
@@ -44,6 +50,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private val modelsViewModel: ModelsViewModel by viewModels { ModelsFactory(this) }
+
+    /** Каталог записей: приватный, чтобы диктофон не требовал разрешений на файлы. */
+    private val recordingsDir: File by lazy { File(filesDir, "recordings") }
+
+    private val recordingViewModel: RecordingViewModel by viewModels {
+        object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = RecordingViewModel(
+                recorder = MicrophoneRecorder(),
+                onRecorded = { file, name ->
+                    // Запись идёт в распознавание тем же путём, что и выбранные
+                    // файлы: та же очередь, тот же журнал.
+                    transcriptionViewModel.start(listOf(QueuedFile(Uri.fromFile(file), name, file)))
+                },
+            ) as T
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -91,6 +114,20 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val recording by recordingViewModel.state.collectAsStateWithLifecycle()
+
+                    // Микрофон — опасное разрешение: спрашиваем при первом нажатии,
+                    // а не при запуске приложения.
+                    val microphone = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.RequestPermission(),
+                    ) { granted ->
+                        if (granted) {
+                            recordingViewModel.start(recordingsDir)
+                        } else {
+                            recordingViewModel.reportError(getString(R.string.recording_permission_denied))
+                        }
+                    }
+
                     var pendingFormat by remember { mutableStateOf<ExportFormat?>(null) }
                     val exportFile = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.CreateDocument("text/plain"),
@@ -106,6 +143,24 @@ class MainActivity : ComponentActivity() {
                         opened = opened,
                         onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
                         onOpenModels = { modelsOpen = true },
+                        recording = recording,
+                        onRecord = {
+                            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) ==
+                                PackageManager.PERMISSION_GRANTED
+                            ) {
+                                recordingViewModel.start(recordingsDir)
+                            } else {
+                                microphone.launch(Manifest.permission.RECORD_AUDIO)
+                            }
+                        },
+                        onStopRecording = recordingViewModel::stop,
+                        onCancelRecording = {
+                            if (recording is RecordingState.Failed) {
+                                recordingViewModel.dismissError()
+                            } else {
+                                recordingViewModel.cancel()
+                            }
+                        },
                         streaming = streaming,
                         onStreamingChange = { enabled ->
                             streaming = enabled

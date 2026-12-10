@@ -22,8 +22,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-/** Файл, выбранный пользователем: адрес для чтения и имя для показа. */
-data class QueuedFile(val uri: Uri, val name: String)
+/**
+ * Файл в очереди: адрес для чтения и имя для показа.
+ *
+ * Запись диктофона приходит уже файлом в приватном каталоге: открывать её
+ * через `contentResolver` бессмысленно, а WAV читается напрямую.
+ */
+data class QueuedFile(val uri: Uri, val name: String, val file: java.io.File? = null)
 
 /**
  * Состояние приложения: журнал прошлых расшифровок, текущая задача и открытая
@@ -33,7 +38,7 @@ data class QueuedFile(val uri: Uri, val name: String)
  * поэтому поведение проверяется на хосте без телефона, MediaCodec и весов.
  */
 open class TranscriptionViewModel(
-    private val decode: suspend (Uri) -> AudioClip,
+    private val decode: suspend (QueuedFile) -> AudioClip,
     private val transcribe: suspend (AudioClip, TranscriptionListener?) -> Transcript,
     private val history: HistoryStore? = null,
     private val writeText: suspend (Uri, String) -> Unit = { _, _ -> },
@@ -95,7 +100,7 @@ open class TranscriptionViewModel(
                 )
 
                 try {
-                    val clip = withContext(background) { decode(file.uri) }
+                    val clip = withContext(background) { decode(file) }
                     if (clip.samples.isEmpty()) error("В файле нет звука")
 
                     val duration = clip.samples.size.toDouble() / clip.sampleRate

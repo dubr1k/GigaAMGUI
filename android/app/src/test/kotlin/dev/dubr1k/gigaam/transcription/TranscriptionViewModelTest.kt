@@ -67,7 +67,7 @@ class TranscriptionViewModelTest {
         streaming: () -> Boolean = { true },
         transcribe: suspend (AudioClip, TranscriptionListener?) -> Transcript,
     ) = TranscriptionViewModel(
-        decode = { uri -> files[uri.toString()] ?: error("нет такого файла") },
+        decode = { source -> files[source.uri.toString()] ?: error("нет такого файла") },
         transcribe = transcribe,
         history = history,
         streaming = streaming,

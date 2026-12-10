@@ -18,6 +18,7 @@ import dev.dubr1k.gigaam.core.models.AsrModelKind
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrEngine
 import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
+import dev.dubr1k.gigaam.core.media.WavDecoder
 import dev.dubr1k.gigaam.models.ModelStore
 
 /**
@@ -44,7 +45,18 @@ class TranscriptionEngine(
     private var pipeline: TranscriptionPipeline? = null
 
     @Synchronized
-    fun decode(uri: Uri): AudioClip = decoder.decode(uri)
+    /**
+     * Запись диктофона — это уже WAV 16 кГц моно, её не нужно прогонять через
+     * MediaExtractor: читаем заголовок и берём образцы как есть.
+     */
+    fun decode(source: QueuedFile): AudioClip {
+        val recorded = source.file
+        if (recorded == null) return decoder.decode(source.uri)
+
+        val clip = WavDecoder().decode(recorded.readBytes())
+        if (clip.sampleRate == Resampler.TARGET_RATE) return clip
+        return Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE)
+    }
 
     @Synchronized
     fun transcribe(clip: AudioClip, listener: TranscriptionListener? = null): Transcript {

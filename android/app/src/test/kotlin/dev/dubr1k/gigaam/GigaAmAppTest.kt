@@ -6,16 +6,21 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.ui.LIVE_TEXT_TAG
+import dev.dubr1k.gigaam.ui.RECORD_LEVEL_TAG
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -60,7 +65,7 @@ class GigaAmAppTest {
 
         compose.onNodeWithText(context.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.empty_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.action_pick_file)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_pick_files)).assertIsDisplayed()
     }
 
     @Test
@@ -174,5 +179,115 @@ class GigaAmAppTest {
         compose.onNodeWithText(context.getString(R.string.action_models)).performClick()
 
         assertEquals("кнопка должна открывать экран моделей", 1, opened)
+    }
+
+    @Test
+    fun emptyStateHasSinglePickButtonInBottomRightCorner() {
+        setState(TranscriptionState.Empty)
+
+        val files = context.getString(R.string.action_pick_files)
+        compose.onNodeWithText(files).assertIsDisplayed()
+        // Старая кнопка в теле экрана дублировала плавающую и уводила взгляд
+        // от журнала: её быть не должно.
+        compose.onNodeWithText(context.getString(R.string.action_pick_file)).assertDoesNotExist()
+
+        val bounds = compose.onNodeWithText(files).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        // Плавающая кнопка живёт в правом нижнем углу: прижимаем к обоим краям
+        // с допуском на отступы Scaffold.
+        val gapRight = root.right.value - bounds.right.value
+        val gapBottom = root.bottom.value - bounds.bottom.value
+        assertTrue("кнопка должна быть справа, зазор $gapRight", gapRight <= 32f)
+        assertTrue("кнопка должна быть снизу, зазор $gapBottom", gapBottom <= 32f)
+    }
+
+    @Test
+    fun recordButtonSitsNextToPickButtonAndStartsRecording() {
+        var started = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onRecord = { started += 1 },
+                )
+            }
+        }
+
+        val record = context.getString(R.string.action_record)
+        val files = context.getString(R.string.action_pick_files)
+        compose.onNodeWithText(record).assertIsDisplayed()
+        compose.onNodeWithText(files).assertIsDisplayed()
+
+        // Диктофон слева от выбора файла, оба — в правом нижнем углу.
+        val recordBounds = compose.onNodeWithText(record).getUnclippedBoundsInRoot()
+        val filesBounds = compose.onNodeWithText(files).getUnclippedBoundsInRoot()
+        assertTrue(
+            "диктофон должен быть левее выбора файла",
+            recordBounds.right.value <= filesBounds.left.value,
+        )
+
+        compose.onNodeWithText(record).performClick()
+        assertEquals("кнопка должна запускать запись", 1, started)
+    }
+
+    @Test
+    fun recordingScreenShowsTimerAndStopsRecording() {
+        var stopped = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    recording = RecordingState.Recording(fileName = "rec.wav", seconds = 67.0, level = 0.5f),
+                    onStopRecording = { stopped += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("1:07").assertIsDisplayed()
+        compose.onNodeWithTag(RECORD_LEVEL_TAG).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_stop_record)).performClick()
+        assertEquals("кнопка должна останавливать запись", 1, stopped)
+    }
+
+    @Test
+    fun recordingFailureOffersWayBack() {
+        var dismissed = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    recording = RecordingState.Failed("Микрофон занят"),
+                    onCancelRecording = { dismissed += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Микрофон занят").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_back)).performClick()
+        assertEquals("из ошибки записи должен быть выход", 1, dismissed)
     }
 }

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Диктофон: запись речи прямо в приложении. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- Единственная сетевая операция — первая загрузка весов. -->
     <uses-permission android:name="android.permission.INTERNET" />
 

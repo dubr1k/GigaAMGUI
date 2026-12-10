@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.history.HistoryRecord
+import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.theme.AccentPalette
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
@@ -77,6 +79,10 @@ fun GigaAmApp(
     streaming: Boolean = true,
     onStreamingChange: (Boolean) -> Unit = {},
     onOpenModels: () -> Unit = {},
+    onRecord: () -> Unit = {},
+    onStopRecording: () -> Unit = {},
+    onCancelRecording: () -> Unit = {},
+    recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
 
@@ -110,12 +116,25 @@ fun GigaAmApp(
             )
         },
         floatingActionButton = {
-            if (opened == null && state is TranscriptionState.Empty) {
-                ExtendedFloatingActionButton(
-                    onClick = onPickFile,
-                    text = { Text(stringResource(R.string.action_pick_file)) },
-                    icon = {},
-                )
+            if (opened == null && state is TranscriptionState.Empty && recording is RecordingState.Idle) {
+                // Обе кнопки живут в правом нижнем углу: диктофон — слева,
+                // выбор файла — крайняя правая. В теле экрана кнопок нет.
+                // Перегрузка с content вместо text+icon: пустая иконка
+                // оставляла место под себя и сдвигала надпись от центра.
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ExtendedFloatingActionButton(onClick = onRecord) {
+                        Text(
+                            text = stringResource(R.string.action_record),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    ExtendedFloatingActionButton(onClick = onPickFile) {
+                        Text(
+                            text = stringResource(R.string.action_pick_files),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
         },
     ) { innerPadding ->
@@ -124,6 +143,13 @@ fun GigaAmApp(
             .padding(innerPadding)
 
         when {
+            recording !is dev.dubr1k.gigaam.recording.RecordingState.Idle -> RecordScreen(
+                modifier = contentModifier,
+                state = recording,
+                onStop = onStopRecording,
+                onCancel = onCancelRecording,
+            )
+
             opened != null -> ResultContent(
                 modifier = contentModifier,
                 fileName = opened.fileName,
@@ -172,7 +198,6 @@ fun GigaAmApp(
                 records = records,
                 onOpenRecord = onOpenRecord,
                 onDeleteRecord = onDeleteRecord,
-                onPickFile = onPickFile,
                 modifier = contentModifier,
             )
         }
@@ -338,13 +363,25 @@ private fun ResultContent(
                     onClick = { clipboard.setText(AnnotatedString(transcript.text)) },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.action_copy), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = stringResource(R.string.action_copy),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 OutlinedButton(
                     onClick = { exportMenu = true },
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text(stringResource(R.string.action_export), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = stringResource(R.string.action_export),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
             Row(
@@ -352,7 +389,13 @@ private fun ResultContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 TextButton(onClick = onClose, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.action_back), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = stringResource(R.string.action_back),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 if (onDelete != null) {
                     TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
@@ -361,6 +404,8 @@ private fun ResultContent(
                             color = MaterialTheme.colorScheme.error,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
@@ -413,6 +458,7 @@ private fun ExportMenu(onSelect: (ExportFormat) -> Unit) {
                 Text(
                     text = stringResource(format.labelRes()),
                     style = MaterialTheme.typography.bodyLarge,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -487,10 +533,18 @@ private fun FailureContent(
             modifier = Modifier.fillMaxWidth(),
         )
         Button(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.action_back))
+            Text(
+                text = stringResource(R.string.action_back),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         OutlinedButton(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.action_pick_file))
+            Text(
+                text = stringResource(R.string.action_pick_files),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

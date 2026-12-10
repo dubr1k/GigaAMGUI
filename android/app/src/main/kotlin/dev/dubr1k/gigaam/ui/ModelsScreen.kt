@@ -111,7 +111,11 @@ fun ModelsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                        Text(stringResource(R.string.models_download))
+                        Text(
+                            text = stringResource(R.string.models_download),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -153,7 +157,11 @@ fun ModelsScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.models_retry))
+                    Text(
+                    text = stringResource(R.string.models_retry),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 }
             }
         }
@@ -202,7 +210,11 @@ private fun DiarizationCard(
             }
             if (!installed) {
                 Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.diarization_download))
+                    Text(
+                        text = stringResource(R.string.diarization_download),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }

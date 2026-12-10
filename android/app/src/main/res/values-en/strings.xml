@@ -46,6 +46,13 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">SRT subtitles</string>
     <string name="format_vtt">VTT subtitles</string>
+    <string name="action_record">Record</string>
+    <string name="recording_title">Recording from microphone</string>
+    <string name="recording_hint">Speak — the transcript appears after you stop</string>
+    <string name="recording_saving">Preparing the recording…</string>
+    <string name="recording_failed">Recording failed</string>
+    <string name="action_stop_record">Stop and transcribe</string>
+    <string name="recording_permission_denied">Recording needs microphone access</string>
     <string name="action_models">Models</string>
     <string name="action_back_to_files">To files</string>
     <string name="streaming_title">Show text as it arrives</string>
@@ -54,7 +61,7 @@
     <string name="queue_done">Done %1$d of %2$d</string>
     <string name="queue_failed">Failed: %1$s</string>
     <string name="queue_partial_hint">Text will appear as it is recognized</string>
-    <string name="action_pick_files">Pick files</string>
+    <string name="action_pick_files">Choose files</string>
     <string name="appearance_title">Appearance</string>
     <string name="appearance_hint">Accent colour for buttons, timecodes and highlights</string>
     <string name="appearance_dynamic">System colours</string>

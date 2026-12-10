@@ -98,6 +98,7 @@ class JournalScreenTest {
         setContent(TranscriptionState.Empty)
 
         compose.onNodeWithText(context.getString(R.string.empty_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.action_pick_file)).assertIsDisplayed()
+        // Кнопка одна — плавающая в правом нижнем углу.
+        compose.onNodeWithText(context.getString(R.string.action_pick_files)).assertIsDisplayed()
     }
 }
