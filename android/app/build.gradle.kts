@@ -15,8 +15,8 @@ android {
         targetSdk = 36
         // Номер вырос: Android не даёт поставить сборку с тем же кодом поверх
         // предыдущей, и отличить их на телефоне иначе нельзя.
-        versionCode = 3030000
-        versionName = "3.3.0"
+        versionCode = 3040000
+        versionName = "3.4.0"
 
         // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
         // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте
@@ -76,6 +76,7 @@ dependencies {
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

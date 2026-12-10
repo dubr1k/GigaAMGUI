@@ -53,6 +53,8 @@
     <string name="recording_failed">Recording failed</string>
     <string name="action_stop_record">Stop and transcribe</string>
     <string name="recording_permission_denied">Recording needs microphone access</string>
+    <string name="models_tiny_language">TinyASR language</string>
+    <string name="models_tiny_language_hint">Auto tries every language of the model (slower). Manual is faster and does not confuse close languages.</string>
     <string name="action_models">Models</string>
     <string name="action_back_to_files">To files</string>
     <string name="streaming_title">Show text as it arrives</string>

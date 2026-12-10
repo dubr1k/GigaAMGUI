@@ -11,7 +11,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
@@ -82,9 +86,23 @@ fun GigaAmApp(
     onRecord: () -> Unit = {},
     onStopRecording: () -> Unit = {},
     onCancelRecording: () -> Unit = {},
+    /** Назад: стрелка в панели и системный жест вызывают одно и то же. */
+    onBack: () -> Unit = {},
     recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
+
+    // Есть ли куда возвращаться: результат, запись, ошибка или работа.
+    val canGoBack = recording !is RecordingState.Idle ||
+        opened != null ||
+        state is TranscriptionState.Done ||
+        state is TranscriptionState.Failed ||
+        state is TranscriptionState.Decoding ||
+        state is TranscriptionState.Transcribing
+
+    // Системный жест «назад» и кнопка на панели делают одно и то же —
+    // так требует Android: приложение не должно заставлять искать кнопку.
+    androidx.activity.compose.BackHandler(enabled = canGoBack, onBack = onBack)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -96,6 +114,16 @@ fun GigaAmApp(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                },
+                navigationIcon = {
+                    if (canGoBack) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
+                        }
+                    }
                 },
                 actions = {
                     TextButton(onClick = onOpenModels) {
@@ -122,13 +150,28 @@ fun GigaAmApp(
                 // Перегрузка с content вместо text+icon: пустая иконка
                 // оставляла место под себя и сдвигала надпись от центра.
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ExtendedFloatingActionButton(onClick = onRecord) {
+                    // Явный акцент: по умолчанию плавающая кнопка берёт
+                    // primaryContainer, а он на тёмном фоне почти неотличим
+                    // от соседней палитры — выбор цвета выглядел как «ни на
+                    // что не влияет».
+                    val accentColor = MaterialTheme.colorScheme.primary
+                    val onAccent = MaterialTheme.colorScheme.onPrimary
+
+                    ExtendedFloatingActionButton(
+                        onClick = onRecord,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
                         Text(
                             text = stringResource(R.string.action_record),
                             textAlign = TextAlign.Center,
                         )
                     }
-                    ExtendedFloatingActionButton(onClick = onPickFile) {
+                    ExtendedFloatingActionButton(
+                        onClick = onPickFile,
+                        containerColor = accentColor,
+                        contentColor = onAccent,
+                    ) {
                         Text(
                             text = stringResource(R.string.action_pick_files),
                             textAlign = TextAlign.Center,
@@ -388,15 +431,7 @@ private fun ResultContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TextButton(onClick = onClose, modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.action_back),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                // «Назад» рисуется стрелкой в верхней панели — здесь её нет.
                 if (onDelete != null) {
                     TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
                         Text(
@@ -532,13 +567,6 @@ private fun FailureContent(
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = stringResource(R.string.action_back),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
         OutlinedButton(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.action_pick_files),

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -289,5 +290,60 @@ class GigaAmAppTest {
         compose.onNodeWithText("Микрофон занят").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.action_back)).performClick()
         assertEquals("из ошибки записи должен быть выход", 1, dismissed)
+    }
+
+    @Test
+    fun backArrowAppearsOnlyWhenThereIsSomewhereToGo() {
+        var backs = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onBack = { backs += 1 },
+                )
+            }
+        }
+
+        // На главном экране возвращаться некуда — стрелки нет.
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).assertDoesNotExist()
+    }
+
+    @Test
+    fun resultScreenHasBackArrowInsteadOfTextButton() {
+        var backs = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Done(
+                        fileName = "a.wav",
+                        transcript = Transcript(
+                            segments = listOf(TranscriptSegment(0.0, 1.0, "Реплика")),
+                            durationSeconds = 1.0,
+                        ),
+                    ),
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onBack = { backs += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
+        assertEquals("стрелка должна возвращать к журналу", 1, backs)
     }
 }

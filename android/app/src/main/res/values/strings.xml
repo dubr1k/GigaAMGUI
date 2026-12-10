@@ -29,6 +29,8 @@
     <string name="recording_failed">Запись не удалась</string>
     <string name="action_stop_record">Стоп и расшифровать</string>
     <string name="recording_permission_denied">Без доступа к микрофону запись невозможна</string>
+    <string name="models_tiny_language">Язык TinyASR</string>
+    <string name="models_tiny_language_hint">Авто — перебор языков модели (медленнее). Вручную — быстрее и не путает близкие языки.</string>
     <string name="action_models">Модели</string>
     <string name="action_back_to_files">К файлам</string>
     <string name="models_needed_body">Нужно скачать модели: %1$s. После этого приложение работает без сети.</string>

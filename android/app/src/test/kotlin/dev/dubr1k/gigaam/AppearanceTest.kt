@@ -139,4 +139,25 @@ class AppearanceTest {
 
         assertEquals("нажатие на палитру должно менять акцент", AccentPalette.EMERALD, chosen)
     }
+
+    @Test
+    fun themeRecalculatesWhenAccentChanges() {
+        val accentState = androidx.compose.runtime.mutableStateOf(AccentPalette.LAVENDER)
+        var primary = androidx.compose.ui.graphics.Color.Unspecified
+
+        compose.setContent {
+            GigaAmTheme(darkTheme = false, dynamicColor = false, accent = accentState.value) {
+                primary = MaterialTheme.colorScheme.primary
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(AccentPalette.LAVENDER.light, primary)
+
+        accentState.value = AccentPalette.OCEAN
+        compose.waitForIdle()
+
+        // Палитра должна пересобирать схему на лету: иначе выбор цвета
+        // сохраняется, но экран не меняется.
+        assertEquals("смена акцента обязана менять primary", AccentPalette.OCEAN.light, primary)
+    }
 }

@@ -2,22 +2,30 @@ package dev.dubr1k.gigaam.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,20 +33,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
 import dev.dubr1k.gigaam.models.ModelOption
 import dev.dubr1k.gigaam.models.ModelsState
 
 /**
- * Экран моделей: выбор распознающей модели и её загрузка.
+ * Экран моделей: выбор распознающей модели, диаризация и язык TinyASR.
  *
- * Модели отличаются не только размером: CTC не ставит пунктуацию, RNN-T v4 её
- * ставит, multilingual понимает 21 язык. Поэтому у каждой строки есть
- * пояснение, а не только название.
+ * Экран собран на [Scaffold] со своей верхней панелью: без неё контент уезжал
+ * под строку состояния (приложение работает edge-to-edge), и заголовок
+ * накладывался на системную полосу. Возврат — стрелкой, как в Material 3;
+ * текстовая кнопка «К файлам» из тела экрана убрана.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ModelsScreen(
     state: ModelsState,
@@ -50,118 +61,192 @@ fun ModelsScreen(
     onDiarizationChange: (Boolean) -> Unit = {},
     /** Возврат к файлам: null — экран показан как обязательный. */
     onBack: (() -> Unit)? = null,
+    tinyLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
+    onTinyLanguageChange: (TinyAsrLanguage) -> Unit = {},
 ) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.models_title),
-            style = MaterialTheme.typography.headlineSmall,
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.models_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back_to_files),
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .semantics { heading() },
-        )
-        Text(
-            text = stringResource(R.string.models_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.models_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
 
-        if (onBack != null) {
-            androidx.compose.material3.TextButton(onClick = onBack) {
-                Text(stringResource(R.string.action_back_to_files))
-            }
-        }
+            when (state) {
+                is ModelsState.Checking -> CircularProgressIndicator()
 
-        when (state) {
-            is ModelsState.Checking -> CircularProgressIndicator()
+                is ModelsState.Ready -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag(MODELS_LIST_TAG),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(state.options, key = { it.spec.key }) { option ->
+                            ModelCard(option, onSelect)
+                        }
 
-            is ModelsState.Ready -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag(MODELS_LIST_TAG),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(state.options, key = { it.spec.key }) { option ->
-                        ModelCard(option, onSelect)
+                        item {
+                            DiarizationCard(
+                                installed = state.diarizationInstalled,
+                                enabled = state.diarizationEnabled,
+                                onDownload = onDownloadDiarization,
+                                onChange = onDiarizationChange,
+                            )
+                        }
+
+                        item {
+                            LanguageCard(
+                                language = tinyLanguage,
+                                onChange = onTinyLanguageChange,
+                            )
+                        }
+
+                        item {
+                            val selected = state.selected
+                            if (selected.installed) {
+                                Text(
+                                    text = stringResource(R.string.models_ready_selected, selected.spec.title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.models_needed_body,
+                                            formatSize(selected.spec.files.sumOf { it.sizeBytes }),
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = stringResource(R.string.models_download),
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
-                DiarizationCard(
-                    installed = state.diarizationInstalled,
-                    enabled = state.diarizationEnabled,
-                    onDownload = onDownloadDiarization,
-                    onChange = onDiarizationChange,
-                )
+                is ModelsState.Downloading -> {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.models_downloading,
+                            formatSize(state.downloadedBytes),
+                            formatSize(state.totalBytes),
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.models_download_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-                val selected = state.selected
-                if (selected.installed) {
+                is ModelsState.Failed -> {
                     Text(
-                        text = stringResource(R.string.models_ready_selected, selected.spec.title),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        text = stringResource(R.string.state_failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
                     )
-                } else {
                     Text(
-                        text = stringResource(R.string.models_needed_body, formatSize(selected.spec.files.sumOf { it.sizeBytes })),
+                        text = state.message,
                         style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
                         Text(
-                            text = stringResource(R.string.models_download),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            text = stringResource(R.string.models_retry),
+                            textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
             }
+        }
+    }
+}
 
-            is ModelsState.Downloading -> {
-                Text(
-                    text = state.title,
-                    style = MaterialTheme.typography.titleMedium,
-                )
-                LinearProgressIndicator(
-                    progress = { state.progress },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.models_downloading,
-                        formatSize(state.downloadedBytes),
-                        formatSize(state.totalBytes),
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = stringResource(R.string.models_download_hint),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            is ModelsState.Failed -> {
-                Text(
-                    text = stringResource(R.string.state_failed),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
-                Text(
-                    text = state.message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                    text = stringResource(R.string.models_retry),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+/** Язык TinyASR: авто по умолчанию, три языка модели — вручную. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.models_tiny_language),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.models_tiny_language_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(TINY_LANGUAGE_TAG),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TinyAsrLanguage.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == language,
+                        onClick = { onChange(option) },
+                        label = { Text(option.title, maxLines = 1) },
+                    )
                 }
             }
         }
@@ -212,7 +297,7 @@ private fun DiarizationCard(
                 Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.diarization_download),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -274,6 +359,9 @@ private fun ModelCard(option: ModelOption, onSelect: (String) -> Unit) {
 
 /** Метка списка моделей: по ней тест прокручивает до нужной строки. */
 const val MODELS_LIST_TAG = "models-list"
+
+/** Метка ряда с выбором языка TinyASR. */
+const val TINY_LANGUAGE_TAG = "tiny-language"
 
 /** Размер в человеческом виде: 227 МБ, 1,2 ГБ. */
 fun formatSize(bytes: Long): String {

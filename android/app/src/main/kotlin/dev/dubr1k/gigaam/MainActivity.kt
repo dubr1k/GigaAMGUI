@@ -37,7 +37,9 @@ import dev.dubr1k.gigaam.audio.MicrophoneRecorder
 import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.recording.RecordingViewModel
 import dev.dubr1k.gigaam.transcription.QueuedFile
+import dev.dubr1k.gigaam.ui.BackAction
 import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.ui.backAction
 import dev.dubr1k.gigaam.ui.ModelsScreen
 import dev.dubr1k.gigaam.ui.theme.AppearanceStore
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
@@ -77,6 +79,8 @@ class MainActivity : ComponentActivity() {
             var dynamicColor by remember { mutableStateOf(appearance.dynamicColor) }
             var streaming by remember { mutableStateOf(appearance.streaming) }
             var modelsOpen by remember { mutableStateOf(false) }
+            val modelPreferences = remember { AsrModelPreferences(this) }
+            var tinyLanguage by remember { mutableStateOf(modelPreferences.tinyLanguage) }
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
             GigaAmTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamicColor, accent = accent) {
@@ -91,6 +95,12 @@ class MainActivity : ComponentActivity() {
 
                     // Экран моделей открывается и после установки: выбор модели
                     // и диаризация должны оставаться доступными.
+                    // На экране моделей системный жест тоже должен возвращать:
+                    // там нет основной панели, но правило то же.
+                    androidx.activity.compose.BackHandler(enabled = modelsOpen && !noModels) {
+                        modelsOpen = false
+                    }
+
                     if (noModels || modelsOpen) {
                         ModelsScreen(
                             state = models,
@@ -100,6 +110,11 @@ class MainActivity : ComponentActivity() {
                             onDownloadDiarization = modelsViewModel::downloadDiarization,
                             onDiarizationChange = modelsViewModel::setDiarization,
                             onBack = if (noModels) null else ({ modelsOpen = false }),
+                            tinyLanguage = tinyLanguage,
+                            onTinyLanguageChange = { chosen ->
+                                tinyLanguage = chosen
+                                modelPreferences.tinyLanguage = chosen
+                            },
                         )
                         return@Surface
                     }
@@ -143,6 +158,20 @@ class MainActivity : ComponentActivity() {
                         opened = opened,
                         onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
                         onOpenModels = { modelsOpen = true },
+                        onBack = {
+                            when (val action = backAction(modelsOpen, recording, opened != null, state)) {
+                                BackAction.CloseModels -> modelsOpen = false
+                                BackAction.CancelRecording ->
+                                    if (recording is RecordingState.Failed) {
+                                        recordingViewModel.dismissError()
+                                    } else {
+                                        recordingViewModel.cancel()
+                                    }
+                                BackAction.CloseRecord -> transcriptionViewModel.closeRecord()
+                                BackAction.ResetTranscription -> transcriptionViewModel.reset()
+                                BackAction.Exit -> Unit
+                            }
+                        },
                         recording = recording,
                         onRecord = {
                             if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) ==

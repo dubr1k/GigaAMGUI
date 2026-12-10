@@ -33,6 +33,8 @@ class TranscriptionEngine(
     context: Context,
     private val root: java.io.File,
     private val specProvider: () -> dev.dubr1k.gigaam.core.models.AsrModelSpec,
+    /** Язык TinyASR: null — автоопределение по языкам модели. */
+    private val tinyLanguage: () -> String? = { null },
     /** Включена ли диаризация: без моделей флаг ничего не даёт. */
     private val diarizationEnabled: () -> Boolean = { false },
     /** Пути к моделям диаризации, если они на диске. */
@@ -63,7 +65,9 @@ class TranscriptionEngine(
         // Модель могли сменить между файлами: старые сессии не должны
         // оставаться в памяти рядом с новыми.
         val spec = specProvider()
-        if (builtFor != spec.key) reset()
+        // Язык тоже часть конфигурации: смена требует новых моделей.
+        val language = tinyLanguage()
+        if (builtFor != spec.key || builtLanguage != language) reset()
 
         val transcript = if (spec.kind == AsrModelKind.TINY_ASR) {
             transcribeTiny(clip, listener)
@@ -84,13 +88,16 @@ class TranscriptionEngine(
             "Не установлены модели TinyASR: ${missing.joinToString(", ") { it.name }}"
         }
 
+        val language = tinyLanguage()
         val engine = tinyAsr ?: TinyAsrEngine(
             asrBytes = models.primary.readBytes(),
             vadBytes = checkNotNull(models.extra) { "у TinyASR нет файла VAD" }.readBytes(),
             threads = TINY_THREADS,
+            languages = language,
         ).also {
             tinyAsr = it
             builtFor = specProvider().key
+            builtLanguage = language
         }
 
         val duration = clip.samples.size.toDouble() / clip.sampleRate
@@ -118,6 +125,7 @@ class TranscriptionEngine(
     private var builtFor: String? = null
     private var diarizer: Diarizer? = null
     private var tinyAsr: TinyAsrEngine? = null
+    private var builtLanguage: String? = null
 
     private fun buildPipeline(): TranscriptionPipeline {
         val spec = specProvider()
@@ -173,6 +181,7 @@ class TranscriptionEngine(
         diarizer = null
         runCatching { tinyAsr?.close() }
         tinyAsr = null
+        builtLanguage = null
     }
 
     override fun close() = reset()

@@ -50,6 +50,7 @@ class ProductionTranscriptionViewModel(
                         root = modelsRoot,
                         specProvider = preferences::spec,
                         diarizationEnabled = { diarization.enabled },
+                        tinyLanguage = { preferences.tinyLanguage.code },
                         diarizationPaths = {
                             if (segmentation.isFile && embedding.isFile) {
                                 segmentation.absolutePath to embedding.absolutePath

@@ -147,6 +147,40 @@ class TinyAsrEngineTest {
     }
 
     @Test
+    fun honoursRequestedLanguage() {
+        assumeTrue("нужны библиотека и веса TinyASR", modelsPresent())
+
+        val clip = WavDecoder().decode(
+            checkNotNull(javaClass.classLoader?.getResourceAsStream("tinyasr/two_speakers.wav")) { "нет WAV" }
+                .use { it.readBytes() },
+        )
+        val samples = Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE).samples
+
+        fun textFor(language: String): String = TinyAsrEngine(
+            asrBytes = File(weights).readBytes(),
+            vadBytes = File(vadWeights).readBytes(),
+            threads = 2,
+            languages = language,
+        ).use { engine -> engine.words(samples).joinToString(" ") { it.text } }
+
+        val auto = TinyAsrEngine(
+            asrBytes = File(weights).readBytes(),
+            vadBytes = File(vadWeights).readBytes(),
+            threads = 2,
+            languages = null,
+        ).use { engine -> engine.words(samples).joinToString(" ") { it.text } }
+
+        val russian = textFor("ru")
+        val english = textFor("en")
+
+        // Явный язык не должен ломать распознавание: текст есть в обоих режимах.
+        assertTrue("русский режим дал текст: '$russian'", russian.isNotBlank())
+        assertTrue("английский режим дал текст: '$english'", english.isNotBlank())
+        assertTrue("авторежим дал текст: '$auto'", auto.isNotBlank())
+        println("языки: ru='$russian' en='$english' auto='$auto'")
+    }
+
+    @Test
     fun reportsSegmentsWhileWorking() {
         assumeTrue("нужны библиотека и веса TinyASR", modelsPresent())
 
