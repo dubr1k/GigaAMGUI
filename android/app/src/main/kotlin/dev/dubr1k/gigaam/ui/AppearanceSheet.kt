@@ -2,6 +2,7 @@ package dev.dubr1k.gigaam.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -155,6 +156,9 @@ private fun AccentOption(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clip(MaterialTheme.shapes.large)
+            // Semantics описывает кружок для экранного диктора, но клик
+            // обрабатывает clickable: без него палитра не выбиралась вовсе.
+            .clickable(onClick = onClick)
             .semantics {
                 contentDescription = label
                 this.selected = selected

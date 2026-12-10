@@ -76,6 +76,7 @@ fun GigaAmApp(
     onDynamicChange: (Boolean) -> Unit = {},
     streaming: Boolean = true,
     onStreamingChange: (Boolean) -> Unit = {},
+    onOpenModels: () -> Unit = {},
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
 
@@ -91,6 +92,13 @@ fun GigaAmApp(
                     )
                 },
                 actions = {
+                    TextButton(onClick = onOpenModels) {
+                        Text(
+                            text = stringResource(R.string.action_models),
+                            style = MaterialTheme.typography.labelLarge,
+                            maxLines = 1,
+                        )
+                    }
                     TextButton(onClick = { appearanceMenu = true }) {
                         Text(
                             text = "Aa",

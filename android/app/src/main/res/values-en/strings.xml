@@ -46,6 +46,8 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">SRT subtitles</string>
     <string name="format_vtt">VTT subtitles</string>
+    <string name="action_models">Models</string>
+    <string name="action_back_to_files">To files</string>
     <string name="streaming_title">Show text as it arrives</string>
     <string name="streaming_hint">Print replies while recognizing instead of waiting for the whole file</string>
     <string name="queue_position">File %1$d of %2$d</string>

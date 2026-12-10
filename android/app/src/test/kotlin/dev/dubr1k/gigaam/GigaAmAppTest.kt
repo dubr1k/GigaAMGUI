@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
@@ -14,6 +15,7 @@ import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.GigaAmApp
 import dev.dubr1k.gigaam.ui.LIVE_TEXT_TAG
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -146,5 +148,31 @@ class GigaAmAppTest {
 
         compose.onNodeWithText(context.getString(R.string.queue_done, 2, 3)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.queue_failed, "битый.wav")).assertIsDisplayed()
+    }
+
+    @Test
+    fun topBarOpensModelsScreen() {
+        var opened = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onOpenModels = { opened += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText(context.getString(R.string.action_models)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_models)).performClick()
+
+        assertEquals("кнопка должна открывать экран моделей", 1, opened)
     }
 }

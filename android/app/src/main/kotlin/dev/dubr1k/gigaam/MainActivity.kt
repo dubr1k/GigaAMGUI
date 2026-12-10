@@ -53,6 +53,7 @@ class MainActivity : ComponentActivity() {
             var accent by remember { mutableStateOf(appearance.accent) }
             var dynamicColor by remember { mutableStateOf(appearance.dynamicColor) }
             var streaming by remember { mutableStateOf(appearance.streaming) }
+            var modelsOpen by remember { mutableStateOf(false) }
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
             GigaAmTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamicColor, accent = accent) {
@@ -63,7 +64,11 @@ class MainActivity : ComponentActivity() {
                     val opened by transcriptionViewModel.opened.collectAsStateWithLifecycle()
 
                     val ready = models as? ModelsState.Ready
-                    if (ready == null || !ready.usable) {
+                    val noModels = ready == null || !ready.usable
+
+                    // Экран моделей открывается и после установки: выбор модели
+                    // и диаризация должны оставаться доступными.
+                    if (noModels || modelsOpen) {
                         ModelsScreen(
                             state = models,
                             onDownload = modelsViewModel::download,
@@ -71,6 +76,7 @@ class MainActivity : ComponentActivity() {
                             onSelect = modelsViewModel::select,
                             onDownloadDiarization = modelsViewModel::downloadDiarization,
                             onDiarizationChange = modelsViewModel::setDiarization,
+                            onBack = if (noModels) null else ({ modelsOpen = false }),
                         )
                         return@Surface
                     }
@@ -99,6 +105,7 @@ class MainActivity : ComponentActivity() {
                         records = records,
                         opened = opened,
                         onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
+                        onOpenModels = { modelsOpen = true },
                         streaming = streaming,
                         onStreamingChange = { enabled ->
                             streaming = enabled

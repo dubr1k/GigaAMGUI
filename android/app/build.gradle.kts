@@ -13,8 +13,10 @@ android {
         applicationId = "dev.dubr1k.gigaam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3020000
-        versionName = "3.2.0"
+        // Номер вырос: Android не даёт поставить сборку с тем же кодом поверх
+        // предыдущей, и отличить их на телефоне иначе нельзя.
+        versionCode = 3020001
+        versionName = "3.2.1"
 
         // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
         // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
@@ -105,5 +106,37 @@ class AppearanceTest {
         compose.onNodeWithText(context.getString(R.string.accent_lavender)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.accent_ocean)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.accent_graphite)).assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingPaletteReportsChosenAccent() {
+        var chosen: AccentPalette? = null
+
+        compose.setContent {
+            GigaAmTheme(darkTheme = true, dynamicColor = false, accent = AccentPalette.Default) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    accent = AccentPalette.Default,
+                    dynamicColor = false,
+                    dynamicAvailable = true,
+                    onAccentChange = { chosen = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Aa").performClick()
+        // Кружок палитры подписан для диктора: кликаем по подписи, а не по
+        // цвету — так тест не зависит от отрисовки.
+        compose.onNodeWithContentDescription(context.getString(R.string.accent_emerald)).performClick()
+
+        assertEquals("нажатие на палитру должно менять акцент", AccentPalette.EMERALD, chosen)
     }
 }

@@ -22,6 +22,8 @@
     <string name="result_summary">Фрагментов: %1$d · длительность %2$d:%3$02d</string>
     <string name="result_empty">Речь не найдена: в записи нет участков, похожих на голос.</string>
     <string name="models_title">Модели для распознавания</string>
+    <string name="action_models">Модели</string>
+    <string name="action_back_to_files">К файлам</string>
     <string name="models_needed_body">Нужно скачать модели: %1$s. После этого приложение работает без сети.</string>
     <string name="models_download">Скачать модели</string>
     <string name="models_downloading">Скачано %1$s из %2$s</string>

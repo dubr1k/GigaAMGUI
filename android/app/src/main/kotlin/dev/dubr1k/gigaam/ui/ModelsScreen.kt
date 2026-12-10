@@ -48,6 +48,8 @@ fun ModelsScreen(
     modifier: Modifier = Modifier,
     onDownloadDiarization: () -> Unit = {},
     onDiarizationChange: (Boolean) -> Unit = {},
+    /** Возврат к файлам: null — экран показан как обязательный. */
+    onBack: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -67,6 +69,12 @@ fun ModelsScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        if (onBack != null) {
+            androidx.compose.material3.TextButton(onClick = onBack) {
+                Text(stringResource(R.string.action_back_to_files))
+            }
+        }
 
         when (state) {
             is ModelsState.Checking -> CircularProgressIndicator()
