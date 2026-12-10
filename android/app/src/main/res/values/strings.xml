@@ -12,6 +12,7 @@
     <string name="state_transcribing">Распознаю речь</string>
     <string name="state_failed">Не получилось</string>
     <string name="progress_percent">Готово %1$d %%</string>
+    <string name="version_label">Версия %1$s</string>
     <string name="streaming_title">Показывать текст на лету</string>
     <string name="streaming_hint">Печатать реплики по мере распознавания, не дожидаясь конца файла</string>
     <string name="queue_position">Файл %1$d из %2$d</string>

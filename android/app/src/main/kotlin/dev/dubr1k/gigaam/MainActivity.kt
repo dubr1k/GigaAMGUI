@@ -82,6 +82,12 @@ class MainActivity : ComponentActivity() {
             val modelPreferences = remember { AsrModelPreferences(this) }
             var tinyLanguage by remember { mutableStateOf(modelPreferences.tinyLanguage) }
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val versionName = remember {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    packageManager.getPackageInfo(packageName, 0).versionName
+                }.getOrNull().orEmpty()
+            }
 
             GigaAmTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamicColor, accent = accent) {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -199,6 +205,7 @@ class MainActivity : ComponentActivity() {
                         onDeleteRecord = transcriptionViewModel::deleteRecord,
                         onCloseRecord = transcriptionViewModel::closeRecord,
                         onReset = transcriptionViewModel::reset,
+                        versionName = versionName,
                         accent = accent,
                         dynamicColor = dynamicColor,
                         dynamicAvailable = dynamicAvailable,

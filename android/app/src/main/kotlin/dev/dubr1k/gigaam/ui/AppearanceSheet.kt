@@ -1,6 +1,8 @@
 package dev.dubr1k.gigaam.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,13 +49,23 @@ fun AppearanceSheet(
     dynamicColor: Boolean,
     dynamicAvailable: Boolean,
     streaming: Boolean,
+    versionName: String = "",
     onAccentChange: (AccentPalette) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
     onStreamingChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+    // Полная высота сразу: половина шторки оставляла нижние настройки
+    // за пределами экрана, и они выглядели как отсутствующие.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        // Прокрутка: на невысоком экране низ шторки (переключатели и версия)
+        // иначе обрезается.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+        ) {
             Text(
                 text = stringResource(R.string.appearance_title),
                 style = MaterialTheme.typography.titleLarge,
@@ -136,6 +149,20 @@ fun AppearanceSheet(
                     )
                 }
                 Switch(checked = streaming, onCheckedChange = onStreamingChange)
+            }
+
+            // Номер сборки в интерфейсе: без него нельзя отличить новый APK от
+            // старого, а жалоба «ничего не изменилось» оказывается про установку.
+            if (versionName.isNotBlank()) {
+                Text(
+                    text = stringResource(R.string.version_label, versionName),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp, bottom = 20.dp),
+                )
             }
         }
     }

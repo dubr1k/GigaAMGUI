@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.GigaAmApp
@@ -159,5 +160,36 @@ class AppearanceTest {
         // Палитра должна пересобирать схему на лету: иначе выбор цвета
         // сохраняется, но экран не меняется.
         assertEquals("смена акцента обязана менять primary", AccentPalette.OCEAN.light, primary)
+    }
+
+    @Test
+    fun versionIsShownInSheet() {
+        compose.setContent {
+            GigaAmTheme(darkTheme = true, dynamicColor = false, accent = AccentPalette.Default) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    accent = AccentPalette.Default,
+                    dynamicColor = false,
+                    dynamicAvailable = true,
+                    versionName = "9.9.9",
+                )
+            }
+        }
+
+        compose.onNodeWithText("Aa").performClick()
+
+        // Без номера сборки жалоба «ничего не изменилось» неотличима от
+        // неустановленного APK.
+        compose.onNodeWithText(context.getString(R.string.version_label, "9.9.9"))
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

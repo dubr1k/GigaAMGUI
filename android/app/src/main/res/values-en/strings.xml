@@ -57,6 +57,7 @@
     <string name="models_tiny_language_hint">Auto tries every language of the model (slower). Manual is faster and does not confuse close languages.</string>
     <string name="action_models">Models</string>
     <string name="action_back_to_files">To files</string>
+    <string name="version_label">Version %1$s</string>
     <string name="streaming_title">Show text as it arrives</string>
     <string name="streaming_hint">Print replies while recognizing instead of waiting for the whole file</string>
     <string name="queue_position">File %1$d of %2$d</string>

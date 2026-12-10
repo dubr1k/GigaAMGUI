@@ -88,6 +88,8 @@ fun GigaAmApp(
     onCancelRecording: () -> Unit = {},
     /** Назад: стрелка в панели и системный жест вызывают одно и то же. */
     onBack: () -> Unit = {},
+    /** Номер сборки для шторки оформления. */
+    versionName: String = "",
     recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
@@ -252,6 +254,7 @@ fun GigaAmApp(
             dynamicColor = dynamicColor,
             dynamicAvailable = dynamicAvailable,
             streaming = streaming,
+            versionName = versionName,
             onAccentChange = onAccentChange,
             onDynamicChange = onDynamicChange,
             onStreamingChange = onStreamingChange,
