@@ -13,8 +13,8 @@ android {
         applicationId = "dev.dubr1k.gigaam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3040002
-        versionName = "3.4.2"
+        versionCode = 3050000
+        versionName = "3.5.0"
 
         // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
         // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте
