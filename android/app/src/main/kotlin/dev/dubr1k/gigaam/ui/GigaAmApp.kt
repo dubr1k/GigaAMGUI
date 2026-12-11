@@ -67,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -256,20 +257,26 @@ fun GigaAmApp(
                     // что не влияет».
                     val accentColor = MaterialTheme.colorScheme.primary
                     val onAccent = MaterialTheme.colorScheme.onPrimary
+                    val recordLabel = stringResource(R.string.action_record)
+                    val pickLabel = stringResource(R.string.action_pick_files)
 
-                    // Вариант text+icon: значок настоящий, поэтому надпись
-                    // стоит ровно, а не смещается пустым местом под иконку.
+                    // Надпись внутри ExtendedFloatingActionButton лежит под
+                    // clearAndSetSemantics, поэтому в дереве доступности у
+                    // кнопки своей подписи нет: TalkBack читал её как «кнопка».
+                    // contentDescription возвращает обеим кнопкам имя.
                     ExtendedFloatingActionButton(
                         onClick = onRecord,
+                        modifier = Modifier.semantics { contentDescription = recordLabel },
                         icon = { Icon(AppIcons.Mic, contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_record)) },
+                        text = { Text(recordLabel) },
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                     ExtendedFloatingActionButton(
                         onClick = onPickFile,
+                        modifier = Modifier.semantics { contentDescription = pickLabel },
                         icon = { Icon(AppIcons.FolderOpen, contentDescription = null) },
-                        text = { Text(stringResource(R.string.action_pick_files)) },
+                        text = { Text(pickLabel) },
                         containerColor = accentColor,
                         contentColor = onAccent,
                     )

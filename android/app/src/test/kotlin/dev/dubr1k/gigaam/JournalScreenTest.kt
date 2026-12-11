@@ -31,7 +31,7 @@ import org.robolectric.annotation.Config
 
 /** Журнал и меню выгрузки: проверяем, что записи видны и форматы предлагаются. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp")
+@Config(sdk = [34], qualifiers = "en-rUS-w411dp-h891dp")
 class JournalScreenTest {
 
     @get:Rule
@@ -159,8 +159,9 @@ class JournalScreenTest {
         setContent(TranscriptionState.Empty)
 
         compose.onNodeWithText(context.getString(R.string.empty_title)).assertIsDisplayed()
-        // Кнопка одна — плавающая в правом нижнем углу.
-        compose.onNodeWithText(context.getString(R.string.action_pick_files)).assertIsDisplayed()
+        // Кнопка одна — плавающая в правом нижнем углу; её надпись скрыта от
+        // семантики Material 3, поэтому ищем по имени доступности.
+        compose.onNodeWithContentDescription(context.getString(R.string.action_pick_files)).assertIsDisplayed()
     }
 
     @Test
@@ -310,12 +311,19 @@ class JournalScreenTest {
 
     @Test
     fun singleRowDeleteRequiresConfirmation() {
-        var deleted: String? = null
-        setContent(TranscriptionState.Empty, records = listOf(record), onDeleteRecord = { deleted = it })
+        val actions = mutableListOf<Pair<JournalAction, JournalSelection>>()
+        setContent(
+            TranscriptionState.Empty,
+            records = listOf(record),
+            onJournalAction = { action, selection -> actions += action to selection },
+        )
+        compose.onNodeWithTag("journal-select-${record.id}").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.journal_more_actions)).performClick()
         compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
-        assertEquals(null, deleted)
+        assertEquals(emptyList<Pair<JournalAction, JournalSelection>>(), actions)
+        compose.onNodeWithText(context.getString(R.string.journal_delete_text_message, 1, record.fileName)).assertIsDisplayed()
         compose.onNodeWithTag("journal-confirm-delete").performClick()
-        assertEquals(record.id, deleted)
+        assertEquals(JournalAction.DELETE to JournalSelection.Text(listOf(record)), actions.single())
     }
 
     @Test
@@ -350,7 +358,7 @@ class JournalScreenTest {
     }
 
     @Test
-    @Config(sdk = [34], qualifiers = "w320dp-h640dp")
+    @Config(sdk = [34], qualifiers = "en-rUS-w320dp-h640dp")
     fun contextualBarFitsNarrowScreenAndDeselectAllRestoresActions() {
         setContent(TranscriptionState.Empty, records = listOf(record))
         compose.onNodeWithTag("journal-select-${record.id}").performClick()
@@ -363,6 +371,6 @@ class JournalScreenTest {
         val selectBounds = select.getUnclippedBoundsInRoot()
         org.junit.Assert.assertTrue(countBounds.right <= selectBounds.left)
         select.performClick()
-        compose.onNodeWithText(context.getString(R.string.action_pick_files)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_pick_files)).assertIsDisplayed()
     }
 }

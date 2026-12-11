@@ -30,7 +30,7 @@ import org.robolectric.annotation.Config
 
 /** Экран проверяется во всех состояниях на JVM: без телефона и без моделей. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp")
+@Config(sdk = [34], qualifiers = "en-rUS-w411dp-h891dp")
 class GigaAmAppTest {
 
     @get:Rule
@@ -68,7 +68,7 @@ class GigaAmAppTest {
 
         compose.onNodeWithText(context.getString(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.empty_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.action_pick_files)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_pick_files)).assertIsDisplayed()
     }
 
     @Test
@@ -197,12 +197,14 @@ class GigaAmAppTest {
         setState(TranscriptionState.Empty)
 
         val files = context.getString(R.string.action_pick_files)
-        compose.onNodeWithText(files).assertIsDisplayed()
+        // Надпись внутри ExtendedFloatingActionButton скрыта от семантики, у
+        // кнопки есть только имя доступности — ищем по нему.
+        compose.onNodeWithContentDescription(files).assertIsDisplayed()
         // Старая кнопка в теле экрана дублировала плавающую и уводила взгляд
         // от журнала: её быть не должно.
         compose.onNodeWithText(context.getString(R.string.action_pick_file)).assertDoesNotExist()
 
-        val bounds = compose.onNodeWithText(files).getUnclippedBoundsInRoot()
+        val bounds = compose.onNodeWithContentDescription(files).getUnclippedBoundsInRoot()
         val root = compose.onRoot().getUnclippedBoundsInRoot()
         // Плавающая кнопка живёт в правом нижнем углу: прижимаем к обоим краям
         // с допуском на отступы Scaffold.
@@ -234,18 +236,18 @@ class GigaAmAppTest {
 
         val record = context.getString(R.string.action_record)
         val files = context.getString(R.string.action_pick_files)
-        compose.onNodeWithText(record).assertIsDisplayed()
-        compose.onNodeWithText(files).assertIsDisplayed()
+        compose.onNodeWithContentDescription(record).assertIsDisplayed()
+        compose.onNodeWithContentDescription(files).assertIsDisplayed()
 
         // Диктофон слева от выбора файла, оба — в правом нижнем углу.
-        val recordBounds = compose.onNodeWithText(record).getUnclippedBoundsInRoot()
-        val filesBounds = compose.onNodeWithText(files).getUnclippedBoundsInRoot()
+        val recordBounds = compose.onNodeWithContentDescription(record).getUnclippedBoundsInRoot()
+        val filesBounds = compose.onNodeWithContentDescription(files).getUnclippedBoundsInRoot()
         assertTrue(
             "диктофон должен быть левее выбора файла",
             recordBounds.right.value <= filesBounds.left.value,
         )
 
-        compose.onNodeWithText(record).performClick()
+        compose.onNodeWithContentDescription(record).performClick()
         assertEquals("кнопка должна запускать запись", 1, started)
     }
 
