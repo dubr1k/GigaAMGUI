@@ -16,7 +16,7 @@ pub(crate) const FORMAT_KEYS: [&str; 7] = [
 ];
 
 /// GigaAM models: the id the worker takes and the label the menu shows.
-pub(crate) const MODEL_OPTIONS: [(&str, &str); 5] = [
+pub(crate) const MODEL_OPTIONS: &[(&str, &str)] = &[
     ("v3_e2e_rnnt", "GigaAM v3 e2e RNNT"),
     ("v4_rnnt", "GigaAM v4 RNNT"),
     ("multilingual_ctc", "Multilingual CTC (220M)"),
