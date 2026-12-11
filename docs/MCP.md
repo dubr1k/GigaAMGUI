@@ -12,8 +12,9 @@ WebUI, n8n и любой другой MCP-клиент могут вызвать
   и освобождаются в конце, включая ошибку обработки. Ключ не нужен, локальные
   файлы можно передавать по пути;
 - **удалённо, Streamable HTTP** — `/mcp` в REST API (`api.py`) и в веб-панели
-  (`web/web_app.py`, а значит и в Docker-образе); публичный адрес —
-  `https://gigaam-site.dubr1k.space/mcp`. Каждый запрос — с API-ключом.
+  (`web/web_app.py`, а значит и в Docker-образе); публичный адрес задаёт
+  развёртывающая инфраструктура, например `https://example.com/mcp`. Каждый
+  запрос — с API-ключом.
 
 Содержание:
 
@@ -88,10 +89,10 @@ args = ["mcp"]
 ## Удалённое подключение
 
 `/mcp` смонтирован в `api.py` (порт 8000) и в веб-панели (внутри контейнера —
-порт 8000, на хосте `docker-compose.yml` пробрасывает его как `127.0.0.1:8001`,
-снаружи — `https://gigaam-site.dubr1k.space/mcp`). Транспорт —
-Streamable HTTP без сессий (`stateless`), поэтому за nginx и с несколькими
-воркерами работает без общего хранилища.
+порт 8000, на хосте `docker-compose.yml` пробрасывает его как `127.0.0.1:8001`;
+внешний адрес определяет конфигурация reverse proxy). Транспорт — Streamable
+HTTP без сессий (`stateless`), поэтому за nginx и с несколькими воркерами
+работает без общего хранилища.
 
 Каждый запрос должен нести ключ: `Authorization: Bearer <key>` (как в SDK
 OpenAI) или `X-API-Key: <key>`. Ключи — те же, что у REST API (`.api_keys`,
@@ -107,7 +108,7 @@ OpenAI) или `X-API-Key: <key>`. Ключи — те же, что у REST API 
 **Claude Code**:
 
 ```bash
-claude mcp add --transport http gigaam https://gigaam-site.dubr1k.space/mcp \
+claude mcp add --transport http gigaam https://example.com/mcp \
   --header "Authorization: Bearer gam_..."
 ```
 
@@ -115,7 +116,7 @@ claude mcp add --transport http gigaam https://gigaam-site.dubr1k.space/mcp \
 
 ```toml
 [mcp_servers.gigaam]
-url = "https://gigaam-site.dubr1k.space/mcp"
+url = "https://example.com/mcp"
 http_headers = { Authorization = "Bearer gam_..." }   # или bearer_token_env_var = "GIGAAM_API_KEY"
 tool_timeout_sec = 3600                                # длинные записи
 ```
@@ -123,14 +124,14 @@ tool_timeout_sec = 3600                                # длинные запи
 **Cursor** — `.cursor/mcp.json`:
 
 ```json
-{"mcpServers": {"gigaam": {"url": "https://gigaam-site.dubr1k.space/mcp",
+{"mcpServers": {"gigaam": {"url": "https://example.com/mcp",
                            "headers": {"Authorization": "Bearer gam_..."}}}}
 ```
 
 **curl** (ручная проверка: `initialize` должен вернуть `serverInfo`):
 
 ```bash
-curl -N -X POST https://gigaam-site.dubr1k.space/mcp \
+curl -N -X POST https://example.com/mcp \
   -H "Authorization: Bearer gam_..." \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
