@@ -1,5 +1,26 @@
 package dev.dubr1k.gigaam.ui
 
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -211,19 +232,13 @@ fun GigaAmApp(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onOpenModels) {
-                        Text(
-                            text = stringResource(R.string.action_models),
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                        )
+                    // Значки вместо надписей: «Модели» и «Aa» занимали полпанели
+                    // и на крупном шрифте теснили заголовок.
+                    IconButton(onClick = onOpenModels) {
+                        Icon(AppIcons.Memory, contentDescription = stringResource(R.string.action_models))
                     }
-                    TextButton(onClick = { appearanceMenu = true }) {
-                        Text(
-                            text = "Aa",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                    IconButton(onClick = { appearanceMenu = true }) {
+                        Icon(AppIcons.Palette, contentDescription = stringResource(R.string.appearance_title))
                     }
                 },
             )
@@ -242,26 +257,22 @@ fun GigaAmApp(
                     val accentColor = MaterialTheme.colorScheme.primary
                     val onAccent = MaterialTheme.colorScheme.onPrimary
 
+                    // Вариант text+icon: значок настоящий, поэтому надпись
+                    // стоит ровно, а не смещается пустым местом под иконку.
                     ExtendedFloatingActionButton(
                         onClick = onRecord,
+                        icon = { Icon(AppIcons.Mic, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_record)) },
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_record),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                    )
                     ExtendedFloatingActionButton(
                         onClick = onPickFile,
+                        icon = { Icon(AppIcons.FolderOpen, contentDescription = null) },
+                        text = { Text(stringResource(R.string.action_pick_files)) },
                         containerColor = accentColor,
                         contentColor = onAccent,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.action_pick_files),
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                    )
                 }
             }
         },
@@ -509,13 +520,19 @@ private fun ProgressContent(
     partial: String?,
     onReset: () -> Unit,
 ) {
+    val showLive = !partial.isNullOrBlank()
+    // Без живого текста сведения о задаче стоят по центру экрана, а «Отменить»
+    // прижата к низу. С живым текстом место отдано ему, кнопка идёт следом.
     Column(
         modifier = modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (!showLive) Spacer(Modifier.weight(1f))
         Text(
             text = title,
             style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
                 .semantics { heading() },
@@ -532,15 +549,20 @@ private fun ProgressContent(
             style = MaterialTheme.typography.bodyLarge,
             maxLines = 2,
             overflow = TextOverflow.MiddleEllipsis,
+            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         ActualModelLabel(modelLabel)
+        Spacer(Modifier.height(4.dp))
         if (progress == null) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                CircularProgressIndicator()
-            }
+            CircularProgressIndicator(modifier = Modifier.size(48.dp))
         } else {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp),
+            )
             Text(
                 text = stringResource(R.string.progress_percent, (progress * 100).toInt()),
                 style = MaterialTheme.typography.labelLarge,
@@ -550,21 +572,22 @@ private fun ProgressContent(
 
         // Текст по ходу распознавания: в прокручиваемой области с меткой,
         // чтобы длинная реплика не выталкивала кнопку отмены за экран.
-        if (!partial.isNullOrBlank()) {
+        if (showLive) {
             Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .testTag(LIVE_TEXT_TAG),
             ) {
                 LazyColumn(
-                    contentPadding = PaddingValues(12.dp),
+                    contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item {
                         Text(
-                            text = partial,
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = partial.orEmpty(),
+                            style = MaterialTheme.typography.bodyLarge,
                         )
                     }
                 }
@@ -574,11 +597,17 @@ private fun ProgressContent(
                 text = stringResource(R.string.queue_partial_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
 
-        TextButton(onClick = onReset) {
-            Text(stringResource(R.string.action_cancel))
+        if (!showLive) Spacer(Modifier.weight(1f))
+        OutlinedButton(onClick = onReset, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = stringResource(R.string.action_cancel),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -609,21 +638,37 @@ private fun ResultContent(
     completed: Int = 1,
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val copiedMessage = stringResource(R.string.copied_to_clipboard)
     var exportMenu by remember { mutableStateOf(false) }
+    val speakerColors = speakerColors(transcript)
 
     Column(modifier = modifier.fillMaxSize()) {
+        // Шапка: имя файла и одна-две строки сведений, затем одна полоса
+        // действий. Раньше кнопки занимали две строки и вместе со сведениями
+        // съедали почти половину экрана до начала текста.
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = fileName,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleLarge,
                 maxLines = 2,
                 overflow = TextOverflow.MiddleEllipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
             if (modelLabel != null) ActualModelLabel(modelLabel)
+            Text(
+                text = stringResource(
+                    R.string.result_summary,
+                    transcript.segments.count { it.text.isNotBlank() },
+                    (transcript.durationSeconds / 60).toInt(),
+                    transcript.durationSeconds.toInt() % 60,
+                ),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (completed + failed.size > 1 && failed.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.queue_done, completed, completed + failed.size),
@@ -641,62 +686,53 @@ private fun ResultContent(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Text(
-                text = stringResource(
-                    R.string.result_summary,
-                    transcript.segments.count { it.text.isNotBlank() },
-                    (transcript.durationSeconds / 60).toInt(),
-                    transcript.durationSeconds.toInt() % 60,
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { clipboard.setText(AnnotatedString(transcript.text)) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_copy),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                OutlinedButton(
-                    onClick = { exportMenu = true },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_export),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TranscriptShareButton(fileName, transcript, modifier = Modifier.weight(1f))
-                // «Назад» рисуется стрелкой в верхней панели — здесь её нет.
-                if (onDelete != null) {
-                    TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.action_delete),
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ResultAction(
+                icon = AppIcons.ContentCopy,
+                label = stringResource(R.string.action_copy_short),
+                enabled = !transcript.isEmpty,
+                onClick = {
+                    clipboard.setText(AnnotatedString(transcript.text))
+                    // С Android 13 система сама показывает, что скопировано.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                        Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
                     }
-                }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            val share = rememberTranscriptShare(fileName, transcript)
+            ResultAction(
+                icon = Icons.Filled.Share,
+                label = stringResource(R.string.action_share_transcript),
+                enabled = share.enabled,
+                onClick = share.onClick,
+                modifier = Modifier.weight(1f),
+            )
+            ResultAction(
+                icon = AppIcons.Download,
+                label = stringResource(R.string.action_export),
+                onClick = { exportMenu = true },
+                modifier = Modifier.weight(1f),
+            )
+            // «Назад» рисуется стрелкой в верхней панели — здесь её нет.
+            if (onDelete != null) {
+                ResultAction(
+                    icon = Icons.Outlined.Delete,
+                    label = stringResource(R.string.action_delete),
+                    onClick = onDelete,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
+        HorizontalDivider()
 
         if (transcript.segments.isEmpty()) {
             Text(
@@ -707,10 +743,12 @@ private fun ResultContent(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(transcript.segments) { segment -> SegmentRow(segment) }
+                items(transcript.segments) { segment ->
+                    SegmentRow(segment, segment.speaker?.let { speakerColors[it] })
+                }
             }
         }
     }
@@ -727,6 +765,54 @@ private fun ResultContent(
                 },
             )
         }
+    }
+}
+
+/** Действие результата: значок над короткой подписью — четыре помещаются в одну строку. */
+@Composable
+private fun ResultAction(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.primary,
+) {
+    val color = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    Column(
+        modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = color)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Свой цвет каждому говорящему в порядке появления: в длинной беседе реплики
+ * разных людей различаются с первого взгляда, а не по подписи мелким шрифтом.
+ */
+@Composable
+private fun speakerColors(transcript: Transcript): Map<String, Color> {
+    val scheme = MaterialTheme.colorScheme
+    val palette = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.error)
+    return remember(transcript, palette) {
+        transcript.segments.mapNotNull { it.speaker?.takeIf(String::isNotBlank) }
+            .distinct()
+            .withIndex()
+            .associate { (index, speaker) -> speaker to palette[index % palette.size] }
     }
 }
 
@@ -769,23 +855,46 @@ fun ExportFormat.labelRes(): Int = when (this) {
 }
 
 @Composable
-private fun SegmentRow(segment: TranscriptSegment) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = buildString {
-                append(formatTime(segment.startSeconds))
-                append(" — ")
-                append(formatTime(segment.endSeconds))
-                segment.speaker?.let { append(" · $it") }
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Text(
-            text = segment.text,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.fillMaxWidth(),
-        )
+private fun SegmentRow(segment: TranscriptSegment, speakerColor: Color?) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${formatTime(segment.startSeconds)} — ${formatTime(segment.endSeconds)}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val speaker = segment.speaker
+            if (!speaker.isNullOrBlank()) {
+                val color = speakerColor ?: MaterialTheme.colorScheme.primary
+                Surface(
+                    shape = CircleShape,
+                    color = color.copy(alpha = 0.14f),
+                ) {
+                    Text(
+                        text = speaker,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+        // Текст можно выделить пальцем и скопировать кусок, а не только всё сразу.
+        SelectionContainer {
+            Text(
+                text = segment.text,
+                style = MaterialTheme.typography.bodyLarge,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -802,27 +911,46 @@ private fun FailureContent(
     onPickFile: () -> Unit,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 48.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            modifier = Modifier.size(72.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.Warning, contentDescription = null, modifier = Modifier.size(36.dp))
+            }
+        }
         Text(
             text = stringResource(R.string.state_failed),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.error,
+            textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() },
         )
         Text(
             text = state.fileName,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.titleSmall,
             maxLines = 2,
             overflow = TextOverflow.MiddleEllipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
         Text(
             text = state.message,
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        OutlinedButton(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) {
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onPickFile, modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = stringResource(R.string.action_pick_files),
                 textAlign = TextAlign.Center,

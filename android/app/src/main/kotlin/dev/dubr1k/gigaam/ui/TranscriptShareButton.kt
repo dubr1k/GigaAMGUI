@@ -27,30 +27,39 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+/** Состояние кнопки «Поделиться»: недоступна, пока готовится файл или текст пуст. */
+internal class TranscriptShareAction(val enabled: Boolean, val onClick: () -> Unit)
+
+/**
+ * Логика «Поделиться» без вёрстки: экран результата рисует её своим значком,
+ * а запасная [TranscriptShareButton] — обычной кнопкой.
+ */
 @Composable
-internal fun TranscriptShareButton(fileName: String, transcript: Transcript, modifier: Modifier = Modifier) {
+internal fun rememberTranscriptShare(fileName: String, transcript: Transcript): TranscriptShareAction {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var preparing by remember { mutableStateOf(false) }
-    OutlinedButton(
-        onClick = {
-            preparing = true
-            scope.launch {
-                try {
-                    val chooser = withContext(Dispatchers.IO) { transcriptShareChooser(context, fileName, transcript) }
-                    context.startActivity(chooser)
-                } catch (_: IOException) {
-                    Toast.makeText(context, R.string.share_transcript_file_error, Toast.LENGTH_LONG).show()
-                } catch (_: ActivityNotFoundException) {
-                    Toast.makeText(context, R.string.share_transcript_unavailable, Toast.LENGTH_LONG).show()
-                } finally {
-                    preparing = false
-                }
+    return TranscriptShareAction(enabled = !preparing && !transcript.isEmpty) {
+        preparing = true
+        scope.launch {
+            try {
+                val chooser = withContext(Dispatchers.IO) { transcriptShareChooser(context, fileName, transcript) }
+                context.startActivity(chooser)
+            } catch (_: IOException) {
+                Toast.makeText(context, R.string.share_transcript_file_error, Toast.LENGTH_LONG).show()
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(context, R.string.share_transcript_unavailable, Toast.LENGTH_LONG).show()
+            } finally {
+                preparing = false
             }
-        },
-        enabled = !preparing && !transcript.isEmpty,
-        modifier = modifier,
-    ) {
+        }
+    }
+}
+
+@Composable
+internal fun TranscriptShareButton(fileName: String, transcript: Transcript, modifier: Modifier = Modifier) {
+    val share = rememberTranscriptShare(fileName, transcript)
+    OutlinedButton(onClick = share.onClick, enabled = share.enabled, modifier = modifier) {
         Text(stringResource(R.string.action_share_transcript))
     }
 }

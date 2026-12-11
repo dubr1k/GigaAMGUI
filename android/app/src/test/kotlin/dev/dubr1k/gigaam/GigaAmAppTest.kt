@@ -186,8 +186,8 @@ class GigaAmAppTest {
             }
         }
 
-        compose.onNodeWithText(context.getString(R.string.action_models)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.action_models)).performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_models)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_models)).performClick()
 
         assertEquals("кнопка должна открывать экран моделей", 1, opened)
     }

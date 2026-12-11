@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_copy_short">Копировать</string>
+    <string name="copied_to_clipboard">Текст скопирован</string>
+    <string name="recording_live">Идёт запись</string>
+    <string name="recording_audio_meta">%1$s · %2$s</string>
+</resources>

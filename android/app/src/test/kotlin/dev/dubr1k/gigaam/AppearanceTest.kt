@@ -109,7 +109,7 @@ class AppearanceTest {
             }
         }
 
-        compose.onNodeWithText("Aa").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.appearance_title)).performClick()
 
         compose.onNodeWithText(context.getString(R.string.appearance_title)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.accent_lavender)).assertIsDisplayed()
@@ -141,7 +141,7 @@ class AppearanceTest {
             }
         }
 
-        compose.onNodeWithText("Aa").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.appearance_title)).performClick()
         // Кружок палитры подписан для диктора: кликаем по подписи, а не по
         // цвету — так тест не зависит от отрисовки.
         compose.onNodeWithContentDescription(context.getString(R.string.accent_emerald)).performClick()
@@ -196,7 +196,7 @@ class AppearanceTest {
             }
         }
 
-        compose.onNodeWithText("Aa").performClick()
+        compose.onNodeWithContentDescription(context.getString(R.string.appearance_title)).performClick()
 
         // Без номера сборки жалоба «ничего не изменилось» неотличима от
         // неустановленного APK.
