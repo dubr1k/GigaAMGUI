@@ -128,6 +128,10 @@ transformers_cache/
 
 # Model files (will be downloaded)
 models/
+# Kotlin source modules/packages, not downloaded model weights.
+!android/core/models/
+!android/core/models/src/**/models/
+!android/app/src/main/kotlin/dev/dubr1k/gigaam/models/
 checkpoints/
 *.pt
 *.pth
@@ -281,3 +285,12 @@ android/native/.work/
 android/native/libs/
 android/native/include/
 android/native/tinyasr-jni/include/
+
+# Локальная разработка: override compose-файлов и личные заметки
+docker-compose.override.yml*
+.venv-sources/
+IDEA.md
+АРТЕФАКТЫ-NEXTCLOUD.md
+
+# Клон upstream-репозитория GigaAM внутри дерева (свой .git, не исходники приложения)
+/src/gigaam/
