@@ -1,7 +1,7 @@
 # Python
 __pycache__/
 icns/
-GigaAM/
+/GigaAM/
 !skills/gigaam/
 GigaAMv3.workflow/
 scripts/
@@ -268,3 +268,16 @@ out/
 # offline/models/hf): гигабайты вендорного кода, которые иначе попадают в
 # `ruff check .` и в граф graphify (там это было 83% узлов).
 /offline/
+
+# TinyASR: собранные артефакты GPLv3 не храним в репозитории,
+# их создаёт android/native/build-tinyasr.sh
+android/native/tinyasr-jni/target/
+android/native/tinyasr-jni/libs/
+android/native/tinyasr-jni/.work/
+android/app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so
+
+# TinyASR: скачанные исходники и собранные библиотеки — артефакты сборки
+android/native/.work/
+android/native/libs/
+android/native/include/
+android/native/tinyasr-jni/include/

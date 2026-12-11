@@ -1,0 +1,238 @@
+package dev.dubr1k.gigaam.recording
+
+import dev.dubr1k.gigaam.audio.Recorder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * Диктофон проверяется на фейковом рекордере: настоящий микрофон на хосте
+ * недоступен, а поведение — переходы состояния и передача файла — от него не
+ * зависит.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class RecordingViewModelTest {
+
+    private val dispatcher = StandardTestDispatcher()
+    private lateinit var directory: File
+    private val savedDir get() = File(directory, "recordings")
+    private val store get() = RecordingStore(savedDir, directory)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        directory = Files.createTempDirectory("records").toFile()
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+        directory.deleteRecursively()
+    }
+
+    /** Пишет файл в тот адрес, который дал ViewModel, — как настоящий рекордер. */
+    private class FakeRecorder : Recorder {
+        var started = 0
+        var stopped = 0
+        var cancelled = 0
+        var failOnStart: String? = null
+        var writesBytes = 100
+
+        private var target: File? = null
+
+        override var seconds: Double = 0.0
+        override var level: Float = 0f
+        override var isRecording: Boolean = false
+
+        override fun start(target: File) {
+            failOnStart?.let { throw IllegalStateException(it) }
+            started += 1
+            this.target = target
+            isRecording = true
+            target.writeBytes(ByteArray(writesBytes))
+        }
+
+        override fun stop(): File? {
+            stopped += 1
+            isRecording = false
+            val file = target ?: return null
+            return if (writesBytes > 0) {
+                file.parentFile?.mkdirs()
+                file.writeBytes(ByteArray(writesBytes))
+                file
+            } else {
+                file.delete()
+                null
+            }
+        }
+
+        override fun cancel() {
+            cancelled += 1
+            isRecording = false
+            target?.delete()
+        }
+    }
+
+    private fun viewModel(recorder: Recorder) =
+        RecordingViewModel(
+            recorder = recorder,
+            store = store,
+            dispatcher = dispatcher,
+            nameFor = { "record.wav" },
+            now = { 0L },
+        )
+
+    @Test
+    fun deletesOnlySelectedWavsAndLeavesOtherFilesAlone() = runTest(dispatcher) {
+        val model = viewModel(FakeRecorder())
+        val names = listOf("first.wav", "second.wav", "keep.wav")
+        for (name in names) store.save(store.newDraft().apply { writeBytes(ByteArray(128)) }, name)
+        val outside = File(directory, "private.wav").apply { writeText("keep") }
+        val chosen = store.list().filter { it.file.name != "keep.wav" }
+        var failures = 0
+        model.deleteRecordings(chosen + SavedRecording(outside, outside.lastModified())) { failures = it }
+        advanceUntilIdle()
+        assertEquals(1, failures)
+        assertEquals(listOf("keep.wav"), model.recordings.value.map { it.file.name })
+        assertEquals("keep", outside.readText())
+    }
+
+    @Test
+    fun startMovesToRecordingWithTimerTicking() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        val model = viewModel(recorder)
+
+        model.start()
+        val started = model.state.value
+        assertTrue("ожидалась запись, получено $started", started is RecordingState.Recording)
+        assertEquals(1, recorder.started)
+
+        recorder.seconds = 1.5
+        recorder.level = 0.4f
+        // Только advanceTimeBy: тикер работает, пока идёт запись, и
+        // advanceUntilIdle на нём висит — он ждёт конца бесконечного цикла.
+        advanceTimeBy(3 * RecordingViewModel.TICK_MILLIS)
+
+        val ticking = model.state.value
+        assertTrue("таймер должен идти, получено $ticking", ticking is RecordingState.Recording)
+        ticking as RecordingState.Recording
+        assertEquals(1.5, ticking.seconds, 1e-6)
+        assertEquals(0.4f, ticking.level, 1e-6f)
+
+        // Гасим запись: runTest сам продвигает время и на живом тикере
+        // крутился бы бесконечно.
+        model.cancel()
+    }
+
+    @Test
+    fun stopHandsFileToTranscription() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        var handedName: String? = null
+        var handedFile: File? = null
+
+        val model = viewModel(recorder)
+
+        model.start()
+        model.stop { file ->
+            handedFile = file
+            handedName = file.name
+        }
+        advanceUntilIdle()
+
+        assertEquals("имя записи", "record.wav", handedName)
+        assertTrue("файл записи должен существовать", handedFile?.isFile == true)
+        assertEquals(handedFile, store.list().single().file)
+        assertEquals(RecordingState.Idle, model.state.value)
+        assertEquals(1, recorder.stopped)
+    }
+
+    @Test
+    fun cancelDeletesRecordingAndStaysIdle() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        val model = viewModel(recorder)
+
+        model.start()
+        assertTrue("черновик не должен попасть в журнал", store.list().isEmpty())
+        model.cancel()
+        advanceUntilIdle()
+
+        assertEquals(1, recorder.cancelled)
+        assertTrue("отменённой записи не должно остаться", directory.listFiles().orEmpty().isEmpty())
+        assertTrue(store.list().isEmpty())
+        assertEquals(RecordingState.Idle, model.state.value)
+    }
+
+    @Test
+    fun unavailableMicrophoneShowsReadableError() = runTest(dispatcher) {
+        val recorder = FakeRecorder().apply { failOnStart = "нет разрешения" }
+        val model = viewModel(recorder)
+
+        model.start()
+        advanceUntilIdle()
+
+        val state = model.state.value
+        assertTrue("ожидалась ошибка, получено $state", state is RecordingState.Failed)
+        assertEquals("нет разрешения", (state as RecordingState.Failed).message)
+
+        model.dismissError()
+        assertEquals(RecordingState.Idle, model.state.value)
+    }
+
+    @Test
+    fun emptyRecordingIsReportedInsteadOfSilence() = runTest(dispatcher) {
+        val recorder = FakeRecorder().apply { writesBytes = 0 }
+        var called = false
+        val model = viewModel(recorder)
+
+        model.start()
+        model.stop { called = true }
+        advanceUntilIdle()
+
+        val state = model.state.value
+        assertTrue("пустая запись — это ошибка, получено $state", state is RecordingState.Failed)
+        assertFalse("файл не должен передаваться дальше", called)
+        assertTrue(store.list().isEmpty())
+    }
+
+    @Test
+    fun stopOnlyPreservesBothSameNamedRecordingsAlongsideLegacyAudioAfterRestart() = runTest(dispatcher) {
+        savedDir.mkdirs()
+        val old = File(savedDir, "Запись 2025-01-01 10-00-00.wav").apply { writeBytes(ByteArray(120)) }
+        File(savedDir, "empty.wav").writeBytes(ByteArray(44)) // older versions could leave a header on cancel
+        val recorder = FakeRecorder()
+        val model = viewModel(recorder)
+        model.start()
+        model.stop()
+        advanceUntilIdle()
+        recorder.writesBytes = 200
+        model.start()
+        model.stop()
+        advanceUntilIdle()
+
+        val reopened = viewModel(FakeRecorder())
+        advanceUntilIdle()
+        val files = reopened.recordings.value.map { it.file }
+        assertTrue(old in files)
+        assertEquals(listOf(100L, 120L, 200L), files.map { it.length() }.sorted())
+    }
+
+    @Test
+    fun nameCarriesDateTime() {
+        val name = RecordingViewModel.defaultName(0L)
+        assertTrue("в имени есть дата: $name", name.startsWith("Запись "))
+        assertTrue("расширение wav: $name", name.endsWith(".wav"))
+    }
+}

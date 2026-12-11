@@ -1,0 +1,7 @@
+<resources>
+    <string name="journal_transfer_empty">Select at least one entry.</string>
+    <string name="journal_transfer_prepare_failed">Could not prepare the files for sharing.</string>
+    <string name="journal_transfer_archive_failed">Could not save the archive. Check free space and try again.</string>
+    <string name="journal_transfer_unavailable">No app is available for this action.</string>
+    <string name="journal_transfer_saved">Archive saved.</string>
+</resources>

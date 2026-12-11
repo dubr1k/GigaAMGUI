@@ -1,0 +1,32 @@
+{
+  "name": "liquid_smoke",
+  "samples": 63013,
+  "windows": 1,
+  "frames": 589,
+  "local_speakers": 3,
+  "frame_step": 0.016875,
+  "window_starts": [
+    0.0
+  ],
+  "embedding_dim": 256,
+  "valid_rows": [
+    1
+  ],
+  "labels": [
+    -1,
+    0,
+    -1
+  ],
+  "cluster_threshold": 0.6,
+  "chunk_samples": 59670,
+  "feature_frames": 371,
+  "feature_bins": 80,
+  "turns": [
+    {
+      "start": 0.0,
+      "end": 3.729375,
+      "speaker": 0
+    }
+  ],
+  "speakers": 1
+}

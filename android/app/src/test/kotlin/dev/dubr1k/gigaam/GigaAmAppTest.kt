@@ -1,0 +1,369 @@
+package dev.dubr1k.gigaam
+
+import android.content.Context
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import dev.dubr1k.gigaam.core.asr.Transcript
+import dev.dubr1k.gigaam.core.asr.TranscriptSegment
+import dev.dubr1k.gigaam.transcription.TranscriptionState
+import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.recording.RecordingState
+import dev.dubr1k.gigaam.ui.LIVE_TEXT_TAG
+import dev.dubr1k.gigaam.ui.RECORD_LEVEL_TAG
+import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Экран проверяется во всех состояниях на JVM: без телефона и без моделей. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp")
+class GigaAmAppTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun setState(
+        state: TranscriptionState,
+        records: List<dev.dubr1k.gigaam.core.history.HistoryRecord> = emptyList(),
+        opened: dev.dubr1k.gigaam.core.history.HistoryRecord? = null,
+        streaming: Boolean = true,
+    ) {
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = state,
+                    records = records,
+                    opened = opened,
+                    streaming = streaming,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                )
+            }
+        }
+    }
+
+    @Test
+    fun emptyStateShowsTitleAndPickButton() {
+        setState(TranscriptionState.Empty)
+
+        compose.onNodeWithText(context.getString(R.string.app_name)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.empty_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_pick_files)).assertIsDisplayed()
+    }
+
+    @Test
+    fun transcribingStateShowsFileNameAndProgress() {
+        setState(TranscriptionState.Transcribing("интервью.m4a", 60.0, 30.0, "GigaAM v3 (CTC)"))
+
+        compose.onNodeWithText("интервью.m4a").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.state_transcribing)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.progress_percent, 50)).assertIsDisplayed()
+    }
+
+    @Test
+    fun doneStateShowsSegmentsWithTimecodes() {
+        val transcript = Transcript(
+            segments = listOf(
+                TranscriptSegment(0.0, 4.5, "Добрый день."),
+                TranscriptSegment(4.5, 9.0, "Начнём встречу."),
+            ),
+            durationSeconds = 9.0,
+        )
+        setState(TranscriptionState.Done("встреча.mp4", transcript, "GigaAM v4 (RNN-T)"))
+
+        compose.onNodeWithText("встреча.mp4").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.actual_model, "GigaAM v4 (RNN-T)")).assertIsDisplayed()
+        compose.onNodeWithText("Добрый день.").assertIsDisplayed()
+        compose.onNodeWithText("Начнём встречу.").assertIsDisplayed()
+        compose.onNodeWithText("0:00 — 0:04").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_share_transcript)).assertIsDisplayed()
+    }
+
+    @Test
+    fun failedStateShowsMessage() {
+        setState(TranscriptionState.Failed("битый.mkv", "В файле нет звуковой дорожки"))
+
+        compose.onNodeWithText(context.getString(R.string.state_failed)).assertIsDisplayed()
+        compose.onNodeWithText("В файле нет звуковой дорожки").assertIsDisplayed()
+    }
+
+    @Test
+    fun queueShowsPositionAndLiveText() {
+        setState(
+            TranscriptionState.Transcribing(
+                fileName = "встреча-2.m4a",
+                modelLabel = "GigaAM Multilingual (CTC)",
+                durationSeconds = 60.0,
+                processedSeconds = 15.0,
+                index = 2,
+                total = 3,
+                partial = "Первая фраза уже распознана.",
+            ),
+        )
+
+        // Локаль теста может быть английской: берём строку из ресурсов, а не пишем литерал.
+        compose.onNodeWithText(context.getString(R.string.queue_position, 2, 3)).assertIsDisplayed()
+        compose.onNodeWithText("встреча-2.m4a").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.actual_model, "GigaAM Multilingual (CTC)")).assertIsDisplayed()
+        compose.onNodeWithTag(LIVE_TEXT_TAG).assertIsDisplayed()
+        compose.onNodeWithText("Первая фраза уже распознана.").assertIsDisplayed()
+    }
+
+    @Test
+    fun queueWithoutStreamingShowsModelButNoLiveTextOrHint() {
+        setState(
+            TranscriptionState.Transcribing(
+                fileName = "встреча.m4a",
+                modelLabel = "TinyASR (INT4)",
+                durationSeconds = 60.0,
+                processedSeconds = 5.0,
+                partial = "Предыдущая реплика",
+            ),
+            streaming = false,
+        )
+
+        compose.onNodeWithText(context.getString(R.string.actual_model, "TinyASR (INT4)")).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.queue_partial_hint)).assertDoesNotExist()
+        compose.onNodeWithTag(LIVE_TEXT_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun completedQueueListsFailedFiles() {
+        setState(
+            TranscriptionState.Done(
+                fileName = "третий.wav",
+                modelLabel = "GigaAM v3 (CTC)",
+                transcript = Transcript(
+                    segments = listOf(TranscriptSegment(0.0, 1.0, "Реплика")),
+                    durationSeconds = 1.0,
+                ),
+                completed = 2,
+                failed = listOf("битый.wav"),
+            ),
+        )
+
+        compose.onNodeWithText(context.getString(R.string.queue_done, 2, 3)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.queue_failed, "битый.wav")).assertIsDisplayed()
+    }
+
+    @Test
+    fun topBarOpensModelsScreen() {
+        var opened = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onOpenModels = { opened += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.action_models)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_models)).performClick()
+
+        assertEquals("кнопка должна открывать экран моделей", 1, opened)
+    }
+
+    @Test
+    fun emptyStateHasSinglePickButtonInBottomRightCorner() {
+        setState(TranscriptionState.Empty)
+
+        val files = context.getString(R.string.action_pick_files)
+        compose.onNodeWithText(files).assertIsDisplayed()
+        // Старая кнопка в теле экрана дублировала плавающую и уводила взгляд
+        // от журнала: её быть не должно.
+        compose.onNodeWithText(context.getString(R.string.action_pick_file)).assertDoesNotExist()
+
+        val bounds = compose.onNodeWithText(files).getUnclippedBoundsInRoot()
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        // Плавающая кнопка живёт в правом нижнем углу: прижимаем к обоим краям
+        // с допуском на отступы Scaffold.
+        val gapRight = root.right.value - bounds.right.value
+        val gapBottom = root.bottom.value - bounds.bottom.value
+        assertTrue("кнопка должна быть справа, зазор $gapRight", gapRight <= 32f)
+        assertTrue("кнопка должна быть снизу, зазор $gapBottom", gapBottom <= 32f)
+    }
+
+    @Test
+    fun recordButtonSitsNextToPickButtonAndStartsRecording() {
+        var started = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onRecord = { started += 1 },
+                )
+            }
+        }
+
+        val record = context.getString(R.string.action_record)
+        val files = context.getString(R.string.action_pick_files)
+        compose.onNodeWithText(record).assertIsDisplayed()
+        compose.onNodeWithText(files).assertIsDisplayed()
+
+        // Диктофон слева от выбора файла, оба — в правом нижнем углу.
+        val recordBounds = compose.onNodeWithText(record).getUnclippedBoundsInRoot()
+        val filesBounds = compose.onNodeWithText(files).getUnclippedBoundsInRoot()
+        assertTrue(
+            "диктофон должен быть левее выбора файла",
+            recordBounds.right.value <= filesBounds.left.value,
+        )
+
+        compose.onNodeWithText(record).performClick()
+        assertEquals("кнопка должна запускать запись", 1, started)
+    }
+
+    @Test
+    fun recordingScreenShowsTimerAndStopsRecording() {
+        var stopped = 0
+        var transcribed = 0
+        var cancelled = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    recording = RecordingState.Recording(fileName = "rec.wav", seconds = 67.0, level = 0.5f),
+                    onStopRecording = { stopped += 1 },
+                    onStopAndTranscribe = { transcribed += 1 },
+                    onCancelRecording = { cancelled += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("1:07").assertIsDisplayed()
+        compose.onNodeWithTag(RECORD_LEVEL_TAG).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.recording_stop_only)).performClick()
+        assertEquals(1, stopped)
+        assertEquals(0, transcribed)
+        compose.onNodeWithText(context.getString(R.string.action_stop_record)).performClick()
+        assertEquals(1, transcribed)
+        compose.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
+        assertEquals(1, cancelled)
+    }
+
+    @Test
+    fun recordingFailureOffersWayBack() {
+        var dismissed = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    recording = RecordingState.Failed("Микрофон занят"),
+                    onCancelRecording = { dismissed += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithText("Микрофон занят").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_back)).performClick()
+        assertEquals("из ошибки записи должен быть выход", 1, dismissed)
+    }
+
+    @Test
+    fun backArrowAppearsOnlyWhenThereIsSomewhereToGo() {
+        var backs = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Empty,
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onBack = { backs += 1 },
+                )
+            }
+        }
+
+        // На главном экране возвращаться некуда — стрелки нет.
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).assertDoesNotExist()
+    }
+
+    @Test
+    fun resultScreenHasBackArrowInsteadOfTextButton() {
+        var backs = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                GigaAmApp(
+                    state = TranscriptionState.Done(
+                        fileName = "a.wav",
+                        modelLabel = "GigaAM v3 (CTC)",
+                        transcript = Transcript(
+                            segments = listOf(TranscriptSegment(0.0, 1.0, "Реплика")),
+                            durationSeconds = 1.0,
+                        ),
+                    ),
+                    records = emptyList(),
+                    opened = null,
+                    onPickFile = {},
+                    onOpenRecord = {},
+                    onDeleteRecord = {},
+                    onExport = {},
+                    onCloseRecord = {},
+                    onReset = {},
+                    onBack = { backs += 1 },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
+        assertEquals("стрелка должна возвращать к журналу", 1, backs)
+    }
+}

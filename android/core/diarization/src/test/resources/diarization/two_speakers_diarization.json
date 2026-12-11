@@ -1,0 +1,77 @@
+{
+  "name": "two_speakers",
+  "samples": 280852,
+  "windows": 3,
+  "frames": 589,
+  "local_speakers": 3,
+  "frame_step": 0.016875,
+  "window_starts": [
+    0.0,
+    5.0,
+    10.0
+  ],
+  "embedding_dim": 256,
+  "valid_rows": [
+    1,
+    4,
+    7
+  ],
+  "labels": [
+    -1,
+    0,
+    -1,
+    -1,
+    0,
+    -1,
+    -1,
+    0,
+    -1
+  ],
+  "cluster_threshold": 0.6,
+  "chunk_samples": 128790,
+  "feature_frames": 803,
+  "feature_bins": 80,
+  "turns": [
+    {
+      "start": 0.0,
+      "end": 3.7968750000000004,
+      "speaker": 0
+    },
+    {
+      "start": 4.455,
+      "end": 7.728750000000001,
+      "speaker": 0
+    },
+    {
+      "start": 5.0,
+      "end": 7.733750000000001,
+      "speaker": 0
+    },
+    {
+      "start": 8.960625,
+      "end": 9.939375,
+      "speaker": 0
+    },
+    {
+      "start": 8.999375,
+      "end": 12.846875,
+      "speaker": 0
+    },
+    {
+      "start": 10.0,
+      "end": 12.835,
+      "speaker": 0
+    },
+    {
+      "start": 13.521875000000001,
+      "end": 14.939375,
+      "speaker": 0
+    },
+    {
+      "start": 13.560625,
+      "end": 16.766875,
+      "speaker": 0
+    }
+  ],
+  "speakers": 1
+}

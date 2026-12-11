@@ -1,0 +1,7 @@
+<resources>
+    <string name="journal_transfer_empty">Выберите хотя бы одну запись.</string>
+    <string name="journal_transfer_prepare_failed">Не удалось подготовить файлы для отправки.</string>
+    <string name="journal_transfer_archive_failed">Не удалось сохранить архив. Проверьте свободное место и попробуйте ещё раз.</string>
+    <string name="journal_transfer_unavailable">Нет приложения для этой операции.</string>
+    <string name="journal_transfer_saved">Архив сохранён.</string>
+</resources>

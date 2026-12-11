@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recording_tab_audio">Recordings</string>
+    <string name="recording_tab_transcripts">Transcripts</string>
+    <string name="recording_journal_empty">No recordings yet. Tap Record to capture audio.</string>
+    <string name="recording_stop_only">Stop</string>
+    <string name="recording_outcomes_hint">Stop saves the audio to Recordings. You can transcribe it later.</string>
+    <string name="recording_stop_status">Stopping recording…</string>
+    <string name="recording_transcribe">Transcribe</string>
+    <string name="recording_share_audio">Share audio</string>
+    <string name="recording_share_unavailable">Could not share the recording</string>
+    <string name="recording_empty_audio">The recording was empty. No audio was saved.</string>
+    <string name="recording_mic_unavailable">The microphone is unavailable. Another app may be using it.</string>
+    <string name="recording_unsupported_format">The microphone does not support 16 kHz mono recording</string>
+    <string name="recording_read_failed">Could not read audio from the microphone</string>
+    <string name="recording_save_failed">Could not save the recording</string>
+</resources>

@@ -1,0 +1,535 @@
+package dev.dubr1k.gigaam.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.core.models.ModelCatalog
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
+import dev.dubr1k.gigaam.models.ModelOption
+import dev.dubr1k.gigaam.models.ModelsState
+
+/**
+ * Экран моделей: выбор распознающей модели, диаризация и язык TinyASR.
+ *
+ * Экран собран на [Scaffold] со своей верхней панелью: без неё контент уезжал
+ * под строку состояния (приложение работает edge-to-edge), и заголовок
+ * накладывался на системную полосу. Возврат — стрелкой, как в Material 3;
+ * текстовая кнопка «К файлам» из тела экрана убрана.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ModelsScreen(
+    state: ModelsState,
+    onDownload: () -> Unit,
+    onRetry: () -> Unit,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onDownloadDiarization: () -> Unit = {},
+    onDiarizationChange: (Boolean) -> Unit = {},
+    /** Возврат к файлам: null — экран показан как обязательный. */
+    onBack: (() -> Unit)? = null,
+    tinyLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
+    onTinyLanguageChange: (TinyAsrLanguage) -> Unit = {},
+    /** Удалить веса модели: только для уже скачанных строк. */
+    onRemoveModel: (String) -> Unit = {},
+    /** Удалить общие модели спикеров. */
+    onRemoveDiarization: () -> Unit = {},
+    /** Ложь, пока идёт запись или распознавание: веса заняты движком. */
+    allowRemoval: Boolean = true,
+) {
+
+    // Диалог подтверждения один на экран: ключ модели или метка спикеров.
+    var confirmRemoval by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(allowRemoval) {
+        if (!allowRemoval) confirmRemoval = null
+    }
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = {
+                    Text(
+                        text = stringResource(R.string.models_title),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back_to_files),
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.models_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+
+            // Почему кнопки «Удалить» неактивны: без объяснения серый текст
+            // читается как ошибка интерфейса.
+            if (!allowRemoval) {
+                Text(
+                    text = stringResource(R.string.models_delete_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            when (state) {
+                is ModelsState.Checking -> CircularProgressIndicator()
+
+                is ModelsState.Ready -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag(MODELS_LIST_TAG),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(state.options, key = { it.spec.key }) { option ->
+                            ModelCard(
+                                option = option,
+                                onSelect = onSelect,
+                                allowRemoval = allowRemoval,
+                                onRemove = { confirmRemoval = option.spec.key },
+                            )
+                        }
+
+                        item {
+                            DiarizationCard(
+                                installed = state.diarizationInstalled,
+                                enabled = state.diarizationEnabled,
+                                allowRemoval = allowRemoval,
+                                onDownload = onDownloadDiarization,
+                                onChange = onDiarizationChange,
+                                onRemove = { confirmRemoval = DIARIZATION_REMOVAL },
+                            )
+                        }
+
+                        item {
+                            LanguageCard(
+                                language = tinyLanguage,
+                                onChange = onTinyLanguageChange,
+                            )
+                        }
+
+                        item {
+                            val selected = state.selected
+                            if (selected.installed) {
+                                Text(
+                                    text = stringResource(R.string.models_ready_selected, selected.spec.title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.models_needed_body,
+                                            formatSize(selected.spec.files.sumOf { it.sizeBytes }),
+                                        ),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                                        Text(
+                                            text = stringResource(R.string.models_download),
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is ModelsState.Downloading -> {
+                    Text(
+                        text = state.title,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    LinearProgressIndicator(
+                        progress = { state.progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.models_downloading,
+                            formatSize(state.downloadedBytes),
+                            formatSize(state.totalBytes),
+                        ),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.models_download_hint),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                is ModelsState.Failed -> {
+                    Text(
+                        text = stringResource(R.string.state_failed),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(onClick = onRetry, modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = stringResource(R.string.models_retry),
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Подтверждение удаления: имя и размер — чтобы нажатие не стирало
+    // гигабайты случайно, но и не требовало второго экрана.
+    val removal = confirmRemoval
+    if (removal != null) {
+        val speakers = removal == DIARIZATION_REMOVAL
+        RemoveDialog(
+            title = stringResource(
+                if (speakers) R.string.diarization_delete_title else R.string.models_delete_title,
+            ),
+            body = if (speakers) {
+                stringResource(
+                    R.string.diarization_delete_body,
+                    formatSize(ModelCatalog.totalSize(ModelCatalog.diarizationFiles)),
+                )
+            } else {
+                val spec = ModelCatalog.byKey(removal)
+                stringResource(
+                    R.string.models_delete_body,
+                    spec.title,
+                    formatSize(ModelCatalog.totalSize(spec.files)),
+                )
+            },
+            enabled = allowRemoval,
+            onConfirm = {
+                if (allowRemoval) {
+                    confirmRemoval = null
+                    if (speakers) onRemoveDiarization() else onRemoveModel(removal)
+                }
+            },
+            onDismiss = { confirmRemoval = null },
+        )
+    }
+}
+
+/** Язык TinyASR: авто по умолчанию, три языка модели — вручную. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.models_tiny_language),
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                text = stringResource(R.string.models_tiny_language_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag(TINY_LANGUAGE_TAG),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TinyAsrLanguage.entries.forEach { option ->
+                    FilterChip(
+                        selected = option == language,
+                        onClick = { onChange(option) },
+                        label = { Text(option.title, maxLines = 1) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Диаризация: общая для всех моделей, поэтому отдельной карточкой. */
+@Composable
+private fun DiarizationCard(
+    installed: Boolean,
+    enabled: Boolean,
+    allowRemoval: Boolean,
+    onDownload: () -> Unit,
+    onChange: (Boolean) -> Unit,
+    onRemove: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.diarization_title),
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = stringResource(R.string.diarization_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = enabled && installed,
+                    onCheckedChange = onChange,
+                    enabled = installed,
+                )
+            }
+            if (!installed) {
+                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = stringResource(R.string.diarization_download),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            // Модели спикеров общие для всех распознающих моделей: удаление
+            // выключает разделение, но не трогает расшифровки.
+            if (installed) {
+                RemovalButton(
+                    tag = DIARIZATION_DELETE_TAG,
+                    label = stringResource(R.string.models_delete_action_row, stringResource(R.string.diarization_title)),
+                    enabled = allowRemoval,
+                    onClick = onRemove,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelCard(
+    option: ModelOption,
+    onSelect: (String) -> Unit,
+    allowRemoval: Boolean,
+    onRemove: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (option.selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            },
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = option.selected) { onSelect(option.spec.key) },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            RadioButton(selected = option.selected, onClick = { onSelect(option.spec.key) })
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = option.spec.title,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = option.spec.note,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = stringResource(
+                        if (option.installed) R.string.models_installed else R.string.models_not_installed,
+                        option.spec.kindLabel,
+                        formatSize(option.spec.files.sumOf { it.sizeBytes }),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (option.installed) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+
+            // Удаление есть только у скачанной модели: у отсутствующей
+            // нет файлов, а «скачать» остаётся кнопкой загрузки.
+            if (option.installed) {
+                RemovalButton(
+                    tag = modelDeleteTag(option.spec.key),
+                    label = stringResource(R.string.models_delete_action_row, option.spec.title),
+                    enabled = allowRemoval,
+                    onClick = onRemove,
+                )
+            }
+        }
+    }
+}
+
+/** Метка списка моделей: по ней тест прокручивает до нужной строки. */
+const val MODELS_LIST_TAG = "models-list"
+
+/** Метка ряда с выбором языка TinyASR. */
+const val TINY_LANGUAGE_TAG = "tiny-language"
+
+/** Размер в человеческом виде: 227 МБ, 1,2 ГБ. */
+fun formatSize(bytes: Long): String {
+    val megabytes = bytes / (1024.0 * 1024.0)
+    return if (megabytes >= 1024) {
+        "%.1f ГБ".format(megabytes / 1024)
+    } else {
+        "%.0f МБ".format(megabytes)
+    }
+}
+
+/** Одна кнопка удаления: текст, метка строки и общий для карточек вид. */
+@Composable
+private fun RemovalButton(tag: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier
+            .testTag(tag)
+            .semantics { contentDescription = label },
+    ) {
+        Text(text = stringResource(R.string.action_delete), maxLines = 1)
+    }
+}
+
+/** Подтверждение удаления: необратимо, поэтому с явным именем и отменой. */
+@Composable
+private fun RemoveDialog(
+    title: String,
+    body: String,
+    enabled: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(DELETE_DIALOG_TAG),
+        title = { Text(text = title) },
+        text = { Text(text = body) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = enabled,
+                modifier = Modifier.testTag(DELETE_CONFIRM_TAG),
+            ) {
+                Text(text = stringResource(R.string.action_delete))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag(DELETE_CANCEL_TAG)) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+/** Метка кнопки удаления у модели: своя на каждую строку списка. */
+fun modelDeleteTag(key: String): String = "model-delete-$key"
+
+/** Метка кнопки удаления общих моделей спикеров. */
+const val DIARIZATION_DELETE_TAG = "diarization-delete"
+
+/** Метка диалога подтверждения удаления и его кнопок. */
+const val DELETE_DIALOG_TAG = "model-delete-dialog"
+const val DELETE_CONFIRM_TAG = "model-delete-confirm"
+const val DELETE_CANCEL_TAG = "model-delete-cancel"
+
+/** Подтверждение относится к спикерам, а не к строке модели. */
+private const val DIARIZATION_REMOVAL = "diarization"

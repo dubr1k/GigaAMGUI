@@ -1,0 +1,62 @@
+{
+  "sample_rate": 16000,
+  "n_mels": 64,
+  "win_length": 320,
+  "hop_length": 160,
+  "n_fft": 320,
+  "center": false,
+  "window": "hann, periodic, power 2",
+  "mel_scale": "htk",
+  "mel_norm": null,
+  "postprocessing": "log(clamp(x, 1e-9, 1e9))",
+  "torch": "2.15.0+cpu",
+  "torchaudio": "2.11.1+cpu",
+  "numpy": "2.5.5",
+  "cases": {
+    "sine440": {
+      "samples": 16000,
+      "frames": 99,
+      "mel_bins": 64,
+      "in_sha256": "9abca582b86dd94e917ae74a0c13a44a89949f0e7e8ffd1010636c24fed0777d",
+      "mel_sha256": "fa768ee813d5a2eafc7c0622b053557e362ec6a2be7e7b08c82a799220c9eedd",
+      "mel_min": -20.7232666015625,
+      "mel_max": 7.121477127075195
+    },
+    "noise": {
+      "samples": 24000,
+      "frames": 149,
+      "mel_bins": 64,
+      "in_sha256": "b537a4641575e05e19194d499c86fae35e9be5da8c09e6b971085fc4b2b83e06",
+      "mel_sha256": "274a146b1e51280182fa1b9df9c84020b252cf950acb616aadae085f50a0c5ef",
+      "mel_min": -7.780426979064941,
+      "mel_max": 3.620844602584839
+    },
+    "mixed": {
+      "samples": 11200,
+      "frames": 69,
+      "mel_bins": 64,
+      "in_sha256": "d832fed480336e2643b022e98504f0de1baa93d15ce958d5f46798bb219fc0d6",
+      "mel_sha256": "ae4fedaf07366a752a3c3a3df3f479d5c7e327c2386dcf20c9cf1457398a449a",
+      "mel_min": -20.7232666015625,
+      "mel_max": 6.352038383483887
+    },
+    "silence": {
+      "samples": 16000,
+      "frames": 99,
+      "mel_bins": 64,
+      "in_sha256": "4f7988030a00d082fe445e00a2ac5dab502300ff1b80e8592dd569867b60ef74",
+      "mel_sha256": "f1e6056177d12f335c40a9475321fc6c2ecacc9c4ad113a2bef1349e46850d5a",
+      "mel_min": -20.7232666015625,
+      "mel_max": -20.7232666015625
+    },
+    "liquid_smoke": {
+      "samples": 63013,
+      "frames": 392,
+      "mel_bins": 64,
+      "in_sha256": "f684667e5a79b0d11c9c87ac18ff46e6561d206d41f72b998cbc2b4cb9543732",
+      "mel_sha256": "604f0df105bdae118d8889e19d86b516355f2d1a2bca7e8eda3a1df197829dde",
+      "mel_min": -20.7232666015625,
+      "mel_max": 6.180277347564697
+    }
+  }
+}

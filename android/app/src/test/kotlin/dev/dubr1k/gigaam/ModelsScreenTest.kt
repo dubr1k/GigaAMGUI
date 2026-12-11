@@ -1,0 +1,241 @@
+package dev.dubr1k.gigaam
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import dev.dubr1k.gigaam.core.models.ModelCatalog
+import dev.dubr1k.gigaam.models.ModelOption
+import dev.dubr1k.gigaam.models.ModelsState
+import dev.dubr1k.gigaam.ui.MODELS_LIST_TAG
+import dev.dubr1k.gigaam.ui.ModelsScreen
+import dev.dubr1k.gigaam.ui.formatSize
+import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp")
+class ModelsScreenTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    private fun setState(
+        state: ModelsState,
+        onSelect: (String) -> Unit = {},
+        onDownload: () -> Unit = {},
+        onDownloadDiarization: () -> Unit = {},
+        onDiarizationChange: (Boolean) -> Unit = {},
+        onBack: (() -> Unit)? = null,
+        tinyLanguage: dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage = dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage.AUTO,
+        onTinyLanguageChange: (dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage) -> Unit = {},
+    ) {
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                ModelsScreen(
+                    state = state,
+                    onDownload = onDownload,
+                    onRetry = {},
+                    onSelect = onSelect,
+                    onDownloadDiarization = onDownloadDiarization,
+                    onDiarizationChange = onDiarizationChange,
+                    onBack = onBack,
+                    tinyLanguage = tinyLanguage,
+                    onTinyLanguageChange = onTinyLanguageChange,
+                )
+            }
+        }
+    }
+
+    private fun options(selected: String = "v3_ctc", installed: Set<String> = emptySet()) =
+        ModelCatalog.models.map { spec ->
+            ModelOption(spec, installed = spec.key in installed, selected = spec.key == selected)
+        }
+
+    @Test
+    fun listShowsEveryModelWithNotes() {
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"))
+
+        compose.onNodeWithText(context.getString(R.string.models_title)).assertIsDisplayed()
+
+        // Список прокручиваемый: до последней строки доходим прокруткой,
+        // иначе тест проверяет только то, что влезло на экран.
+        ModelCatalog.models.forEach { spec ->
+            compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(spec.title))
+            compose.onNodeWithText(spec.title).assertIsDisplayed()
+            compose.onNodeWithText(spec.note).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun notInstalledSelectionShowsDownloadButton() {
+        setState(ModelsState.Ready(options(selected = "v4_rnnt"), selectedKey = "v4_rnnt"))
+
+        // Список длинный: кнопка загрузки живёт под списком моделей.
+        compose.onNodeWithTag(MODELS_LIST_TAG)
+            .performScrollToNode(hasText(context.getString(R.string.models_download)))
+        compose.onNodeWithText(context.getString(R.string.models_download)).assertIsDisplayed()
+    }
+
+    @Test
+    fun installedSelectionOffersWorkInsteadOfDownload() {
+        setState(
+            ModelsState.Ready(
+                options(selected = "v4_rnnt", installed = setOf("v4_rnnt")),
+                selectedKey = "v4_rnnt",
+            ),
+        )
+
+        val ready = context.getString(R.string.models_ready_selected, ModelCatalog.v4Rnnt.title)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(ready))
+        compose.onNodeWithText(ready).assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingModelAsksToSelectIt() {
+        var chosen: String? = null
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onSelect = { chosen = it })
+
+        val multilingual = ModelCatalog.multilingualV2Rnnt.title
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(multilingual))
+        compose.onNodeWithText(multilingual).performClick()
+
+        assertEquals("multilingual_v2_rnnt", chosen)
+    }
+
+    @Test
+    fun downloadingStateShowsPercent() {
+        setState(ModelsState.Downloading("GigaAM v4", 113_073_143L, 226_146_286L))
+
+        compose.onNodeWithText(
+            context.getString(R.string.models_downloading, "108 МБ", "216 МБ"),
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun failedStateShowsMessageAndRetry() {
+        setState(ModelsState.Failed("Нет сети"))
+
+        compose.onNodeWithText("Нет сети").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.models_retry)).assertIsDisplayed()
+    }
+
+    @Test
+    fun speakerModelsOfferDownloadWhenMissing() {
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc", diarizationInstalled = false))
+
+        // Блок спикеров живёт под списком моделей: до него доходим прокруткой.
+        val title = context.getString(R.string.diarization_title)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(title))
+        compose.onNodeWithText(title).assertIsDisplayed()
+
+        val download = context.getString(R.string.diarization_download)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(download))
+        compose.onNodeWithText(download).assertIsDisplayed()
+    }
+
+    @Test
+    fun v3RnntIsSelectableNextToV3Ctc() {
+        var chosen: String? = null
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onSelect = { chosen = it })
+
+        val rnnt = ModelCatalog.v3E2eRnnt.title
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(rnnt))
+        compose.onNodeWithText(rnnt).performClick()
+
+        assertEquals("строка новой модели должна выбирать свой ключ", "v3_e2e_rnnt", chosen)
+    }
+
+    @Test
+    fun installedSpeakerModelsEnableTheSwitch() {
+        var enabled: Boolean? = null
+        setState(
+            ModelsState.Ready(
+                options(selected = "v3_ctc", installed = setOf("v3_ctc")),
+                selectedKey = "v3_ctc",
+                diarizationInstalled = true,
+                diarizationEnabled = false,
+            ),
+            onDiarizationChange = { enabled = it },
+        )
+
+        val diarization = context.getString(R.string.diarization_title)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(diarization))
+        compose.onNodeWithText(diarization).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.diarization_download)).assertDoesNotExist()
+
+        val ready = context.getString(R.string.models_ready_selected, ModelCatalog.v3Ctc.title)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(ready))
+        compose.onNodeWithText(ready).assertIsDisplayed()
+    }
+
+    @Test
+    fun formatSizeSwitchesToGigabytes() {
+        assertEquals("216 МБ", formatSize(226_146_286L))
+        assertEquals("1.5 ГБ", formatSize(1_610_612_736L))
+    }
+
+    @Test
+    fun backArrowReturnsToFiles() {
+        var backs = 0
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onBack = { backs += 1 })
+
+        val arrow = context.getString(R.string.action_back_to_files)
+        compose.onNodeWithContentDescription(arrow).assertIsDisplayed()
+        compose.onNodeWithContentDescription(arrow).performClick()
+
+        assertEquals("стрелка должна возвращать к файлам", 1, backs)
+    }
+
+    @Test
+    fun mandatoryScreenHasNoBackArrow() {
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onBack = null)
+
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back_to_files))
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun tinyLanguageIsChosenByChips() {
+        var chosen: dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage? = null
+        setState(
+            ModelsState.Ready(options(), selectedKey = "v3_ctc"),
+            tinyLanguage = dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage.AUTO,
+            onTinyLanguageChange = { chosen = it },
+        )
+
+        // Блок языка ниже списка моделей: прокручиваем к нему.
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText("Русский"))
+        compose.onNodeWithText("Русский").performClick()
+
+        assertEquals(
+            "чип должен выбирать русский язык",
+            dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage.RUSSIAN,
+            chosen,
+        )
+    }
+
+    @Test
+    fun autoLanguageIsDefaultChoice() {
+        setState(
+            ModelsState.Ready(options(), selectedKey = "v3_ctc"),
+            tinyLanguage = dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage.AUTO,
+        )
+
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText("Авто"))
+        compose.onNodeWithText("Авто").assertIsDisplayed()
+    }
+}

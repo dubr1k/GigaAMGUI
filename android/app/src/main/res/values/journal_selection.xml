@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_select">Выбрать</string>
+    <string name="journal_selected_count">Выбрано: %1$d</string>
+    <string name="journal_clear_selection">Отменить выбор</string>
+    <string name="journal_select_all">Выбрать все</string>
+    <string name="journal_deselect_all">Снять выделение</string>
+    <string name="journal_more_actions">Действия с выбранным</string>
+    <string name="journal_share">Поделиться</string>
+    <string name="journal_share_zip">Поделиться ZIP</string>
+    <string name="journal_save_zip">Сохранить ZIP</string>
+    <string name="journal_delete_audio_title">Удалить записи?</string>
+    <string name="journal_delete_text_title">Удалить расшифровки?</string>
+    <string name="journal_delete_audio_message">Записи (%1$d) будут удалены без возможности восстановления:\n%2$s</string>
+    <string name="journal_delete_text_message">Расшифровки (%1$d) будут удалены без возможности восстановления:\n%2$s</string>
+    <string name="journal_delete_more">и ещё %1$d</string>
+</resources>

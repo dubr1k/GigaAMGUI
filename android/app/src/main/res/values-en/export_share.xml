@@ -1,0 +1,5 @@
+<resources>
+    <string name="action_share_transcript">Share</string>
+    <string name="share_transcript_file_error">Could not prepare the text file. Check free space and try again.</string>
+    <string name="share_transcript_unavailable">No app is available to share the transcript.</string>
+</resources>
