@@ -11,16 +11,21 @@ import java.io.File
 /** ViewModel приложения: движок и журнал создаются один раз и живут с экраном. */
 class ProductionTranscriptionViewModel(
     private val engine: TranscriptionEngine,
+    jobModel: () -> JobModel,
     history: HistoryStore,
     writeText: suspend (Uri, String) -> Unit,
     streaming: () -> Boolean,
 ) : TranscriptionViewModel(
     decode = engine::decode,
+    jobModel = jobModel,
     transcribe = engine::transcribe,
     history = history,
     writeText = writeText,
     streaming = streaming,
 ) {
+
+    /** Вызывается на IO перед удалением весов, чтобы освободить нативные сессии и файлы. */
+    fun releaseWeights() = engine.reset()
 
     override fun onCleared() {
         engine.close()
@@ -38,6 +43,7 @@ class ProductionTranscriptionViewModel(
                     } ?: error("Не удалось открыть файл для записи")
                 }
                 val preferences = dev.dubr1k.gigaam.models.AsrModelPreferences(application)
+                val appearance = dev.dubr1k.gigaam.ui.theme.AppearanceStore(application)
                 val diarization = dev.dubr1k.gigaam.models.DiarizationPreferences(application)
                 val modelsRoot = File(application.filesDir, "models")
                 val segmentation = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationSegmentation.name)
@@ -48,9 +54,7 @@ class ProductionTranscriptionViewModel(
                     engine = TranscriptionEngine(
                         context = application,
                         root = modelsRoot,
-                        specProvider = preferences::spec,
                         diarizationEnabled = { diarization.enabled },
-                        tinyLanguage = { preferences.tinyLanguage.code },
                         diarizationPaths = {
                             if (segmentation.isFile && embedding.isFile) {
                                 segmentation.absolutePath to embedding.absolutePath
@@ -59,9 +63,16 @@ class ProductionTranscriptionViewModel(
                             }
                         },
                     ),
+                    jobModel = {
+                        val spec = preferences.spec()
+                        val language = if (spec.kind == dev.dubr1k.gigaam.core.models.AsrModelKind.TINY_ASR) {
+                            preferences.tinyLanguage.code
+                        } else null
+                        JobModel(spec, language)
+                    },
                     history = history,
                     writeText = writeText,
-                    streaming = { dev.dubr1k.gigaam.ui.theme.AppearanceStore(application).streaming },
+                    streaming = { appearance.streaming },
                 ) as T
             }
         }

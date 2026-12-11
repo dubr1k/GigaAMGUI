@@ -23,6 +23,7 @@ sealed interface TranscriptionState {
 
     data class Decoding(
         val fileName: String,
+        val modelLabel: String,
         val index: Int = 1,
         val total: Int = 1,
         /** Уже распознанный текст предыдущих файлов очереди. */
@@ -35,6 +36,7 @@ sealed interface TranscriptionState {
         val fileName: String,
         val durationSeconds: Double,
         val processedSeconds: Double,
+        val modelLabel: String,
         val index: Int = 1,
         val total: Int = 1,
         /** Текст, распознанный по ходу: показывается, если включён стриминг. */
@@ -49,6 +51,7 @@ sealed interface TranscriptionState {
     data class Done(
         val fileName: String,
         val transcript: Transcript,
+        val modelLabel: String,
         /** Сколько файлов обработано в этой очереди. */
         val completed: Int = 1,
         /** Файлы очереди, которые не удалось обработать. */

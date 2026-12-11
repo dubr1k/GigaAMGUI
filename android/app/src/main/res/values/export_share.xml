@@ -1,0 +1,5 @@
+<resources>
+    <string name="action_share_transcript">Поделиться</string>
+    <string name="share_transcript_file_error">Не удалось подготовить текстовый файл. Проверьте свободное место и попробуйте ещё раз.</string>
+    <string name="share_transcript_unavailable">Нет приложения, через которое можно поделиться текстом.</string>
+</resources>

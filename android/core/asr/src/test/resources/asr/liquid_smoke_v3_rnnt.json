@@ -1,0 +1,17 @@
+{
+  "name": "liquid_smoke",
+  "kind": "rnnt",
+  "encoder": "v3_e2e_rnnt_encoder.int8.onnx",
+  "decoder": "v3_e2e_rnnt_decoder.int8.onnx",
+  "joint": "v3_e2e_rnnt_joint.int8.onnx",
+  "vocab": "v3_e2e_rnnt_vocab.txt",
+  "samples": 63013,
+  "frames": 392,
+  "mel_bins": 64,
+  "encoded_frames": 98,
+  "blank": 1024,
+  "max_tokens_per_step": 3,
+  "tokens": [621, 79, 658, 416, 350, 3, 134, 290, 79, 3, 99, 579, 579, 239, 416, 79, 211, 20, 6, 3, 99, 579, 613, 1010, 894, 623, 18, 108, 37, 10, 70, 20, 10, 883, 1],
+  "text": "Testing the offline релис of GGM Ликвитон клин машин.",
+  "onnxruntime": "1.32.0"
+}

@@ -42,6 +42,7 @@ class GigaAmAppTest {
         state: TranscriptionState,
         records: List<dev.dubr1k.gigaam.core.history.HistoryRecord> = emptyList(),
         opened: dev.dubr1k.gigaam.core.history.HistoryRecord? = null,
+        streaming: Boolean = true,
     ) {
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
@@ -49,6 +50,7 @@ class GigaAmAppTest {
                     state = state,
                     records = records,
                     opened = opened,
+                    streaming = streaming,
                     onPickFile = {},
                     onOpenRecord = {},
                     onDeleteRecord = {},
@@ -71,7 +73,7 @@ class GigaAmAppTest {
 
     @Test
     fun transcribingStateShowsFileNameAndProgress() {
-        setState(TranscriptionState.Transcribing("интервью.m4a", durationSeconds = 60.0, processedSeconds = 30.0))
+        setState(TranscriptionState.Transcribing("интервью.m4a", 60.0, 30.0, "GigaAM v3 (CTC)"))
 
         compose.onNodeWithText("интервью.m4a").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.state_transcribing)).assertIsDisplayed()
@@ -87,12 +89,14 @@ class GigaAmAppTest {
             ),
             durationSeconds = 9.0,
         )
-        setState(TranscriptionState.Done("встреча.mp4", transcript))
+        setState(TranscriptionState.Done("встреча.mp4", transcript, "GigaAM v4 (RNN-T)"))
 
         compose.onNodeWithText("встреча.mp4").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.actual_model, "GigaAM v4 (RNN-T)")).assertIsDisplayed()
         compose.onNodeWithText("Добрый день.").assertIsDisplayed()
         compose.onNodeWithText("Начнём встречу.").assertIsDisplayed()
         compose.onNodeWithText("0:00 — 0:04").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_share_transcript)).assertIsDisplayed()
     }
 
     @Test
@@ -108,6 +112,7 @@ class GigaAmAppTest {
         setState(
             TranscriptionState.Transcribing(
                 fileName = "встреча-2.m4a",
+                modelLabel = "GigaAM Multilingual (CTC)",
                 durationSeconds = 60.0,
                 processedSeconds = 15.0,
                 index = 2,
@@ -119,22 +124,26 @@ class GigaAmAppTest {
         // Локаль теста может быть английской: берём строку из ресурсов, а не пишем литерал.
         compose.onNodeWithText(context.getString(R.string.queue_position, 2, 3)).assertIsDisplayed()
         compose.onNodeWithText("встреча-2.m4a").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.actual_model, "GigaAM Multilingual (CTC)")).assertIsDisplayed()
         compose.onNodeWithTag(LIVE_TEXT_TAG).assertIsDisplayed()
         compose.onNodeWithText("Первая фраза уже распознана.").assertIsDisplayed()
     }
 
     @Test
-    fun queueWithoutStreamingShowsHintInsteadOfText() {
+    fun queueWithoutStreamingShowsModelButNoLiveTextOrHint() {
         setState(
             TranscriptionState.Transcribing(
                 fileName = "встреча.m4a",
+                modelLabel = "TinyASR (INT4)",
                 durationSeconds = 60.0,
                 processedSeconds = 5.0,
-                partial = "",
+                partial = "Предыдущая реплика",
             ),
+            streaming = false,
         )
 
-        compose.onNodeWithText(context.getString(R.string.queue_partial_hint)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.actual_model, "TinyASR (INT4)")).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.queue_partial_hint)).assertDoesNotExist()
         compose.onNodeWithTag(LIVE_TEXT_TAG).assertDoesNotExist()
     }
 
@@ -143,6 +152,7 @@ class GigaAmAppTest {
         setState(
             TranscriptionState.Done(
                 fileName = "третий.wav",
+                modelLabel = "GigaAM v3 (CTC)",
                 transcript = Transcript(
                     segments = listOf(TranscriptSegment(0.0, 1.0, "Реплика")),
                     durationSeconds = 1.0,
@@ -242,6 +252,8 @@ class GigaAmAppTest {
     @Test
     fun recordingScreenShowsTimerAndStopsRecording() {
         var stopped = 0
+        var transcribed = 0
+        var cancelled = 0
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
                 GigaAmApp(
@@ -256,14 +268,21 @@ class GigaAmAppTest {
                     onReset = {},
                     recording = RecordingState.Recording(fileName = "rec.wav", seconds = 67.0, level = 0.5f),
                     onStopRecording = { stopped += 1 },
+                    onStopAndTranscribe = { transcribed += 1 },
+                    onCancelRecording = { cancelled += 1 },
                 )
             }
         }
 
         compose.onNodeWithText("1:07").assertIsDisplayed()
         compose.onNodeWithTag(RECORD_LEVEL_TAG).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.recording_stop_only)).performClick()
+        assertEquals(1, stopped)
+        assertEquals(0, transcribed)
         compose.onNodeWithText(context.getString(R.string.action_stop_record)).performClick()
-        assertEquals("кнопка должна останавливать запись", 1, stopped)
+        assertEquals(1, transcribed)
+        compose.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
+        assertEquals(1, cancelled)
     }
 
     @Test
@@ -324,6 +343,7 @@ class GigaAmAppTest {
                 GigaAmApp(
                     state = TranscriptionState.Done(
                         fileName = "a.wav",
+                        modelLabel = "GigaAM v3 (CTC)",
                         transcript = Transcript(
                             segments = listOf(TranscriptSegment(0.0, 1.0, "Реплика")),
                             durationSeconds = 1.0,

@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,9 +37,15 @@ import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
 import dev.dubr1k.gigaam.audio.MicrophoneRecorder
 import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.recording.RecordingViewModel
+import dev.dubr1k.gigaam.recording.RecordingStore
+import dev.dubr1k.gigaam.share.shareFileIntent
 import dev.dubr1k.gigaam.transcription.QueuedFile
+import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.BackAction
 import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.ui.JournalAction
+import dev.dubr1k.gigaam.ui.JournalSelection
+import dev.dubr1k.gigaam.ui.rememberJournalTransfer
 import dev.dubr1k.gigaam.ui.backAction
 import dev.dubr1k.gigaam.ui.ModelsScreen
 import dev.dubr1k.gigaam.ui.theme.AppearanceStore
@@ -51,21 +58,41 @@ class MainActivity : ComponentActivity() {
         ProductionTranscriptionViewModel.factory(this)
     }
 
-    private val modelsViewModel: ModelsViewModel by viewModels { ModelsFactory(this) }
+    /** Переход на модели не прячет журнал при отсутствии весов. */
+    private var modelsOpen by mutableStateOf(false)
+    private var pendingAsr by mutableStateOf<List<QueuedFile>?>(null)
 
-    /** Каталог записей: приватный, чтобы диктофон не требовал разрешений на файлы. */
-    private val recordingsDir: File by lazy { File(filesDir, "recordings") }
+    private fun isTranscriptionActive(): Boolean =
+        transcriptionViewModel.state.value.let {
+            it is TranscriptionState.Decoding || it is TranscriptionState.Transcribing
+        }
+
+    /** Все входы в ASR проходят через одну проверку выбранной модели. */
+    private fun requestTranscription(files: List<QueuedFile>) {
+        if (files.isEmpty() || isTranscriptionActive()) return
+        val ready = modelsViewModel.state.value as? ModelsState.Ready
+        if (ready?.usable == true) {
+            transcriptionViewModel.start(files)
+        } else {
+            pendingAsr = files
+            modelsOpen = true
+        }
+    }
+
+    private fun transcribeRecording(file: File) {
+        requestTranscription(listOf(QueuedFile(Uri.fromFile(file), file.name, file)))
+    }
+
+    private val modelsViewModel: ModelsViewModel by viewModels {
+        ModelsFactory(this, transcriptionViewModel::releaseWeights)
+    }
 
     private val recordingViewModel: RecordingViewModel by viewModels {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = RecordingViewModel(
                 recorder = MicrophoneRecorder(),
-                onRecorded = { file, name ->
-                    // Запись идёт в распознавание тем же путём, что и выбранные
-                    // файлы: та же очередь, тот же журнал.
-                    transcriptionViewModel.start(listOf(QueuedFile(Uri.fromFile(file), name, file)))
-                },
+                store = RecordingStore(File(filesDir, "recordings"), cacheDir),
             ) as T
         }
     }
@@ -78,7 +105,8 @@ class MainActivity : ComponentActivity() {
             var accent by remember { mutableStateOf(appearance.accent) }
             var dynamicColor by remember { mutableStateOf(appearance.dynamicColor) }
             var streaming by remember { mutableStateOf(appearance.streaming) }
-            var modelsOpen by remember { mutableStateOf(false) }
+            // Состояние навигации хранится в Activity: очередь может прийти
+            // позднее из асинхронно сохраняемого диктофона или выбора файлов.
             val modelPreferences = remember { AsrModelPreferences(this) }
             var tinyLanguage by remember { mutableStateOf(modelPreferences.tinyLanguage) }
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -89,25 +117,38 @@ class MainActivity : ComponentActivity() {
                 }.getOrNull().orEmpty()
             }
 
-            GigaAmTheme(darkTheme = isSystemInDarkTheme(), dynamicColor = dynamicColor, accent = accent) {
+            GigaAmTheme(
+                darkTheme = isSystemInDarkTheme(),
+                dynamicColor = dynamicColor,
+                accent = accent ?: dev.dubr1k.gigaam.ui.theme.AccentPalette.Default,
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     val models by modelsViewModel.state.collectAsStateWithLifecycle()
                     val state by transcriptionViewModel.state.collectAsStateWithLifecycle()
                     val records by transcriptionViewModel.records.collectAsStateWithLifecycle()
                     val opened by transcriptionViewModel.opened.collectAsStateWithLifecycle()
+                    val recording by recordingViewModel.state.collectAsStateWithLifecycle()
+                    val recordings by recordingViewModel.recordings.collectAsStateWithLifecycle()
 
-                    val ready = models as? ModelsState.Ready
-                    val noModels = ready == null || !ready.usable
+                    // Догрузка выбранных весов завершена: продолжаем ровно
+                    // тот запрос, ради которого открывали экран моделей.
+                    LaunchedEffect(models, pendingAsr) {
+                        val files = pendingAsr
+                        if (files != null && (models as? ModelsState.Ready)?.usable == true) {
+                            pendingAsr = null
+                            modelsOpen = false
+                            transcriptionViewModel.start(files)
+                        }
+                    }
 
-                    // Экран моделей открывается и после установки: выбор модели
-                    // и диаризация должны оставаться доступными.
-                    // На экране моделей системный жест тоже должен возвращать:
-                    // там нет основной панели, но правило то же.
-                    androidx.activity.compose.BackHandler(enabled = modelsOpen && !noModels) {
+                    // Записи/расшифровки доступны без ASR. Модели открываются
+                    // только по явной кнопке или отложенному запросу распознавания.
+                    androidx.activity.compose.BackHandler(enabled = modelsOpen) {
+                        pendingAsr = null
                         modelsOpen = false
                     }
 
-                    if (noModels || modelsOpen) {
+                    if (modelsOpen) {
                         ModelsScreen(
                             state = models,
                             onDownload = modelsViewModel::download,
@@ -115,7 +156,23 @@ class MainActivity : ComponentActivity() {
                             onSelect = modelsViewModel::select,
                             onDownloadDiarization = modelsViewModel::downloadDiarization,
                             onDiarizationChange = modelsViewModel::setDiarization,
-                            onBack = if (noModels) null else ({ modelsOpen = false }),
+                            onRemoveModel = { key ->
+                                if (!isTranscriptionActive() &&
+                                    recordingViewModel.state.value is RecordingState.Idle
+                                ) modelsViewModel.removeModel(key)
+                            },
+                            onRemoveDiarization = {
+                                if (!isTranscriptionActive() &&
+                                    recordingViewModel.state.value is RecordingState.Idle
+                                ) modelsViewModel.removeDiarization()
+                            },
+                            allowRemoval = state !is TranscriptionState.Decoding &&
+                                state !is TranscriptionState.Transcribing &&
+                                recording is RecordingState.Idle,
+                            onBack = {
+                                pendingAsr = null
+                                modelsOpen = false
+                            },
                             tinyLanguage = tinyLanguage,
                             onTinyLanguageChange = { chosen ->
                                 tinyLanguage = chosen
@@ -131,11 +188,9 @@ class MainActivity : ComponentActivity() {
                         contract = ActivityResultContracts.OpenMultipleDocuments(),
                     ) { uris: List<Uri> ->
                         if (uris.isNotEmpty()) {
-                            transcriptionViewModel.start(uris.map { QueuedFile(it, displayName(it)) })
+                            requestTranscription(uris.map { QueuedFile(it, displayName(it)) })
                         }
                     }
-
-                    val recording by recordingViewModel.state.collectAsStateWithLifecycle()
 
                     // Микрофон — опасное разрешение: спрашиваем при первом нажатии,
                     // а не при запуске приложения.
@@ -143,7 +198,7 @@ class MainActivity : ComponentActivity() {
                         contract = ActivityResultContracts.RequestPermission(),
                     ) { granted ->
                         if (granted) {
-                            recordingViewModel.start(recordingsDir)
+                            if (!isTranscriptionActive()) recordingViewModel.start()
                         } else {
                             recordingViewModel.reportError(getString(R.string.recording_permission_denied))
                         }
@@ -158,15 +213,36 @@ class MainActivity : ComponentActivity() {
                         pendingFormat = null
                     }
 
+                    val transfer = rememberJournalTransfer()
                     GigaAmApp(
                         state = state,
                         records = records,
+                        onJournalAction = { action, selection ->
+                            when (action) {
+                                JournalAction.TRANSCRIBE -> if (selection is JournalSelection.Audio) {
+                                    requestTranscription(selection.entries.map { row ->
+                                        QueuedFile(Uri.fromFile(row.file), row.file.name, row.file)
+                                    })
+                                }
+                                JournalAction.DELETE -> when (selection) {
+                                    is JournalSelection.Audio ->
+                                        recordingViewModel.deleteRecordings(selection.entries, ::reportDeleteFailures)
+                                    is JournalSelection.Text ->
+                                        transcriptionViewModel.deleteRecords(selection.entries.map { it.id }, ::reportDeleteFailures)
+                                }
+                                JournalAction.SHARE, JournalAction.SHARE_ZIP, JournalAction.SAVE_ZIP ->
+                                    transfer(action, selection)
+                            }
+                        },
                         opened = opened,
                         onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
                         onOpenModels = { modelsOpen = true },
                         onBack = {
                             when (val action = backAction(modelsOpen, recording, opened != null, state)) {
-                                BackAction.CloseModels -> modelsOpen = false
+                                BackAction.CloseModels -> {
+                                    pendingAsr = null
+                                    modelsOpen = false
+                                }
                                 BackAction.CancelRecording ->
                                     if (recording is RecordingState.Failed) {
                                         recordingViewModel.dismissError()
@@ -179,16 +255,29 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         recording = recording,
-                        onRecord = {
-                            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) ==
-                                PackageManager.PERMISSION_GRANTED
-                            ) {
-                                recordingViewModel.start(recordingsDir)
-                            } else {
-                                microphone.launch(Manifest.permission.RECORD_AUDIO)
+                        recordings = recordings,
+                        onTranscribeRecording = ::transcribeRecording,
+                        onShareRecording = { file ->
+                            try {
+                                val send = shareFileIntent(this, file, "audio/wav")
+                                startActivity(android.content.Intent.createChooser(send, getString(R.string.recording_share_audio)))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                recordingViewModel.reportError(getString(R.string.recording_share_unavailable))
                             }
                         },
-                        onStopRecording = recordingViewModel::stop,
+                        onRecord = {
+                            if (!isTranscriptionActive()) {
+                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) ==
+                                    PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    recordingViewModel.start()
+                                } else {
+                                    microphone.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        },
+                        onStopRecording = { recordingViewModel.stop() },
+                        onStopAndTranscribe = { recordingViewModel.stop(::transcribeRecording) },
                         onCancelRecording = {
                             if (recording is RecordingState.Failed) {
                                 recordingViewModel.dismissError()
@@ -202,7 +291,7 @@ class MainActivity : ComponentActivity() {
                             appearance.streaming = enabled
                         },
                         onOpenRecord = transcriptionViewModel::openRecord,
-                        onDeleteRecord = transcriptionViewModel::deleteRecord,
+                        onDeleteRecord = { transcriptionViewModel.deleteRecords(listOf(it), ::reportDeleteFailures) },
                         onCloseRecord = transcriptionViewModel::closeRecord,
                         onReset = transcriptionViewModel::reset,
                         versionName = versionName,
@@ -212,6 +301,7 @@ class MainActivity : ComponentActivity() {
                         onAccentChange = { palette ->
                             accent = palette
                             appearance.accent = palette
+                            dynamicColor = false
                         },
                         onDynamicChange = { enabled ->
                             dynamicColor = enabled
@@ -232,6 +322,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun reportDeleteFailures(count: Int) {
+        android.widget.Toast.makeText(this, getString(R.string.journal_delete_failures, count), android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /** Имя файла для показа: провайдер может отдать своё, иначе берём последний сегмент пути. */
     private fun displayName(uri: Uri): String {
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -246,7 +340,10 @@ class MainActivity : ComponentActivity() {
         return uri.lastPathSegment?.substringAfterLast('/') ?: "файл"
     }
 
-    private class ModelsFactory(private val activity: ComponentActivity) : ViewModelProvider.Factory {
+    private class ModelsFactory(
+        private val activity: ComponentActivity,
+        private val releaseWeights: () -> Unit,
+    ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
             val directory = File(activity.applicationContext.filesDir, "models")
             val context = activity.applicationContext
@@ -257,6 +354,7 @@ class MainActivity : ComponentActivity() {
                 downloader = ModelDownloader(verifier),
                 preferences = AsrModelPreferences(context),
                 diarization = DiarizationPreferences(context),
+                releaseWeights = releaseWeights,
             ) as T
         }
     }

@@ -124,11 +124,12 @@ class LayoutBoundsTest {
 
     private val states: List<Pair<String, TranscriptionState>> = listOf(
         "пусто" to TranscriptionState.Empty,
-        "декодирование" to TranscriptionState.Decoding("длинное-имя-файла-для-проверки.mkv"),
-        "распознавание" to TranscriptionState.Transcribing("интервью.m4a", 600.0, 240.0),
+        "декодирование" to TranscriptionState.Decoding("длинное-имя-файла-для-проверки.mkv", "GigaAM v3 (CTC)"),
+        "распознавание" to TranscriptionState.Transcribing("интервью.m4a", 600.0, 240.0, "GigaAM Multilingual v2 (RNN-T)"),
         "готово" to TranscriptionState.Done(
             "встреча.mp4",
             Transcript(listOf(TranscriptSegment(0.0, 4.5, "Добрый день.")), 4.5),
+            "GigaAM v3 (CTC)",
         ),
         "ошибка" to TranscriptionState.Failed("битый.mkv", "В файле нет звуковой дорожки"),
     )

@@ -10,6 +10,8 @@ data class HistoryRecord(
     val createdAtMillis: Long,
     val durationSeconds: Double,
     val segments: List<TranscriptSegment>,
+    /** Старые записи не содержат сведений о модели. */
+    val modelLabel: String? = null,
 ) {
     fun toTranscript(): Transcript = Transcript(segments = segments, durationSeconds = durationSeconds)
 }
@@ -19,10 +21,12 @@ fun Transcript.toHistoryRecord(
     id: String,
     fileName: String,
     createdAtMillis: Long,
+    modelLabel: String,
 ): HistoryRecord = HistoryRecord(
     id = id,
     fileName = fileName,
     createdAtMillis = createdAtMillis,
     durationSeconds = durationSeconds,
     segments = segments,
+    modelLabel = modelLabel,
 )

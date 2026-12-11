@@ -25,8 +25,6 @@
     <string name="models_title">Модели для распознавания</string>
     <string name="action_record">Записать</string>
     <string name="recording_title">Запись с микрофона</string>
-    <string name="recording_hint">Говорите — расшифровка появится после остановки</string>
-    <string name="recording_saving">Готовлю запись к распознаванию…</string>
     <string name="recording_failed">Запись не удалась</string>
     <string name="action_stop_record">Стоп и расшифровать</string>
     <string name="recording_permission_denied">Без доступа к микрофону запись невозможна</string>
@@ -44,6 +42,12 @@
     <string name="models_ready_selected">Готово: %1$s</string>
     <string name="models_installed">%1$s · %2$s · уже скачана</string>
     <string name="models_not_installed">%1$s · %2$s · не скачана</string>
+    <string name="models_delete_title">Удалить модель?</string>
+    <string name="models_delete_body">%1$s (%2$s) будет удалена с телефона. Записи, файлы и расшифровки останутся; модель можно скачать снова.</string>
+    <string name="models_delete_action_row">Удалить: %1$s</string>
+    <string name="models_delete_hint">Пока идёт запись или распознавание, модели удалять нельзя.</string>
+    <string name="diarization_delete_title">Удалить модели спикеров?</string>
+    <string name="diarization_delete_body">Модели спикеров (%1$s) будут удалены с телефона. Разделение спикеров выключится, расшифровки останутся.</string>
     <string name="diarization_title">Спикеры</string>
     <string name="diarization_note">Кто говорит: сегментация pyannote и эмбеддинги WeSpeaker, ~33 МБ</string>
     <string name="diarization_enable">Разделять спикеров</string>
@@ -70,6 +74,9 @@
     <string name="appearance_dynamic">Цвета системы</string>
     <string name="appearance_dynamic_hint">Взять палитру из обоев (Android 12+)</string>
     <string name="appearance_dynamic_unavailable">Нужен Android 12 или новее</string>
+    <string name="appearance_clear_accent">Сбросить акцент</string>
+    <string name="appearance_dynamic_locked">Чтобы включить цвета системы, сбросьте акцент.</string>
+    <string name="journal_delete_failures">Не удалось удалить: %1$d. Проверьте журнал.</string>
     <string name="accent_lavender">Лаванда</string>
     <string name="accent_ocean">Океан</string>
     <string name="accent_emerald">Изумруд</string>

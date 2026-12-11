@@ -109,7 +109,9 @@ class ModelsScreenTest {
         var chosen: String? = null
         setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onSelect = { chosen = it })
 
-        compose.onNodeWithText(ModelCatalog.multilingualV2Rnnt.title).performClick()
+        val multilingual = ModelCatalog.multilingualV2Rnnt.title
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(multilingual))
+        compose.onNodeWithText(multilingual).performClick()
 
         assertEquals("multilingual_v2_rnnt", chosen)
     }
@@ -135,8 +137,26 @@ class ModelsScreenTest {
     fun speakerModelsOfferDownloadWhenMissing() {
         setState(ModelsState.Ready(options(), selectedKey = "v3_ctc", diarizationInstalled = false))
 
-        compose.onNodeWithText(context.getString(R.string.diarization_title)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.diarization_download)).assertIsDisplayed()
+        // Блок спикеров живёт под списком моделей: до него доходим прокруткой.
+        val title = context.getString(R.string.diarization_title)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(title))
+        compose.onNodeWithText(title).assertIsDisplayed()
+
+        val download = context.getString(R.string.diarization_download)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(download))
+        compose.onNodeWithText(download).assertIsDisplayed()
+    }
+
+    @Test
+    fun v3RnntIsSelectableNextToV3Ctc() {
+        var chosen: String? = null
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onSelect = { chosen = it })
+
+        val rnnt = ModelCatalog.v3E2eRnnt.title
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(rnnt))
+        compose.onNodeWithText(rnnt).performClick()
+
+        assertEquals("строка новой модели должна выбирать свой ключ", "v3_e2e_rnnt", chosen)
     }
 
     @Test

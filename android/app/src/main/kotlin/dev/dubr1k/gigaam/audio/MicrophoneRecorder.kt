@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.media.WavFileWriter
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
@@ -22,7 +23,7 @@ class MicrophoneRecorder : Recorder {
 
     private var thread: Thread? = null
     private var record: AudioRecord? = null
-    private var writer: WavFileWriter? = null
+    private var captureFailure: Exception? = null
     private var target: File? = null
     private val running = AtomicBoolean(false)
 
@@ -44,7 +45,7 @@ class MicrophoneRecorder : Recorder {
         targetFile.parentFile?.mkdirs()
 
         val minimum = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL, ENCODING)
-        require(minimum > 0) { "Микрофон не поддерживает запись 16 кГц моно" }
+        if (minimum <= 0) throw RecordingException(R.string.recording_unsupported_format)
 
         // Буфер вдвое больше минимума: на границе чтения иначе теряются кадры.
         val bufferBytes = max(minimum * 2, SAMPLE_RATE / 5 * 2)
@@ -55,41 +56,56 @@ class MicrophoneRecorder : Recorder {
             ENCODING,
             bufferBytes,
         )
-        check(recorder.state == AudioRecord.STATE_INITIALIZED) {
+        if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
-            "Микрофон недоступен: возможно, его занимает другое приложение"
+            throw RecordingException(R.string.recording_mic_unavailable)
         }
 
-        target = targetFile
-        record = recorder
-        writer = WavFileWriter(targetFile, sampleRate = SAMPLE_RATE)
-        recordedSeconds = 0.0
-        currentLevel = 0f
-        running.set(true)
-
-        recorder.startRecording()
-
-        thread = Thread({ pump(recorder, checkNotNull(writer)) }, "gigaam-recorder").apply {
-            isDaemon = true
-            start()
+        var sink: WavFileWriter? = null
+        try {
+            val output = WavFileWriter(targetFile, sampleRate = SAMPLE_RATE)
+            sink = output
+            recorder.startRecording()
+            if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                throw RecordingException(R.string.recording_mic_unavailable)
+            }
+            target = targetFile
+            record = recorder
+            recordedSeconds = 0.0
+            currentLevel = 0f
+            captureFailure = null
+            running.set(true)
+            thread = Thread({ pump(recorder, output) }, "gigaam-recorder").apply {
+                isDaemon = true
+                start()
+            }
+        } catch (error: Exception) {
+            running.set(false)
+            runCatching { sink?.close() }
+            recorder.release()
+            targetFile.delete()
+            target = null
+            record = null
+            throw error
         }
     }
 
     private fun pump(recorder: AudioRecord, sink: WavFileWriter) {
         val chunk = ShortArray(SAMPLE_RATE / 10) // 0,1 с за чтение
         try {
-            while (running.get()) {
-                val read = recorder.read(chunk, 0, chunk.size)
-                if (read <= 0) continue
-
-                sink.append(chunk, read)
-                recordedSeconds = sink.seconds()
-                currentLevel = peak(chunk, read)
+            sink.use {
+                while (running.get()) {
+                    val read = recorder.read(chunk, 0, chunk.size)
+                    if (read < 0 && !running.get()) break
+                    if (read < 0) throw RecordingException(R.string.recording_read_failed)
+                    if (read == 0) continue
+                    sink.append(chunk, read)
+                    recordedSeconds = sink.seconds()
+                    currentLevel = peak(chunk, read)
+                }
             }
-        } finally {
-            runCatching { recorder.stop() }
-            recorder.release()
-            runCatching { sink.close() }
+        } catch (error: Exception) {
+            captureFailure = error
         }
     }
 
@@ -103,28 +119,35 @@ class MicrophoneRecorder : Recorder {
         return (loudest / 32_768f).coerceIn(0f, 1f)
     }
 
-    override fun stop(): File? {
-        if (!running.getAndSet(false)) return null
-        thread?.join(STOP_TIMEOUT_MILLIS)
-        thread = null
-        record = null
-        writer = null
-        currentLevel = 0f
-
-        val file = target
-        target = null
-        return file?.takeIf { it.isFile && it.length() > WavFileWriter.HEADER_SIZE }
-    }
+    override fun stop(): File? = finish(discard = false)
 
     override fun cancel() {
-        val file = stop() ?: target?.also { target = null } ?: return
-        file.delete()
+        finish(discard = true)
+    }
+
+    private fun finish(discard: Boolean): File? {
+        if (!running.getAndSet(false)) return null
+        // Unblock read before joining. Never hand off a WAV while its header is still being written.
+        runCatching { record?.stop() }
+        thread?.join()
+        thread = null
+        record?.release()
+        record = null
+        currentLevel = 0f
+        val file = checkNotNull(target)
+        target = null
+        val failure = captureFailure
+        if (discard || failure != null || file.length() <= WavFileWriter.HEADER_SIZE) {
+            file.delete()
+            if (!discard && failure != null) throw failure
+            return null
+        }
+        return file
     }
 
     private companion object {
         const val SAMPLE_RATE = 16_000
         const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
-        const val STOP_TIMEOUT_MILLIS = 2_000L
     }
 }

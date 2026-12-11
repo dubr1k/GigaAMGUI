@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recording_tab_audio">Записи</string>
+    <string name="recording_tab_transcripts">Расшифровки</string>
+    <string name="recording_journal_empty">Пока нет записей. Нажмите «Записать», чтобы записать звук.</string>
+    <string name="recording_stop_only">Стоп</string>
+    <string name="recording_outcomes_hint">«Стоп» сохранит звук в журнале записей. Расшифровать его можно и позже.</string>
+    <string name="recording_stop_status">Остановка записи…</string>
+    <string name="recording_transcribe">Расшифровать</string>
+    <string name="recording_share_audio">Поделиться аудио</string>
+    <string name="recording_share_unavailable">Не удалось поделиться записью</string>
+    <string name="recording_empty_audio">Запись пустая — ничего не сохранилось</string>
+    <string name="recording_mic_unavailable">Микрофон недоступен. Возможно, его использует другое приложение.</string>
+    <string name="recording_unsupported_format">Микрофон не поддерживает запись 16 кГц моно</string>
+    <string name="recording_read_failed">Не удалось прочитать звук с микрофона</string>
+    <string name="recording_save_failed">Не удалось сохранить запись</string>
+</resources>

@@ -15,6 +15,7 @@ import dev.dubr1k.gigaam.core.media.AudioClip
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +40,8 @@ data class QueuedFile(val uri: Uri, val name: String, val file: java.io.File? = 
  */
 open class TranscriptionViewModel(
     private val decode: suspend (QueuedFile) -> AudioClip,
-    private val transcribe: suspend (AudioClip, TranscriptionListener?) -> Transcript,
+    private val jobModel: () -> JobModel,
+    private val transcribe: suspend (JobModel, AudioClip, TranscriptionListener?) -> Transcript,
     private val history: HistoryStore? = null,
     private val writeText: suspend (Uri, String) -> Unit = { _, _ -> },
     private val now: () -> Long = { System.currentTimeMillis() },
@@ -84,6 +86,7 @@ open class TranscriptionViewModel(
     fun start(files: List<QueuedFile>) {
         if (job?.isActive == true || files.isEmpty()) return
         _opened.value = null
+        val model = jobModel()
 
         job = viewModelScope.launch {
             val failures = mutableListOf<String>()
@@ -94,6 +97,7 @@ open class TranscriptionViewModel(
                 val position = index + 1
                 _state.value = TranscriptionState.Decoding(
                     fileName = file.name,
+                    modelLabel = model.label,
                     index = position,
                     total = files.size,
                     partial = "",
@@ -104,41 +108,57 @@ open class TranscriptionViewModel(
                     if (clip.samples.isEmpty()) error("В файле нет звука")
 
                     val duration = clip.samples.size.toDouble() / clip.sampleRate
-                    _state.value = TranscriptionState.Transcribing(
+                    var progress = TranscriptionState.Transcribing(
                         fileName = file.name,
+                        modelLabel = model.label,
                         durationSeconds = duration,
                         processedSeconds = 0.0,
                         index = position,
                         total = files.size,
                     )
+                    _state.value = progress
 
                     // Текст собирается в замыкании: StateFlow обновляем теми же
                     // вызовами, что и прогресс, иначе на быстром файле экран
                     // покажет только последний кусок.
                     val partial = StringBuilder()
                     val listener = object : TranscriptionListener {
+                        private fun publish(seconds: Double) {
+                            ensureActive()
+                            val text = when {
+                                !streaming() -> ""
+                                partial.length == progress.partial.length -> progress.partial
+                                else -> partial.toString()
+                            }
+                            val next = progress.copy(
+                                processedSeconds = maxOf(progress.processedSeconds, seconds),
+                                partial = text,
+                            )
+                            if (_state.compareAndSet(progress, next)) progress = next
+                        }
+
                         override fun onProgress(processedSeconds: Double) {
-                            publish(file, duration, processedSeconds, partial.toString(), position, files.size)
+                            publish(processedSeconds)
                         }
 
                         override fun onSegment(segment: TranscriptSegment) {
                             if (segment.text.isBlank()) return
                             if (partial.isNotEmpty()) partial.append(' ')
                             partial.append(segment.text.trim())
-                            publish(file, duration, 0.0, partial.toString(), position, files.size)
+                            publish(segment.endSeconds)
                         }
                     }
 
-                    val transcript = withContext(background) { transcribe(clip, listener) }
+                    val transcript = withContext(background) { transcribe(model, clip, listener) }
                     completed += 1
                     lastDone = TranscriptionState.Done(
                         fileName = file.name,
                         transcript = transcript,
+                        modelLabel = model.label,
                         completed = completed,
                         failed = failures.toList(),
                     )
-                    _state.value = lastDone
-                    remember(file.name, transcript)
+                    remember(file.name, transcript, model.label)
                 } catch (error: kotlinx.coroutines.CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -161,36 +181,11 @@ open class TranscriptionViewModel(
         }
     }
 
-    private fun publish(
-        file: QueuedFile,
-        duration: Double,
-        processedSeconds: Double,
-        partial: String,
-        index: Int,
-        total: Int,
-    ) {
-        val current = _state.value
-        val shown = if (streaming()) partial else ""
-        _state.value = when {
-            current is TranscriptionState.Transcribing && current.fileName == file.name -> current.copy(
-                processedSeconds = maxOf(current.processedSeconds, processedSeconds),
-                partial = shown,
-            )
-
-            else -> TranscriptionState.Transcribing(
-                fileName = file.name,
-                durationSeconds = duration,
-                processedSeconds = processedSeconds,
-                index = index,
-                total = total,
-                partial = shown,
-            )
-        }
-    }
-
-    private suspend fun remember(fileName: String, transcript: Transcript) {
+    private suspend fun remember(fileName: String, transcript: Transcript, modelLabel: String) {
         val store = history ?: return
-        val record = transcript.toHistoryRecord(id = newId(), fileName = fileName, createdAtMillis = now())
+        val record = transcript.toHistoryRecord(
+            id = newId(), fileName = fileName, createdAtMillis = now(), modelLabel = modelLabel,
+        )
         withContext(io) { store.save(record) }
         _records.value = withContext(io) { store.list() }
     }
@@ -205,12 +200,14 @@ open class TranscriptionViewModel(
         _opened.value = null
     }
 
-    fun deleteRecord(id: String) {
+    fun deleteRecords(ids: List<String>, onFailure: (Int) -> Unit) {
         val store = history ?: return
         viewModelScope.launch {
-            withContext(io) { store.delete(id) }
-            if (_opened.value?.id == id) _opened.value = null
+            val failed = withContext(io) { ids.count { !store.delete(it) } }
             _records.value = withContext(io) { store.list() }
+            val openedId = _opened.value?.id
+            if (openedId != null && _records.value.none { it.id == openedId }) _opened.value = null
+            if (failed != 0) onFailure(failed)
         }
     }
 

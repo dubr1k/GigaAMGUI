@@ -13,7 +13,9 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -28,15 +30,23 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
 import dev.dubr1k.gigaam.models.ModelOption
 import dev.dubr1k.gigaam.models.ModelsState
@@ -63,7 +73,19 @@ fun ModelsScreen(
     onBack: (() -> Unit)? = null,
     tinyLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
     onTinyLanguageChange: (TinyAsrLanguage) -> Unit = {},
+    /** Удалить веса модели: только для уже скачанных строк. */
+    onRemoveModel: (String) -> Unit = {},
+    /** Удалить общие модели спикеров. */
+    onRemoveDiarization: () -> Unit = {},
+    /** Ложь, пока идёт запись или распознавание: веса заняты движком. */
+    allowRemoval: Boolean = true,
 ) {
+
+    // Диалог подтверждения один на экран: ключ модели или метка спикеров.
+    var confirmRemoval by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(allowRemoval) {
+        if (!allowRemoval) confirmRemoval = null
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -102,6 +124,16 @@ fun ModelsScreen(
                 modifier = Modifier.padding(top = 8.dp),
             )
 
+            // Почему кнопки «Удалить» неактивны: без объяснения серый текст
+            // читается как ошибка интерфейса.
+            if (!allowRemoval) {
+                Text(
+                    text = stringResource(R.string.models_delete_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             when (state) {
                 is ModelsState.Checking -> CircularProgressIndicator()
 
@@ -114,15 +146,22 @@ fun ModelsScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(state.options, key = { it.spec.key }) { option ->
-                            ModelCard(option, onSelect)
+                            ModelCard(
+                                option = option,
+                                onSelect = onSelect,
+                                allowRemoval = allowRemoval,
+                                onRemove = { confirmRemoval = option.spec.key },
+                            )
                         }
 
                         item {
                             DiarizationCard(
                                 installed = state.diarizationInstalled,
                                 enabled = state.diarizationEnabled,
+                                allowRemoval = allowRemoval,
                                 onDownload = onDownloadDiarization,
                                 onChange = onDiarizationChange,
+                                onRemove = { confirmRemoval = DIARIZATION_REMOVAL },
                             )
                         }
 
@@ -210,6 +249,39 @@ fun ModelsScreen(
             }
         }
     }
+
+    // Подтверждение удаления: имя и размер — чтобы нажатие не стирало
+    // гигабайты случайно, но и не требовало второго экрана.
+    val removal = confirmRemoval
+    if (removal != null) {
+        val speakers = removal == DIARIZATION_REMOVAL
+        RemoveDialog(
+            title = stringResource(
+                if (speakers) R.string.diarization_delete_title else R.string.models_delete_title,
+            ),
+            body = if (speakers) {
+                stringResource(
+                    R.string.diarization_delete_body,
+                    formatSize(ModelCatalog.totalSize(ModelCatalog.diarizationFiles)),
+                )
+            } else {
+                val spec = ModelCatalog.byKey(removal)
+                stringResource(
+                    R.string.models_delete_body,
+                    spec.title,
+                    formatSize(ModelCatalog.totalSize(spec.files)),
+                )
+            },
+            enabled = allowRemoval,
+            onConfirm = {
+                if (allowRemoval) {
+                    confirmRemoval = null
+                    if (speakers) onRemoveDiarization() else onRemoveModel(removal)
+                }
+            },
+            onDismiss = { confirmRemoval = null },
+        )
+    }
 }
 
 /** Язык TinyASR: авто по умолчанию, три языка модели — вручную. */
@@ -258,8 +330,10 @@ private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) 
 private fun DiarizationCard(
     installed: Boolean,
     enabled: Boolean,
+    allowRemoval: Boolean,
     onDownload: () -> Unit,
     onChange: (Boolean) -> Unit,
+    onRemove: () -> Unit,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -302,12 +376,28 @@ private fun DiarizationCard(
                     )
                 }
             }
+
+            // Модели спикеров общие для всех распознающих моделей: удаление
+            // выключает разделение, но не трогает расшифровки.
+            if (installed) {
+                RemovalButton(
+                    tag = DIARIZATION_DELETE_TAG,
+                    label = stringResource(R.string.models_delete_action_row, stringResource(R.string.diarization_title)),
+                    enabled = allowRemoval,
+                    onClick = onRemove,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun ModelCard(option: ModelOption, onSelect: (String) -> Unit) {
+private fun ModelCard(
+    option: ModelOption,
+    onSelect: (String) -> Unit,
+    allowRemoval: Boolean,
+    onRemove: () -> Unit,
+) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = if (option.selected) {
@@ -329,7 +419,7 @@ private fun ModelCard(option: ModelOption, onSelect: (String) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             RadioButton(selected = option.selected, onClick = { onSelect(option.spec.key) })
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = option.spec.title,
                     style = MaterialTheme.typography.titleMedium,
@@ -353,6 +443,17 @@ private fun ModelCard(option: ModelOption, onSelect: (String) -> Unit) {
                     },
                 )
             }
+
+            // Удаление есть только у скачанной модели: у отсутствующей
+            // нет файлов, а «скачать» остаётся кнопкой загрузки.
+            if (option.installed) {
+                RemovalButton(
+                    tag = modelDeleteTag(option.spec.key),
+                    label = stringResource(R.string.models_delete_action_row, option.spec.title),
+                    enabled = allowRemoval,
+                    onClick = onRemove,
+                )
+            }
         }
     }
 }
@@ -372,3 +473,63 @@ fun formatSize(bytes: Long): String {
         "%.0f МБ".format(megabytes)
     }
 }
+
+/** Одна кнопка удаления: текст, метка строки и общий для карточек вид. */
+@Composable
+private fun RemovalButton(tag: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        modifier = Modifier
+            .testTag(tag)
+            .semantics { contentDescription = label },
+    ) {
+        Text(text = stringResource(R.string.action_delete), maxLines = 1)
+    }
+}
+
+/** Подтверждение удаления: необратимо, поэтому с явным именем и отменой. */
+@Composable
+private fun RemoveDialog(
+    title: String,
+    body: String,
+    enabled: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag(DELETE_DIALOG_TAG),
+        title = { Text(text = title) },
+        text = { Text(text = body) },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                enabled = enabled,
+                modifier = Modifier.testTag(DELETE_CONFIRM_TAG),
+            ) {
+                Text(text = stringResource(R.string.action_delete))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag(DELETE_CANCEL_TAG)) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+/** Метка кнопки удаления у модели: своя на каждую строку списка. */
+fun modelDeleteTag(key: String): String = "model-delete-$key"
+
+/** Метка кнопки удаления общих моделей спикеров. */
+const val DIARIZATION_DELETE_TAG = "diarization-delete"
+
+/** Метка диалога подтверждения удаления и его кнопок. */
+const val DELETE_DIALOG_TAG = "model-delete-dialog"
+const val DELETE_CONFIRM_TAG = "model-delete-confirm"
+const val DELETE_CANCEL_TAG = "model-delete-cancel"
+
+/** Подтверждение относится к спикерам, а не к строке модели. */
+private const val DIARIZATION_REMOVAL = "diarization"

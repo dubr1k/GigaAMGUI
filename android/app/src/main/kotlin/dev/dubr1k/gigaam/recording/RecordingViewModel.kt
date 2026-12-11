@@ -1,16 +1,23 @@
 package dev.dubr1k.gigaam.recording
 
+import androidx.annotation.StringRes
+import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.audio.RecordingException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.dubr1k.gigaam.audio.Recorder
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Состояние диктофона. */
@@ -24,11 +31,14 @@ sealed interface RecordingState {
         val level: Float,
     ) : RecordingState
 
-    /** Запись закончена: файл готовится к распознаванию. */
-    data class Saving(val fileName: String) : RecordingState
+    /** Микрофон остановлен; WAV ещё закрывается и сохраняется. */
+    data object Stopping : RecordingState
 
-    data class Failed(val message: String) : RecordingState
+    data class Failed(val message: String?, @StringRes val fallback: Int = R.string.recording_failed) : RecordingState
 }
+
+private fun Exception.failure(@StringRes fallback: Int) =
+    RecordingState.Failed(message, (this as? RecordingException)?.messageId ?: fallback)
 
 /**
  * Запись с микрофона: запуск, таймер с индикатором и передача файла в
@@ -39,9 +49,8 @@ sealed interface RecordingState {
  */
 open class RecordingViewModel(
     private val recorder: Recorder,
-    /** Что делать с готовой записью: имя файла и сам файл. */
-    private val onRecorded: (File, String) -> Unit,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val store: RecordingStore,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nameFor: (Long) -> String = { millis -> defaultName(millis) },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
@@ -50,30 +59,49 @@ open class RecordingViewModel(
     val state: StateFlow<RecordingState> = _state.asStateFlow()
 
     private var ticker: Job? = null
-    private var target: File? = null
+    private val _recordings = MutableStateFlow<List<SavedRecording>>(emptyList())
+    val recordings: StateFlow<List<SavedRecording>> = _recordings.asStateFlow()
+    private var refresh: Job? = null
 
-    fun start(directory: File) {
-        if (_state.value is RecordingState.Recording) return
+    init {
+        refreshRecordings()
+    }
+
+    private fun refreshRecordings() {
+        refresh?.cancel()
+        refresh = viewModelScope.launch {
+            _recordings.value = withContext(dispatcher) { store.list() }
+        }
+    }
+
+    fun deleteRecordings(entries: List<SavedRecording>, onFailure: (Int) -> Unit) {
+        viewModelScope.launch {
+            val failed = withContext(dispatcher) { entries.count { !store.delete(it) } }
+            refreshRecordings()
+            if (failed != 0) onFailure(failed)
+        }
+    }
+
+    fun start() {
+        if (_state.value !is RecordingState.Idle) return
 
         val stamp = now()
         val name = nameFor(stamp)
-        val file = File(directory, name)
-        target = file
+        var draft: File? = null
 
         try {
-            recorder.start(file)
+            draft = store.newDraft()
+            recorder.start(draft)
         } catch (error: Exception) {
-            target = null
-            _state.value = RecordingState.Failed(
-                error.message ?: "Микрофон недоступен: возможно, его занимает другое приложение",
-            )
+            draft?.delete()
+            _state.value = error.failure(R.string.recording_mic_unavailable)
             return
         }
 
         _state.value = RecordingState.Recording(fileName = name, seconds = 0.0, level = 0f)
 
         ticker?.cancel()
-        ticker = viewModelScope.launch(dispatcher) {
+        ticker = viewModelScope.launch {
             while (true) {
                 delay(TICK_MILLIS)
                 val current = _state.value
@@ -86,37 +114,50 @@ open class RecordingViewModel(
         }
     }
 
-    /** Останавливает запись и отдаёт файл дальше. */
-    fun stop() {
+    /** Always publish the finished audio before handing it to the optional transcription job. */
+    fun stop(onSaved: ((File) -> Unit)? = null) = finish(save = true, onSaved)
+
+    fun cancel() = finish(save = false)
+
+    private fun finish(save: Boolean, onSaved: ((File) -> Unit)? = null) {
         val current = _state.value
         if (current !is RecordingState.Recording) return
 
         ticker?.cancel()
         ticker = null
 
-        val file = recorder.stop()
-        target = null
-        if (file == null || file.length() <= 0) {
-            _state.value = RecordingState.Failed("Запись пустая — ничего не сохранилось")
-            return
+        _state.value = RecordingState.Stopping
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val saved = try {
+                // Once Stop is accepted, closing and publishing must finish even if the screen closes.
+                withContext(dispatcher + NonCancellable) {
+                    if (!save) {
+                        recorder.cancel()
+                        return@withContext null
+                    }
+                    val draft = recorder.stop() ?: throw RecordingException(R.string.recording_empty_audio)
+                    try {
+                        store.save(draft, current.fileName)
+                    } catch (error: Exception) {
+                        draft.delete()
+                        throw error
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _state.value = error.failure(R.string.recording_save_failed)
+                return@launch
+            }
+            if (saved != null) refreshRecordings()
+            _state.value = RecordingState.Idle
+            if (saved != null) onSaved?.invoke(saved)
         }
-
-        _state.value = RecordingState.Saving(current.fileName)
-        onRecorded(file, current.fileName)
-        _state.value = RecordingState.Idle
-    }
-
-    fun cancel() {
-        ticker?.cancel()
-        ticker = null
-        if (_state.value is RecordingState.Recording) recorder.cancel()
-        target = null
-        _state.value = RecordingState.Idle
     }
 
     /** Внешняя ошибка — например, пользователь не дал доступ к микрофону. */
     fun reportError(message: String) {
-        if (_state.value is RecordingState.Recording) return
+        if (_state.value !is RecordingState.Idle) return
         _state.value = RecordingState.Failed(message)
     }
 

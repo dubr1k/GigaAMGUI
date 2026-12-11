@@ -1,10 +1,10 @@
 package dev.dubr1k.gigaam.transcription
 
 import android.content.Context
-import android.net.Uri
 import dev.dubr1k.gigaam.audio.PlatformAudioDecoder
 import dev.dubr1k.gigaam.core.asr.GigaAmCtcRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmRnntRecognizer
+import dev.dubr1k.gigaam.core.asr.GigaAmV3RnntRecognizer
 import dev.dubr1k.gigaam.core.asr.Recognizer
 import dev.dubr1k.gigaam.core.asr.SileroVad
 import dev.dubr1k.gigaam.core.asr.TranscriptionListener
@@ -15,11 +15,17 @@ import dev.dubr1k.gigaam.core.asr.Vocabulary
 import dev.dubr1k.gigaam.core.diarization.Diarizer
 import dev.dubr1k.gigaam.core.diarization.withSpeakers
 import dev.dubr1k.gigaam.core.models.AsrModelKind
+import dev.dubr1k.gigaam.core.models.AsrModelSpec
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrEngine
 import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.core.media.WavDecoder
 import dev.dubr1k.gigaam.models.ModelStore
+
+/** Снимок выбора при запуске задачи; те же веса и подпись используются для всей очереди. */
+data class JobModel(val spec: AsrModelSpec, val tinyLanguage: String? = null) {
+    val label: String = if (spec.title.endsWith(spec.kindLabel)) spec.title else "${spec.title} (${spec.kindLabel})"
+}
 
 /**
  * Боевой движок приложения: декодер платформы, Silero VAD и выбранная модель.
@@ -32,9 +38,6 @@ import dev.dubr1k.gigaam.models.ModelStore
 class TranscriptionEngine(
     context: Context,
     private val root: java.io.File,
-    private val specProvider: () -> dev.dubr1k.gigaam.core.models.AsrModelSpec,
-    /** Язык TinyASR: null — автоопределение по языкам модели. */
-    private val tinyLanguage: () -> String? = { null },
     /** Включена ли диаризация: без моделей флаг ничего не даёт. */
     private val diarizationEnabled: () -> Boolean = { false },
     /** Пути к моделям диаризации, если они на диске. */
@@ -61,18 +64,21 @@ class TranscriptionEngine(
     }
 
     @Synchronized
-    fun transcribe(clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
-        // Модель могли сменить между файлами: старые сессии не должны
-        // оставаться в памяти рядом с новыми.
-        val spec = specProvider()
-        // Язык тоже часть конфигурации: смена требует новых моделей.
-        val language = tinyLanguage()
-        if (builtFor != spec.key || builtLanguage != language) reset()
+    fun transcribe(model: JobModel, clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
+        if (builtFor != model) reset()
 
-        val transcript = if (spec.kind == AsrModelKind.TINY_ASR) {
-            transcribeTiny(clip, listener)
+        val transcript = if (model.spec.kind == AsrModelKind.TINY_ASR) {
+            val engine = tinyAsr ?: buildTiny(model).also {
+                tinyAsr = it
+                builtFor = model
+            }
+            engine.transcribe(clip.samples, clip.samples.size.toDouble() / clip.sampleRate, listener)
         } else {
-            (pipeline ?: buildPipeline().also { pipeline = it }).transcribe(clip, listener)
+            val engine = pipeline ?: buildPipeline(model.spec).also {
+                pipeline = it
+                builtFor = model
+            }
+            engine.transcribe(clip, listener)
         }
         return withSpeakers(clip, transcript)
     }
@@ -81,27 +87,19 @@ class TranscriptionEngine(
      * TinyASR идёт мимо общего пайплайна: он работает по звуку и сам режет
      * файл по тишине и концам реплик, поэтому признаки ему не нужны.
      */
-    private fun transcribeTiny(clip: AudioClip, listener: TranscriptionListener?): Transcript {
-        val models = ModelStore(root, specProvider())
+    private fun buildTiny(model: JobModel): TinyAsrEngine {
+        val models = ModelStore(root, model.spec)
         val missing = models.missing()
         check(missing.isEmpty()) {
             "Не установлены модели TinyASR: ${missing.joinToString(", ") { it.name }}"
         }
 
-        val language = tinyLanguage()
-        val engine = tinyAsr ?: TinyAsrEngine(
+        return TinyAsrEngine(
             asrBytes = models.primary.readBytes(),
             vadBytes = checkNotNull(models.extra) { "у TinyASR нет файла VAD" }.readBytes(),
             threads = TINY_THREADS,
-            languages = language,
-        ).also {
-            tinyAsr = it
-            builtFor = specProvider().key
-            builtLanguage = language
-        }
-
-        val duration = clip.samples.size.toDouble() / clip.sampleRate
-        return engine.transcribe(clip.samples, duration, listener)
+            languages = model.tinyLanguage,
+        )
     }
 
     /**
@@ -122,13 +120,11 @@ class TranscriptionEngine(
         return if (turns.isEmpty()) transcript else transcript.withSpeakers(turns)
     }
 
-    private var builtFor: String? = null
+    private var builtFor: JobModel? = null
     private var diarizer: Diarizer? = null
     private var tinyAsr: TinyAsrEngine? = null
-    private var builtLanguage: String? = null
 
-    private fun buildPipeline(): TranscriptionPipeline {
-        val spec = specProvider()
+    private fun buildPipeline(spec: AsrModelSpec): TranscriptionPipeline {
         val models = ModelStore(root, spec)
         val missing = models.missing()
         check(missing.isEmpty()) {
@@ -142,12 +138,27 @@ class TranscriptionEngine(
         val engine: Recognizer = when (spec.kind) {
             AsrModelKind.CTC -> GigaAmCtcRecognizer(models.primary.absolutePath, vocabulary)
 
-            AsrModelKind.RNNT -> GigaAmRnntRecognizer(
-                encoderPath = models.primary.absolutePath,
-                advancePath = checkNotNull(models.advance) { "у ${spec.title} нет шага RNN-T" }.absolutePath,
-                vocabulary = vocabulary,
-                languageSlots = spec.languageSlots,
-            )
+            AsrModelKind.RNNT -> if (spec.splitRnnt) {
+                GigaAmV3RnntRecognizer(
+                    encoderPath = models.primary.absolutePath,
+                    decoderPath = checkNotNull(models.decoder) {
+                        "у ${spec.title} нет предиктора"
+                    }.absolutePath,
+                    jointPath = checkNotNull(models.joint) {
+                        "у ${spec.title} нет joint-сети"
+                    }.absolutePath,
+                    vocabulary = vocabulary,
+                )
+            } else {
+                GigaAmRnntRecognizer(
+                    encoderPath = models.primary.absolutePath,
+                    advancePath = checkNotNull(models.advance) {
+                        "у ${spec.title} нет шага RNN-T"
+                    }.absolutePath,
+                    vocabulary = vocabulary,
+                    languageSlots = spec.languageSlots,
+                )
+            }
 
             // Сюда управление не доходит: TinyASR идёт отдельным путём и по признакам не работает.
             AsrModelKind.TINY_ASR -> error("TinyASR распознаёт звук, а не признаки")
@@ -160,7 +171,6 @@ class TranscriptionEngine(
             null
         }
 
-        builtFor = spec.key
         return TranscriptionPipeline(
             recognizer = engine,
             vad = vadDetector,
@@ -181,7 +191,6 @@ class TranscriptionEngine(
         diarizer = null
         runCatching { tinyAsr?.close() }
         tinyAsr = null
-        builtLanguage = null
     }
 
     override fun close() = reset()

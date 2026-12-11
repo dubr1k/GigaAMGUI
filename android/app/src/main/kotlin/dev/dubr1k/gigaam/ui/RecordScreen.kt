@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,7 +29,7 @@ import dev.dubr1k.gigaam.recording.RecordingState
 const val RECORD_LEVEL_TAG = "record-level"
 
 /**
- * Экран диктофона: таймер, уровень и одна понятная кнопка остановки.
+ * Экран диктофона: таймер, уровень, сохранение с расшифровкой или без неё и отмена.
  *
  * Уровень — не украшение: по нему видно, что микрофон действительно пишет, а
  * не молчит из-за занятого устройства.
@@ -36,11 +38,12 @@ const val RECORD_LEVEL_TAG = "record-level"
 fun RecordScreen(
     state: RecordingState,
     onStop: () -> Unit,
+    onStopAndTranscribe: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 24.dp),
+        modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
@@ -74,11 +77,14 @@ fun RecordScreen(
                         .testTag(RECORD_LEVEL_TAG),
                 )
                 Text(
-                    text = stringResource(R.string.recording_hint),
+                    text = stringResource(R.string.recording_outcomes_hint),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Button(onClick = onStop, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.recording_stop_only))
+                }
+                androidx.compose.material3.OutlinedButton(onClick = onStopAndTranscribe, modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = stringResource(R.string.action_stop_record),
                         textAlign = TextAlign.Center,
@@ -94,7 +100,7 @@ fun RecordScreen(
                 }
             }
 
-            is RecordingState.Saving -> {
+            RecordingState.Stopping -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
@@ -103,7 +109,7 @@ fun RecordScreen(
                     CircularProgressIndicator()
                 }
                 Text(
-                    text = stringResource(R.string.recording_saving),
+                    text = stringResource(R.string.recording_stop_status),
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
@@ -117,7 +123,7 @@ fun RecordScreen(
                     color = MaterialTheme.colorScheme.error,
                 )
                 Text(
-                    text = state.message,
+                    text = state.message ?: stringResource(state.fallback),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.fillMaxWidth(),
                 )

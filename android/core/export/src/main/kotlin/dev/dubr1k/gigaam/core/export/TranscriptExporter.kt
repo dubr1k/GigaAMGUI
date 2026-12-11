@@ -36,44 +36,37 @@ object TranscriptExporter {
     }
 
     private fun plainText(transcript: Transcript, withTimecodes: Boolean, withSpeakers: Boolean): String {
-        val segments = transcript.segments.filter { it.text.isNotBlank() }
-        if (!withTimecodes) {
-            return paragraphs(segments)
-        }
-        return segments.joinToString("\n") { segment ->
-            val speaker = if (withSpeakers) segment.speaker?.let { "$it: " } ?: "" else ""
-            "[${timestamp(segment.startSeconds)} - ${timestamp(segment.endSeconds)}] $speaker${segment.text}"
+        if (!withTimecodes) return paragraphs(transcript.segments, withSpeakers)
+        return transcript.segments.asSequence().filter { it.text.isNotBlank() }.joinToString("\n") { segment ->
+            val speaker = segment.speaker
+            val label = if (withSpeakers && !speaker.isNullOrBlank()) "$speaker: " else ""
+            "[${timestamp(segment.startSeconds)} - ${timestamp(segment.endSeconds)}] $label${segment.text}"
         }
     }
 
     /** Абзацы как в desktop: разрыв на паузе ≥ 2 с и на длине ≥ 700 символов. */
-    private fun paragraphs(segments: List<TranscriptSegment>): String {
-        val result = mutableListOf<String>()
-        val current = StringBuilder()
+    private fun paragraphs(segments: List<TranscriptSegment>, withSpeakers: Boolean): String = buildString {
+        var paragraphStart = 0
         var previousEnd = Double.NEGATIVE_INFINITY
         var previousSpeaker: String? = null
-
-        fun flush() {
-            if (current.isNotEmpty()) {
-                result += current.toString().trim()
-                current.setLength(0)
-            }
-        }
-
         for (segment in segments) {
-            val pause = segment.startSeconds - previousEnd
-            val speakerChanged = segment.speaker != null && segment.speaker != previousSpeaker
-            if (current.isNotEmpty() && (pause >= PARAGRAPH_PAUSE_SECONDS || speakerChanged)) {
-                flush()
+            val text = segment.text.trim()
+            if (text.isEmpty()) continue
+            val speaker = segment.speaker?.takeIf { it.isNotBlank() }
+            val newParagraph = isEmpty() || speaker != previousSpeaker ||
+                segment.startSeconds - previousEnd >= PARAGRAPH_PAUSE_SECONDS ||
+                length - paragraphStart >= PARAGRAPH_MAX_CHARS
+            if (newParagraph) {
+                if (isNotEmpty()) append("\n\n")
+                paragraphStart = length
+                if (withSpeakers && speaker != null) append(speaker).append(": ")
+            } else {
+                append(' ')
             }
-            if (current.isNotEmpty()) current.append(' ')
-            current.append(segment.text.trim())
+            append(text)
+            previousSpeaker = speaker
             previousEnd = segment.endSeconds
-            previousSpeaker = segment.speaker
-            if (current.length >= PARAGRAPH_MAX_CHARS) flush()
         }
-        flush()
-        return result.joinToString("\n\n")
     }
 
     private fun markdown(transcript: Transcript, title: String): String {

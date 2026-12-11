@@ -45,12 +45,12 @@ import dev.dubr1k.gigaam.ui.theme.AccentPalette
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppearanceSheet(
-    accent: AccentPalette,
+    accent: AccentPalette?,
     dynamicColor: Boolean,
     dynamicAvailable: Boolean,
     streaming: Boolean,
     versionName: String = "",
-    onAccentChange: (AccentPalette) -> Unit,
+    onAccentChange: (AccentPalette?) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
     onStreamingChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
@@ -94,6 +94,12 @@ fun AppearanceSheet(
                     }
                 }
             }
+            if (accent != null) {
+                androidx.compose.material3.TextButton(
+                    onClick = { onAccentChange(null) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.appearance_clear_accent)) }
+            }
 
             HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
 
@@ -111,20 +117,22 @@ fun AppearanceSheet(
                     )
                     Text(
                         text = stringResource(
-                            if (dynamicAvailable) {
-                                R.string.appearance_dynamic_hint
-                            } else {
-                                R.string.appearance_dynamic_unavailable
+                            when {
+                                !dynamicAvailable -> R.string.appearance_dynamic_unavailable
+                                accent != null -> R.string.appearance_dynamic_locked
+                                else -> R.string.appearance_dynamic_hint
                             },
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                val systemLabel = stringResource(R.string.appearance_dynamic)
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = systemLabel },
                     checked = dynamicColor && dynamicAvailable,
                     onCheckedChange = onDynamicChange,
-                    enabled = dynamicAvailable,
+                    enabled = dynamicAvailable && accent == null,
                 )
             }
 

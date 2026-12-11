@@ -16,17 +16,18 @@ class AppearanceStore(context: Context) {
     private val preferences =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    var accent: AccentPalette
-        get() = AccentPalette.fromKey(preferences.getString(KEY_ACCENT, null))
+    /** null: пользователь не задал палитру. В старых настройках приоритет имели цвета системы. */
+    var accent: AccentPalette?
+        get() = if (dynamicColor) null else preferences.getString(KEY_ACCENT, null)?.let(AccentPalette::fromKey)
         set(value) {
-            preferences.edit().putString(KEY_ACCENT, value.key).apply()
+            preferences.edit().putString(KEY_ACCENT, value?.key).putBoolean(KEY_DYNAMIC, false).apply()
         }
 
     /** Использовать цвета обоев (Android 12+), когда они доступны. */
     var dynamicColor: Boolean
         get() = preferences.getBoolean(KEY_DYNAMIC, false)
         set(value) {
-            preferences.edit().putBoolean(KEY_DYNAMIC, value).apply()
+            preferences.edit().remove(KEY_ACCENT).putBoolean(KEY_DYNAMIC, value).apply()
         }
 
     /**

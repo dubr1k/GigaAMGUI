@@ -1,6 +1,9 @@
 package dev.dubr1k.gigaam.audio
 
 import java.io.File
+import androidx.annotation.StringRes
+
+internal class RecordingException(@StringRes val messageId: Int) : Exception()
 
 /**
  * Диктофон: пишет звук с микрофона в WAV 16 кГц моно — ровно в том виде,

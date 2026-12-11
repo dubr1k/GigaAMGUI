@@ -13,13 +13,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
@@ -27,8 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +59,8 @@ import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.recording.RecordingState
+import dev.dubr1k.gigaam.recording.SavedRecording
+import java.io.File
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.theme.AccentPalette
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
@@ -75,24 +85,83 @@ fun GigaAmApp(
     onCloseRecord: () -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
-    accent: AccentPalette = AccentPalette.Default,
+    accent: AccentPalette? = null,
     dynamicColor: Boolean = false,
     dynamicAvailable: Boolean = false,
-    onAccentChange: (AccentPalette) -> Unit = {},
+    onAccentChange: (AccentPalette?) -> Unit = {},
     onDynamicChange: (Boolean) -> Unit = {},
     streaming: Boolean = true,
     onStreamingChange: (Boolean) -> Unit = {},
     onOpenModels: () -> Unit = {},
     onRecord: () -> Unit = {},
     onStopRecording: () -> Unit = {},
+    onStopAndTranscribe: () -> Unit = {},
+    recordings: List<SavedRecording> = emptyList(),
+    onTranscribeRecording: (File) -> Unit = {},
+    onShareRecording: (File) -> Unit = {},
     onCancelRecording: () -> Unit = {},
     /** Назад: стрелка в панели и системный жест вызывают одно и то же. */
     onBack: () -> Unit = {},
     /** Номер сборки для шторки оформления. */
     versionName: String = "",
     recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
+    onJournalAction: (JournalAction, JournalSelection) -> Unit = { _, _ -> },
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
+    var showRecordings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var selectionTab: Boolean? by remember { mutableStateOf(null) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var pendingDelete by remember { mutableStateOf<JournalSelection?>(null) }
+    var pendingSingleDeleteId by remember { mutableStateOf<String?>(null) }
+
+    fun clearSelection() {
+        selectionTab = null
+        selectedIds = emptySet()
+    }
+
+    val availableIds = remember(showRecordings, records, recordings) {
+        if (showRecordings) recordings.map { it.file.absolutePath }.toSet() else records.map { it.id }.toSet()
+    }
+    val activeIds = if (selectedIds.isEmpty()) selectedIds else selectedIds.intersect(availableIds)
+    val selecting = selectionTab == showRecordings && activeIds.isNotEmpty()
+    val journalVisible = recording is RecordingState.Idle && opened == null && state is TranscriptionState.Empty
+
+    LaunchedEffect(availableIds, selectionTab) {
+        if (selectionTab != null) {
+            if (selectionTab != showRecordings) clearSelection() else {
+                selectedIds = selectedIds.intersect(availableIds)
+                if (selectedIds.isEmpty()) clearSelection()
+            }
+        }
+    }
+    LaunchedEffect(journalVisible) {
+        if (!journalVisible && selectionTab != null) clearSelection()
+    }
+
+    fun selectionSnapshot(): JournalSelection =
+        if (showRecordings) JournalSelection.Audio(recordings.filter { it.file.absolutePath in activeIds })
+        else JournalSelection.Text(records.filter { it.id in activeIds })
+
+    fun dispatchSelection(action: JournalAction) {
+        val snapshot = selectionSnapshot()
+        if (action == JournalAction.DELETE) {
+            pendingDelete = snapshot
+        } else {
+            clearSelection()
+            onJournalAction(action, snapshot)
+        }
+    }
+
+    fun toggleSelection(id: String) {
+        if (id !in availableIds) return
+        if (selectionTab != showRecordings) {
+            selectionTab = showRecordings
+            selectedIds = setOf(id)
+        } else {
+            selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+            if (selectedIds.isEmpty()) clearSelection()
+        }
+    }
 
     // Есть ли куда возвращаться: результат, запись, ошибка или работа.
     val canGoBack = recording !is RecordingState.Idle ||
@@ -104,12 +173,26 @@ fun GigaAmApp(
 
     // Системный жест «назад» и кнопка на панели делают одно и то же —
     // так требует Android: приложение не должно заставлять искать кнопку.
-    androidx.activity.compose.BackHandler(enabled = canGoBack, onBack = onBack)
+    androidx.activity.compose.BackHandler(enabled = selecting || canGoBack) {
+        if (selecting) clearSelection() else onBack()
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            CenterAlignedTopAppBar(
+            if (journalVisible && selecting) {
+                JournalSelectionTopBar(
+                    count = activeIds.size,
+                    allSelected = activeIds.size == availableIds.size,
+                    audio = showRecordings,
+                    onClear = ::clearSelection,
+                    onSelectAll = {
+                        if (activeIds.size == availableIds.size) clearSelection()
+                        else selectedIds = availableIds
+                    },
+                    onAction = ::dispatchSelection,
+                )
+            } else CenterAlignedTopAppBar(
                 title = {
                     Text(
                         text = stringResource(R.string.app_name),
@@ -146,7 +229,7 @@ fun GigaAmApp(
             )
         },
         floatingActionButton = {
-            if (opened == null && state is TranscriptionState.Empty && recording is RecordingState.Idle) {
+            if (!selecting && opened == null && state is TranscriptionState.Empty && recording is RecordingState.Idle) {
                 // Обе кнопки живут в правом нижнем углу: диктофон — слева,
                 // выбор файла — крайняя правая. В теле экрана кнопок нет.
                 // Перегрузка с content вместо text+icon: пустая иконка
@@ -191,22 +274,28 @@ fun GigaAmApp(
             recording !is dev.dubr1k.gigaam.recording.RecordingState.Idle -> RecordScreen(
                 modifier = contentModifier,
                 state = recording,
-                onStop = onStopRecording,
+                onStop = {
+                    showRecordings = true
+                    onStopRecording()
+                },
+                onStopAndTranscribe = onStopAndTranscribe,
                 onCancel = onCancelRecording,
             )
 
             opened != null -> ResultContent(
                 modifier = contentModifier,
                 fileName = opened.fileName,
+                modelLabel = opened.modelLabel,
                 transcript = opened.toTranscript(),
                 onExport = onExport,
                 onClose = onCloseRecord,
-                onDelete = { onDeleteRecord(opened.id) },
+                onDelete = { pendingSingleDeleteId = opened.id },
             )
 
             state is TranscriptionState.Done -> ResultContent(
                 modifier = contentModifier,
                 fileName = state.fileName,
+                modelLabel = state.modelLabel,
                 transcript = state.transcript,
                 onExport = onExport,
                 onClose = onReset,
@@ -219,10 +308,11 @@ fun GigaAmApp(
                 modifier = contentModifier,
                 title = stringResource(R.string.state_decoding),
                 fileName = state.fileName,
+                modelLabel = state.modelLabel,
                 index = state.index,
                 total = state.total,
                 progress = null,
-                partial = state.partial,
+                partial = if (streaming) state.partial else null,
                 onReset = onReset,
             )
 
@@ -230,20 +320,31 @@ fun GigaAmApp(
                 modifier = contentModifier,
                 title = stringResource(R.string.state_transcribing),
                 fileName = state.fileName,
+                modelLabel = state.modelLabel,
                 index = state.index,
                 total = state.total,
                 progress = state.progress,
-                partial = state.partial,
+                partial = if (streaming) state.partial else null,
                 onReset = onReset,
             )
 
             state is TranscriptionState.Failed -> FailureContent(contentModifier, state, onReset, onPickFile)
 
-            else -> JournalContent(
+            else -> JournalTabs(
+                showRecordings = showRecordings,
+                onTabChange = {
+                    if (showRecordings != it) clearSelection()
+                    showRecordings = it
+                },
+                recordings = recordings,
+                onTranscribeRecording = onTranscribeRecording,
+                onShareRecording = onShareRecording,
                 records = records,
                 onOpenRecord = onOpenRecord,
-                onDeleteRecord = onDeleteRecord,
+                onDeleteRecord = { pendingSingleDeleteId = it },
                 modifier = contentModifier,
+                selectedIds = if (selecting) activeIds else null,
+                onToggleSelect = ::toggleSelection,
             )
         }
     }
@@ -261,6 +362,139 @@ fun GigaAmApp(
             onDismiss = { appearanceMenu = false },
         )
     }
+    val singleDelete = records.firstOrNull { it.id == pendingSingleDeleteId }
+        ?: opened?.takeIf { it.id == pendingSingleDeleteId }
+    if (singleDelete != null) {
+        JournalDeleteDialog(
+            audio = false,
+            names = listOf(singleDelete.fileName),
+            onDismiss = { pendingSingleDeleteId = null },
+            onConfirm = {
+                pendingSingleDeleteId = null
+                onDeleteRecord(singleDelete.id)
+            },
+        )
+    }
+    pendingDelete?.let { selection ->
+        val audio = selection is JournalSelection.Audio
+        val names = when (selection) {
+            is JournalSelection.Audio -> selection.entries.map { it.file.name }
+            is JournalSelection.Text -> selection.entries.map { it.fileName }
+        }
+        JournalDeleteDialog(
+            audio = audio,
+            names = names,
+            onDismiss = { pendingDelete = null },
+            onConfirm = {
+                pendingDelete = null
+                clearSelection()
+                onJournalAction(JournalAction.DELETE, selection)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JournalSelectionTopBar(
+    count: Int,
+    allSelected: Boolean,
+    audio: Boolean,
+    onClear: () -> Unit,
+    onSelectAll: () -> Unit,
+    onAction: (JournalAction) -> Unit,
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    TopAppBar(
+        title = {
+            Text(
+                stringResource(R.string.journal_selected_count, count),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        navigationIcon = {
+            IconButton(onClick = onClear) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.journal_clear_selection))
+            }
+        },
+        actions = {
+            IconButton(onClick = onSelectAll) {
+                Icon(
+                    if (allSelected) Icons.Filled.Close else Icons.Filled.Check,
+                    contentDescription = stringResource(
+                        if (allSelected) R.string.journal_deselect_all else R.string.journal_select_all,
+                    ),
+                )
+            }
+            IconButton(onClick = { menuOpen = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.journal_more_actions))
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                val actions = buildList {
+                    add(JournalAction.SHARE to R.string.journal_share)
+                    add(JournalAction.SHARE_ZIP to R.string.journal_share_zip)
+                    add(JournalAction.SAVE_ZIP to R.string.journal_save_zip)
+                    if (audio) add(JournalAction.TRANSCRIBE to R.string.recording_transcribe)
+                    add(JournalAction.DELETE to R.string.action_delete)
+                }
+                actions.forEach { (action, label) ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                stringResource(label),
+                                color = if (action == JournalAction.DELETE) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurface,
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onAction(action)
+                        },
+                    )
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun JournalDeleteDialog(
+    audio: Boolean,
+    names: List<String>,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val visibleNames = names.take(3).joinToString("\n")
+    val remainder = names.size - 3
+    val namesText = if (remainder > 0) {
+        "$visibleNames\n${stringResource(R.string.journal_delete_more, remainder)}"
+    } else visibleNames
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(stringResource(if (audio) R.string.journal_delete_audio_title else R.string.journal_delete_text_title))
+        },
+        text = {
+            Text(
+                stringResource(
+                    if (audio) R.string.journal_delete_audio_message else R.string.journal_delete_text_message,
+                    names.size,
+                    namesText,
+                ),
+                maxLines = 8,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm, modifier = Modifier.testTag("journal-confirm-delete")) {
+                Text(stringResource(R.string.action_delete), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 @Composable
@@ -268,10 +502,11 @@ private fun ProgressContent(
     modifier: Modifier,
     title: String,
     fileName: String,
+    modelLabel: String,
     index: Int,
     total: Int,
     progress: Float?,
-    partial: String,
+    partial: String?,
     onReset: () -> Unit,
 ) {
     Column(
@@ -299,6 +534,7 @@ private fun ProgressContent(
             overflow = TextOverflow.MiddleEllipsis,
             modifier = Modifier.fillMaxWidth(),
         )
+        ActualModelLabel(modelLabel)
         if (progress == null) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 CircularProgressIndicator()
@@ -314,7 +550,7 @@ private fun ProgressContent(
 
         // Текст по ходу распознавания: в прокручиваемой области с меткой,
         // чтобы длинная реплика не выталкивала кнопку отмены за экран.
-        if (partial.isNotBlank()) {
+        if (!partial.isNullOrBlank()) {
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -333,7 +569,7 @@ private fun ProgressContent(
                     }
                 }
             }
-        } else if (progress != null) {
+        } else if (progress != null && partial != null) {
             Text(
                 text = stringResource(R.string.queue_partial_hint),
                 style = MaterialTheme.typography.bodySmall,
@@ -347,6 +583,15 @@ private fun ProgressContent(
     }
 }
 
+@Composable
+private fun ActualModelLabel(label: String) {
+    Text(
+        text = stringResource(R.string.actual_model, label),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
 /** Метка области с текстом, который появляется по ходу распознавания. */
 const val LIVE_TEXT_TAG = "live-text"
 
@@ -355,6 +600,7 @@ const val LIVE_TEXT_TAG = "live-text"
 private fun ResultContent(
     modifier: Modifier,
     fileName: String,
+    modelLabel: String?,
     transcript: Transcript,
     onExport: (ExportFormat) -> Unit,
     onClose: () -> Unit,
@@ -377,6 +623,7 @@ private fun ResultContent(
                 overflow = TextOverflow.MiddleEllipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (modelLabel != null) ActualModelLabel(modelLabel)
             if (completed + failed.size > 1 && failed.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.queue_done, completed, completed + failed.size),
@@ -434,6 +681,7 @@ private fun ResultContent(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                TranscriptShareButton(fileName, transcript, modifier = Modifier.weight(1f))
                 // «Назад» рисуется стрелкой в верхней панели — здесь её нет.
                 if (onDelete != null) {
                     TextButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
@@ -470,6 +718,9 @@ private fun ResultContent(
     if (exportMenu) {
         ModalBottomSheet(onDismissRequest = { exportMenu = false }) {
             ExportMenu(
+                hasSpeakers = remember(transcript) {
+                    transcript.segments.any { !it.speaker.isNullOrBlank() && it.text.isNotBlank() }
+                },
                 onSelect = { format ->
                     exportMenu = false
                     onExport(format)
@@ -480,7 +731,7 @@ private fun ResultContent(
 }
 
 @Composable
-private fun ExportMenu(onSelect: (ExportFormat) -> Unit) {
+private fun ExportMenu(hasSpeakers: Boolean, onSelect: (ExportFormat) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = stringResource(R.string.export_title),
@@ -489,6 +740,7 @@ private fun ExportMenu(onSelect: (ExportFormat) -> Unit) {
         )
         HorizontalDivider()
         ExportFormat.entries.forEach { format ->
+            if (format.needsSpeakers && !hasSpeakers) return@forEach
             TextButton(
                 onClick = { onSelect(format) },
                 modifier = Modifier.fillMaxWidth(),

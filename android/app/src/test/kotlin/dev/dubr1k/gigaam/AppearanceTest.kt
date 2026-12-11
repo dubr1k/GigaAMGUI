@@ -3,6 +3,9 @@ package dev.dubr1k.gigaam
 import android.content.Context
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -34,17 +37,22 @@ class AppearanceTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun storeKeepsAccentAndDynamicFlag() {
+    fun explicitAccentDisablesSystemColoursAndResetSurvivesRestart() {
         val store = AppearanceStore(context)
-        assertEquals(AccentPalette.Default, store.accent)
+        assertEquals(null, store.accent)
         assertFalse(store.dynamicColor)
 
-        store.accent = AccentPalette.OCEAN
         store.dynamicColor = true
+        assertTrue(store.dynamicColor)
+        store.accent = AccentPalette.OCEAN
 
         val reread = AppearanceStore(context)
         assertEquals(AccentPalette.OCEAN, reread.accent)
-        assertTrue(reread.dynamicColor)
+        assertFalse(reread.dynamicColor)
+        reread.accent = null
+        reread.dynamicColor = true
+        assertEquals(null, AppearanceStore(context).accent)
+        assertTrue(AppearanceStore(context).dynamicColor)
     }
 
     @Test
@@ -111,7 +119,7 @@ class AppearanceTest {
 
     @Test
     fun tappingPaletteReportsChosenAccent() {
-        var chosen: AccentPalette? = null
+        val chosen = androidx.compose.runtime.mutableStateOf<AccentPalette?>(null)
 
         compose.setContent {
             GigaAmTheme(darkTheme = true, dynamicColor = false, accent = AccentPalette.Default) {
@@ -125,10 +133,10 @@ class AppearanceTest {
                     onExport = {},
                     onCloseRecord = {},
                     onReset = {},
-                    accent = AccentPalette.Default,
+                    accent = chosen.value,
                     dynamicColor = false,
                     dynamicAvailable = true,
-                    onAccentChange = { chosen = it },
+                    onAccentChange = { chosen.value = it },
                 )
             }
         }
@@ -138,7 +146,11 @@ class AppearanceTest {
         // цвету — так тест не зависит от отрисовки.
         compose.onNodeWithContentDescription(context.getString(R.string.accent_emerald)).performClick()
 
-        assertEquals("нажатие на палитру должно менять акцент", AccentPalette.EMERALD, chosen)
+        assertEquals(AccentPalette.EMERALD, chosen.value)
+        val systemSwitch = compose.onNodeWithContentDescription(context.getString(R.string.appearance_dynamic))
+        systemSwitch.performScrollTo().assertIsNotEnabled().assertIsOff()
+        compose.onNodeWithText(context.getString(R.string.appearance_clear_accent)).performScrollTo().performClick()
+        systemSwitch.performScrollTo().assertIsEnabled()
     }
 
     @Test

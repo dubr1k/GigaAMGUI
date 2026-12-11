@@ -6,6 +6,7 @@ features from GigaAM's frontend (center=False, 64 mels), then
 
 - ``ctc``: (batch, 64, time) → log_probs → greedy CTC with blank removal;
 - ``rnnt``: (batch, 64, time) → encoder → projected → advance → token ids.
+- ``v3-rnnt``: split encoder/decoder/joint; use the same ORT version as the Android build.
 
 Saves the model input features and the decoded reference (token ids and text)
 so the Kotlin test can compare both, in that order — first shapes and token
@@ -24,12 +25,11 @@ from __future__ import annotations
 import argparse
 import json
 import wave
+from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
-import torch
-import torchaudio
 
 SAMPLE_RATE = 16_000
 N_MELS = 64
@@ -49,6 +49,9 @@ def read_wav(path: Path) -> np.ndarray:
 
 
 def features(waveform: np.ndarray) -> np.ndarray:
+    import torch
+    import torchaudio
+
     audio = torch.from_numpy(waveform).unsqueeze(0)
     mel = torchaudio.transforms.MelSpectrogram(
         sample_rate=SAMPLE_RATE,
@@ -143,14 +146,47 @@ def run_rnnt(args: argparse.Namespace, feats: np.ndarray, vocab: list[str]) -> d
         "text": render(tokens, vocab),
     }
 
+def run_v3_rnnt(args: argparse.Namespace, feats: np.ndarray, vocab: list[str]) -> dict:
+    def session(path: Path) -> ort.InferenceSession:
+        return ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+
+    encoder, decoder, joint = map(session, (args.encoder, args.decoder, args.joint))
+    encoded, length = encoder.run(["encoded", "encoded_len"], {
+        "audio_signal": np.ascontiguousarray(feats.T[None]),
+        "length": np.array([len(feats)], dtype=np.int64),
+    })
+    blank = len(vocab) - 1
+    frames = int(np.asarray(length).item())
+    last = blank
+    h = c = np.zeros((1, 1, 320), dtype=np.float32)
+    tokens = []
+    for frame in np.asarray(encoded)[0].T[:frames]:
+        for _ in range(3):  # max_tokens_per_step in the export's config.json
+            pred, h1, c1 = decoder.run(["dec", "h", "c"], {
+                "x": np.array([[last]], dtype=np.int64), "h.1": h, "c.1": c,
+            })
+            (scores,) = joint.run(["joint"], {"enc": frame[None, :, None], "dec": np.asarray(pred).transpose(0, 2, 1)})
+            token = int(np.asarray(scores).argmax())
+            if token == blank:
+                break
+            tokens.append(token)
+            last, h, c = token, h1, c1
+    return {
+        "kind": "rnnt", "encoder": args.encoder.name, "decoder": args.decoder.name, "joint": args.joint.name,
+        "blank": blank, "max_tokens_per_step": 3, "encoded_frames": frames,
+        "tokens": tokens, "text": render(tokens, vocab),
+    }
+
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kind", choices=("ctc", "rnnt"), default="ctc")
+    parser.add_argument("--kind", choices=("ctc", "rnnt", "v3-rnnt"), default="ctc")
     parser.add_argument("--wav", required=True, type=Path)
     parser.add_argument("--model", type=Path, help="CTC-модель")
     parser.add_argument("--encoder", type=Path, help="RNNT encoder")
     parser.add_argument("--advance", type=Path, help="RNNT advance")
+    parser.add_argument("--decoder", type=Path, help="v3 RNN-T predictor")
+    parser.add_argument("--joint", type=Path, help="v3 RNN-T joint")
     parser.add_argument("--vocab", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--name", default="liquid_smoke")
@@ -167,6 +203,10 @@ def main() -> None:
         if args.model is None:
             raise SystemExit("--model обязателен для kind=ctc")
         payload = run_ctc(args, feats, vocab)
+    elif args.kind == "v3-rnnt":
+        if not (args.encoder and args.decoder and args.joint):
+            raise SystemExit("--encoder, --decoder и --joint обязательны для kind=v3-rnnt")
+        payload = run_v3_rnnt(args, feats, vocab)
     else:
         if args.encoder is None or args.advance is None:
             raise SystemExit("--encoder и --advance обязательны для kind=rnnt")
@@ -181,12 +221,12 @@ def main() -> None:
             "samples": int(waveform.size),
             "frames": int(feats.shape[0]),
             "mel_bins": int(feats.shape[1]),
-            "torch": torch.__version__,
-            "torchaudio": torchaudio.__version__,
+            "torch": version("torch"),
+            "torchaudio": version("torchaudio"),
             "onnxruntime": ort.__version__,
         }
     )
-    suffix = "rnnt" if args.kind == "rnnt" else "ctc"
+    suffix = {"ctc": "ctc", "rnnt": "rnnt", "v3-rnnt": "v3_rnnt"}[args.kind]
     (args.out / f"{args.name}_{suffix}.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )

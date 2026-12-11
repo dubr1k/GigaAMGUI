@@ -47,4 +47,9 @@ tasks.test {
     systemProperty("gigaam.mlv2Encoder", providers.environmentVariable("GIGAAM_MLV2_ENCODER").orNull ?: "")
     systemProperty("gigaam.mlv2Advance", providers.environmentVariable("GIGAAM_MLV2_ADVANCE").orNull ?: "")
     systemProperty("gigaam.mlv2Vocab", providers.environmentVariable("GIGAAM_MLV2_VOCAB").orNull ?: "")
+    systemProperty("gigaam.v3RnntEncoder", providers.environmentVariable("GIGAAM_V3_RNNT_ENCODER").orNull ?: "")
+    systemProperty("gigaam.v3RnntDecoder", providers.environmentVariable("GIGAAM_V3_RNNT_DECODER").orNull ?: "")
+    systemProperty("gigaam.v3RnntJoint", providers.environmentVariable("GIGAAM_V3_RNNT_JOINT").orNull ?: "")
+    systemProperty("gigaam.v3RnntVocab", providers.environmentVariable("GIGAAM_V3_RNNT_VOCAB").orNull ?: "")
+    systemProperty("gigaam.v3RnntExample", providers.environmentVariable("GIGAAM_V3_RNNT_EXAMPLE").orNull ?: "")
 }

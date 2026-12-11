@@ -14,6 +14,7 @@ class BackActionTest {
 
     private val done = TranscriptionState.Done(
         fileName = "a.wav",
+        modelLabel = "GigaAM v3 (CTC)",
         transcript = Transcript(segments = emptyList(), durationSeconds = 0.0),
     )
 
@@ -57,8 +58,8 @@ class BackActionTest {
     @Test
     fun failureAndProgressAlsoReturnToJournal() {
         val failed = TranscriptionState.Failed("a.wav", "сломалось")
-        val transcribing = TranscriptionState.Transcribing("a.wav", 10.0, 1.0)
-        val decoding = TranscriptionState.Decoding("a.wav")
+        val transcribing = TranscriptionState.Transcribing("a.wav", 10.0, 1.0, "GigaAM v3 (CTC)")
+        val decoding = TranscriptionState.Decoding("a.wav", "GigaAM v3 (CTC)")
 
         listOf(failed, transcribing, decoding).forEach { state ->
             assertEquals(

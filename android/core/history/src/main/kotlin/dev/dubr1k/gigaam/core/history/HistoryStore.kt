@@ -55,6 +55,7 @@ class HistoryStore(private val directory: File) {
     }
 
     fun delete(id: String): Boolean {
+        if (id.isEmpty() || File(id).name != id) return false
         val file = fileFor(id)
         return file.isFile && file.delete()
     }
@@ -71,6 +72,7 @@ class HistoryStore(private val directory: File) {
         put("fileName", JsonPrimitive(record.fileName))
         put("createdAt", JsonPrimitive(record.createdAtMillis))
         put("durationSeconds", JsonPrimitive(record.durationSeconds))
+        record.modelLabel?.let { put("modelLabel", JsonPrimitive(it)) }
         put(
             "segments",
             buildJsonArray {
@@ -107,6 +109,7 @@ class HistoryStore(private val directory: File) {
                 ?: error("createdAt должен быть числом"),
             durationSeconds = root.getValue("durationSeconds").jsonPrimitive.content.toDouble(),
             segments = segments,
+            modelLabel = root["modelLabel"]?.jsonPrimitive?.content,
         )
     }
 

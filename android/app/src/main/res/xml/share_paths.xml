@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="recordings" path="recordings/" />
+    <cache-path name="transcripts" path="shared_transcripts/" />
+    <cache-path name="archives" path="shared_archives/" />
+</paths>

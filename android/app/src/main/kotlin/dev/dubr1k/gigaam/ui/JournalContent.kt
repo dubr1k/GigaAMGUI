@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.ui
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,9 +18,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.dubr1k.gigaam.R
@@ -27,16 +32,15 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/**
- * Журнал расшифровок: последние записи сверху. Каждая карточка — один файл,
- * тап открывает результат, долгое нажатие не нужен — удаление кнопкой внутри.
- */
+/** Journal rows open normally; a checkbox or long press enters selection mode. */
 @Composable
 fun JournalContent(
     records: List<HistoryRecord>,
     onOpenRecord: (String) -> Unit,
     onDeleteRecord: (String) -> Unit,
     modifier: Modifier = Modifier,
+    selectedIds: Set<String>? = null,
+    onToggleSelect: (String) -> Unit = {},
 ) {
     if (records.isEmpty()) {
         Column(
@@ -87,7 +91,7 @@ fun JournalContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(records, key = { it.id }) { record ->
-                RecordCard(record, onOpenRecord, onDeleteRecord)
+                RecordCard(record, onOpenRecord, onDeleteRecord, selectedIds, onToggleSelect)
             }
         }
     }
@@ -98,23 +102,44 @@ private fun RecordCard(
     record: HistoryRecord,
     onOpenRecord: (String) -> Unit,
     onDeleteRecord: (String) -> Unit,
+    selectedIds: Set<String>?,
+    onToggleSelect: (String) -> Unit,
 ) {
+    val selected = selectedIds?.contains(record.id) == true
+    val selectDescription = stringResource(R.string.journal_select)
     Card(
-        onClick = { onOpenRecord(record.id) },
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClick = {
+                    if (selectedIds == null) onOpenRecord(record.id) else onToggleSelect(record.id)
+                },
+                onLongClickLabel = selectDescription,
+                onLongClick = { onToggleSelect(record.id) },
+            )
+            .semantics { if (selectedIds != null) this.selected = selected },
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = record.fileName,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onToggleSelect(record.id) },
+                    modifier = Modifier
+                        .testTag("journal-select-${record.id}")
+                        .semantics { contentDescription = "$selectDescription ${record.fileName}" },
+                )
+                Text(
+                    text = record.fileName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Text(
                 text = stringResource(
                     R.string.record_meta,
@@ -132,13 +157,15 @@ private fun RecordCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = { onDeleteRecord(record.id) }) {
-                    Text(stringResource(R.string.action_delete))
+            if (selectedIds == null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { onDeleteRecord(record.id) }) {
+                        Text(stringResource(R.string.action_delete))
+                    }
                 }
             }
         }

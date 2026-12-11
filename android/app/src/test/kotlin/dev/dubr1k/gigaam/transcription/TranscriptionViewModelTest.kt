@@ -7,6 +7,7 @@ import dev.dubr1k.gigaam.core.asr.TranscriptionListener
 import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.core.history.HistoryStore
 import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.models.ModelCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -68,7 +69,8 @@ class TranscriptionViewModelTest {
         transcribe: suspend (AudioClip, TranscriptionListener?) -> Transcript,
     ) = TranscriptionViewModel(
         decode = { source -> files[source.uri.toString()] ?: error("нет такого файла") },
-        transcribe = transcribe,
+        jobModel = { JobModel(ModelCatalog.v3Ctc) },
+        transcribe = { _, clip, listener -> transcribe(clip, listener) },
         history = history,
         streaming = streaming,
         background = dispatcher,
@@ -133,6 +135,64 @@ class TranscriptionViewModelTest {
         val records: List<HistoryRecord> = history.list()
         assertEquals("оба файла должны попасть в журнал", 2, records.size)
         assertEquals(setOf("a.wav", "b.wav"), records.map { it.fileName }.toSet())
+    }
+
+    @Test
+    fun queueKeepsItsModelAndNextMicrophoneJobUsesNewSelection() = runTest(dispatcher) {
+        val original = JobModel(ModelCatalog.v4Rnnt)
+        val replacement = JobModel(ModelCatalog.tinyAsr, "uk")
+        var selected = original
+        val recognizedWith = mutableListOf<JobModel>()
+        val decodingLabels = mutableListOf<String>()
+        val progressLabels = mutableListOf<String>()
+        lateinit var model: TranscriptionViewModel
+        model = TranscriptionViewModel(
+            jobModel = { selected },
+            decode = {
+                decodingLabels += (model.state.value as TranscriptionState.Decoding).modelLabel
+                clip()
+            },
+            transcribe = { active, _, listener ->
+                recognizedWith += active
+                listener?.onSegment(TranscriptSegment(0.0, 1.0, "фраза"))
+                progressLabels += (model.state.value as TranscriptionState.Transcribing).modelLabel
+                transcript("фраза")
+            },
+            history = history,
+            streaming = { false },
+            background = dispatcher,
+            io = dispatcher,
+        )
+
+        model.start(queue("a.wav", "b.wav"))
+        selected = replacement // Настройка меняется до первого вызова декодера.
+        advanceUntilIdle()
+        val mic = File(historyDir, "диктофон.wav")
+        model.start(listOf(QueuedFile(Uri.fromFile(mic), mic.name, mic)))
+        advanceUntilIdle()
+
+        assertEquals(listOf(original, original, replacement), recognizedWith)
+        val expected = listOf("GigaAM v4 (RNN-T)", "GigaAM v4 (RNN-T)", "TinyASR (INT4)")
+        assertEquals(expected, decodingLabels)
+        assertEquals(expected, progressLabels)
+        assertEquals(expected.last(), (model.state.value as TranscriptionState.Done).modelLabel)
+        val stored = history.list().associate { it.fileName to it.modelLabel }
+        assertEquals(mapOf("a.wav" to expected[0], "b.wav" to expected[1], mic.name to expected[2]), stored)
+    }
+
+    @Test
+    fun deletesChosenResultsByIdEvenWhenDisplayNamesMatch() = runTest(dispatcher) {
+        val model = viewModel((0..2).associate { "file:///$it" to clip() }) { _, _ -> transcript("текст") }
+        model.start(queue("same.wav", "same.wav", "same.wav"))
+        advanceUntilIdle()
+        val before = history.list()
+        val keep = before.last().id
+        model.openRecord(before.first().id)
+        model.deleteRecords(before.take(2).map { it.id }) { error("Не удалено: $it") }
+        advanceUntilIdle()
+        assertEquals(listOf(keep), history.list().map { it.id })
+        assertEquals(listOf(keep), model.records.value.map { it.id })
+        assertEquals(null, model.opened.value)
     }
 
     @Test

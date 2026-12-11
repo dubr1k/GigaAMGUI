@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="journal_select">Select</string>
+    <string name="journal_selected_count">Selected: %1$d</string>
+    <string name="journal_clear_selection">Clear selection</string>
+    <string name="journal_select_all">Select all</string>
+    <string name="journal_deselect_all">Deselect all</string>
+    <string name="journal_more_actions">Selected items actions</string>
+    <string name="journal_share">Share</string>
+    <string name="journal_share_zip">Share ZIP</string>
+    <string name="journal_save_zip">Save ZIP</string>
+    <string name="journal_delete_audio_title">Delete recordings?</string>
+    <string name="journal_delete_text_title">Delete transcripts?</string>
+    <string name="journal_delete_audio_message">Recordings (%1$d) will be permanently deleted:\n%2$s</string>
+    <string name="journal_delete_text_message">Transcripts (%1$d) will be permanently deleted:\n%2$s</string>
+    <string name="journal_delete_more">and %1$d more</string>
+</resources>

@@ -25,6 +25,12 @@
     <string name="models_ready_selected">Ready: %1$s</string>
     <string name="models_installed">%1$s · %2$s · downloaded</string>
     <string name="models_not_installed">%1$s · %2$s · not downloaded</string>
+    <string name="models_delete_title">Delete the model?</string>
+    <string name="models_delete_body">%1$s (%2$s) will be removed from the phone. Recordings, files and transcripts stay; you can download it again.</string>
+    <string name="models_delete_action_row">Delete: %1$s</string>
+    <string name="models_delete_hint">Models cannot be deleted while recording or recognition is running.</string>
+    <string name="diarization_delete_title">Delete the speaker models?</string>
+    <string name="diarization_delete_body">The speaker models (%1$s) will be removed from the phone. Speaker separation turns off, transcripts stay.</string>
     <string name="diarization_title">Speakers</string>
     <string name="diarization_note">Who is speaking: pyannote segmentation and WeSpeaker embeddings, ~33 MB</string>
     <string name="diarization_enable">Separate speakers</string>
@@ -48,8 +54,6 @@
     <string name="format_vtt">VTT subtitles</string>
     <string name="action_record">Record</string>
     <string name="recording_title">Recording from microphone</string>
-    <string name="recording_hint">Speak — the transcript appears after you stop</string>
-    <string name="recording_saving">Preparing the recording…</string>
     <string name="recording_failed">Recording failed</string>
     <string name="action_stop_record">Stop and transcribe</string>
     <string name="recording_permission_denied">Recording needs microphone access</string>
@@ -70,6 +74,9 @@
     <string name="appearance_dynamic">System colours</string>
     <string name="appearance_dynamic_hint">Use the wallpaper palette (Android 12+)</string>
     <string name="appearance_dynamic_unavailable">Requires Android 12 or newer</string>
+    <string name="appearance_clear_accent">Clear accent</string>
+    <string name="appearance_dynamic_locked">Clear the accent to enable system colours.</string>
+    <string name="journal_delete_failures">Could not delete %1$d item(s). Check the journal.</string>
     <string name="accent_lavender">Lavender</string>
     <string name="accent_ocean">Ocean</string>
     <string name="accent_emerald">Emerald</string>

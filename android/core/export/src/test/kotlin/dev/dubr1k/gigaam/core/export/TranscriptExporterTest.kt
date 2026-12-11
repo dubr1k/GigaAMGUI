@@ -75,6 +75,27 @@ class TranscriptExporterTest {
     }
 
     @Test
+    fun diarizedParagraphsGroupByVoiceAndKeepUnlabelledSpeechSeparate() {
+        val result = Transcript(
+            listOf(
+                TranscriptSegment(0.0, 1.0, "One.", "A"),
+                TranscriptSegment(1.0, 2.0, "Two.", "A"),
+                TranscriptSegment(2.0, 3.0, "Unassigned."),
+                TranscriptSegment(3.0, 4.0, "Three.", "B"),
+            ),
+            4.0,
+        )
+        assertEquals(
+            "A: One. Two.\n\nUnassigned.\n\nB: Three.",
+            TranscriptExporter.render(result, ExportFormat.TXT_DIARIZE, "chat"),
+        )
+        assertEquals(
+            "One. Two.\n\nUnassigned.\n\nThree.",
+            TranscriptExporter.render(result, ExportFormat.TXT, "chat"),
+        )
+    }
+
+    @Test
     fun srtUsesCommaMillisecondsAndNumbers() {
         val expected = """
             1
