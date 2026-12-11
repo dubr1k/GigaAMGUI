@@ -101,9 +101,8 @@ transcribe options (defaults come from the saved settings):
   --diarization-backend NAME   pyannote-community|onnx|sortformer (pyannote is a legacy alias)
   --backend NAME               auto|pytorch|mlx|onnx (mlx: macOS only)
   --language CODE              TinyASR: auto|ru|en|uk
-  --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc
+  --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk
   --audio-mode MODE            auto|off|light|denoise
-                               Also supported: multilingual_v2_rnnt and tinyasr-en-ru-uk
   --json                       one JSON worker event per line on stdout; the worker's stderr is
                                silenced (use human mode without --quiet to see model/download diagnostics)
   --quiet                      no progress or log lines, worker stderr silenced

@@ -159,7 +159,7 @@ def test_installer_skips_rc_when_local_bin_already_in_path(tmp_path):
     assert not (home / ".zshrc").exists()
 
 
-@pytest.mark.parametrize("model", ["multilingual_ctc", "v4_rnnt", "multilingual_v2_rnnt"])
+@pytest.mark.parametrize("model", ["multilingual_ctc", "v4_rnnt", "multilingual_v2_rnnt", "tinyasr-en-ru-uk"])
 def test_installer_keeps_the_previously_selected_model(tmp_path, model):
     home = tmp_path / "home"
     settings_dir = home / "GigaAMTranscriber"

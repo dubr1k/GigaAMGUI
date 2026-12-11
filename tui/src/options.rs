@@ -119,7 +119,7 @@ mod tests {
         }
         assert!(!backend_is_supported("tpu"));
         assert!(is_model("multilingual_ctc") && !is_model("v2"));
-        assert!(is_model("v4_rnnt") && is_model("multilingual_v2_rnnt"));
+        assert!(is_model("v4_rnnt") && is_model("multilingual_v2_rnnt") && is_model("tinyasr-en-ru-uk"));
         assert!(is_llm_mode("terms") && !is_llm_mode("poem"));
         assert_eq!(alternatives(&AUDIO_MODES), "auto|off|light|denoise");
         assert_eq!(llm_mode_ids(), ["summary", "tasks", "terms", "custom"]);
