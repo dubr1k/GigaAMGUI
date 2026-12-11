@@ -68,13 +68,20 @@ if [[ "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
     v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk) MODEL="$saved_model"; MODEL_EXPLICIT=true ;;
   esac
 fi
+if [[ "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" && "${saved_model:-}" == "multilingual_v2_rnnt" ]]; then
+  MODEL="$saved_model"; MODEL_EXPLICIT=true
+fi
 if [[ "${GIGAAM_INSTALL_STAGE:-}" == "print-model" ]]; then echo "$MODEL"; exit 0; fi
 
+if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
+  echo "  6) Multilingual v2 RNNT (776M)"
+fi
 if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
   echo "Choose the model to download on first transcription:"
   select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)" "TinyASR (RU / EN / UK, CPU)"; do
     case "$REPLY" in
       1) MODEL="v3_e2e_rnnt"; break ;;
+      6) MODEL="multilingual_v2_rnnt"; break ;;
       2) MODEL="v4_rnnt"; break ;;
       3) MODEL="multilingual_ctc"; break ;;
       4) MODEL="multilingual_large_ctc"; break ;;
@@ -83,10 +90,12 @@ if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
     esac
   done
 fi
+if [[ "$MODEL" != "multilingual_v2_rnnt" ]]; then
 case "$MODEL" in
   v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk) ;;
   *) echo "Unknown model: $MODEL" >&2; exit 2 ;;
 esac
+fi
 
 ensure_path_in_shell() {
   case ":$PATH:" in *":$HOME/.local/bin:"*) return 0 ;; esac

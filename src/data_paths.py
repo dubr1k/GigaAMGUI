@@ -105,7 +105,6 @@ def apply_data_dir(
         # Проверяем root до изменения процесса: нерабочий путь не должен
         # оставить частично переключённое окружение.
         ensure_data_layout(layout)
-    from .utils.runtime_manager import bundled_hf_cache_dir
 
     values = {
         DATA_DIR_ENV: layout.root,
@@ -115,12 +114,10 @@ def apply_data_dir(
         "TORCH_HOME": layout.torch_home,
         "NEMO_HOME": layout.nemo_home,
         "GIGAAM_DEEPFILTER_DIR": layout.deepfilter_dir,
+        # A bundled snapshot remains a read-only fallback. Both packaged GUI
+        # and source TUI must also see the same writable ONNX downloads.
+        "ONNX_MODEL_DIR": layout.onnx_model_dir,
     }
-    # Офлайн-сборка читает готовые ONNX snapshots рядом с бинарником, корень
-    # для докачки ей не нужен. В остальных сборках ONNX_MODEL_DIR — корень:
-    # каждая модель скачивается в свой подкаталог (model_cache.onnx_model_location).
-    if bundled_hf_cache_dir() is None:
-        values["ONNX_MODEL_DIR"] = layout.onnx_model_dir
     for key, value in values.items():
         if key == DATA_DIR_ENV or force_specialized or key not in os.environ:
             os.environ[key] = str(value)

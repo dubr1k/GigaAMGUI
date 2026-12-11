@@ -148,6 +148,47 @@ def test_asr_downloads_into_its_own_subdirectory_of_empty_root(hub, tmp_path):
     assert hub.downloads == [(ASR_REPO, root / "istupakov--gigaam-v3-onnx")]
 
 
+@pytest.mark.parametrize("first_packaged", [True, False], ids=["gui-to-tui", "tui-to-gui"])
+def test_packaged_gui_and_tui_reuse_downloaded_model(hub, tmp_path, monkeypatch, first_packaged):
+    import os
+    from src.data_paths import apply_data_dir
+    from src.utils import runtime_manager
+
+    # The bundle contains other models, but not this ASR model.
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    packaged = [first_packaged]
+    monkeypatch.setattr(runtime_manager, "bundled_hf_cache_dir", lambda: bundle if packaged[0] else None)
+    root = tmp_path / "shared"
+    managed = ("GIGAAM_DATA_DIR", "GIGAAM_RUNTIME_DIR", "GIGAAM_PYTORCH_MODEL_DIR", "HF_HOME",
+               "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
+               "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE", "HF_MODULES_CACHE",
+               "TORCH_HOME", "NEMO_HOME", "GIGAAM_DEEPFILTER_DIR", "ONNX_MODEL_DIR")
+    for key in managed:
+        monkeypatch.setenv(key, "")
+        monkeypatch.delenv(key)
+
+    def load():
+        apply_data_dir(root)
+        backend = OnnxBackend(
+            model="v3_e2e_rnnt",
+            provider="cpu",
+            model_dir=os.environ.get("ONNX_MODEL_DIR"),
+            model_factory=lambda model, **kw: _TimestampModel(_resolve_with_onnx_asr("asr", model, **kw)),
+            available_provider_probe=lambda: ("CPUExecutionProvider",),
+        )
+        assert backend.load()
+        return backend.model.files["encoder"]
+
+    first = load()
+    for key in managed:
+        monkeypatch.delenv(key, raising=False)
+    packaged[0] = not first_packaged
+    second = load()
+    assert first == second
+    assert hub.downloads == [(ASR_REPO, root / "models" / "onnx" / "istupakov--gigaam-v3-onnx")]
+
+
 def test_asr_resumes_incomplete_managed_directory(hub, tmp_path):
     root = _empty_data_root(tmp_path)
     partial = root / "istupakov--gigaam-v3-onnx"

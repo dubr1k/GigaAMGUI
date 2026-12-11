@@ -19,6 +19,7 @@ pub(crate) const FORMAT_KEYS: [&str; 7] = [
 pub(crate) const MODEL_OPTIONS: &[(&str, &str)] = &[
     ("v3_e2e_rnnt", "GigaAM v3 e2e RNNT"),
     ("v4_rnnt", "GigaAM v4 RNNT"),
+    ("multilingual_v2_rnnt", "Multilingual v2 RNNT (776M)"),
     ("multilingual_ctc", "Multilingual CTC (220M)"),
     ("multilingual_large_ctc", "Multilingual Large CTC (600M)"),
     ("tinyasr-en-ru-uk", "TinyASR (RU / EN / UK, CPU)"),
@@ -118,7 +119,7 @@ mod tests {
         }
         assert!(!backend_is_supported("tpu"));
         assert!(is_model("multilingual_ctc") && !is_model("v2"));
-        assert!(is_model("v4_rnnt"));
+        assert!(is_model("v4_rnnt") && is_model("multilingual_v2_rnnt"));
         assert!(is_llm_mode("terms") && !is_llm_mode("poem"));
         assert_eq!(alternatives(&AUDIO_MODES), "auto|off|light|denoise");
         assert_eq!(llm_mode_ids(), ["summary", "tasks", "terms", "custom"]);

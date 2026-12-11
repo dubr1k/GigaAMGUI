@@ -103,6 +103,7 @@ transcribe options (defaults come from the saved settings):
   --language CODE              TinyASR: auto|ru|en|uk
   --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc
   --audio-mode MODE            auto|off|light|denoise
+                               Also supported: multilingual_v2_rnnt and tinyasr-en-ru-uk
   --json                       one JSON worker event per line on stdout; the worker's stderr is
                                silenced (use human mode without --quiet to see model/download diagnostics)
   --quiet                      no progress or log lines, worker stderr silenced

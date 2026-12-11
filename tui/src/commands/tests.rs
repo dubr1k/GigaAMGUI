@@ -143,6 +143,21 @@ use crate::{
 };
 
 #[test]
+fn model_menu_selects_and_persists_multilingual_v2() {
+    let _config = isolated_config_dir();
+    let mut app = crate::test_support::ready_app();
+    assert!(open_command_menu(&mut app, "/model"));
+    app.command_menu_index = command_menu_options(&app)
+        .iter()
+        .position(|option| option.starts_with("multilingual_v2_rnnt "))
+        .unwrap();
+    apply_command_menu(&mut app);
+    assert_eq!(app.model, "multilingual_v2_rnnt");
+    assert_eq!(load_settings().model, "multilingual_v2_rnnt");
+    assert_eq!(start_payload(&app, &[])["model"], "multilingual_v2_rnnt");
+}
+
+#[test]
 fn theme_command_applies_the_theme_and_persists_it() {
     let _config = isolated_config_dir();
     let mut app = crate::test_support::ready_app();

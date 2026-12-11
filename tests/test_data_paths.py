@@ -111,8 +111,11 @@ def test_bundled_snapshot_is_not_overridden_by_selected_data_dir(tmp_path, monke
 
     layout = data_paths.apply_data_dir(tmp_path / "selected", force_specialized=True)
 
+    from src.utils.model_cache import onnx_model_location
+
     assert layout.onnx_model_dir.is_dir()
-    assert "ONNX_MODEL_DIR" not in os.environ
+    assert os.environ["ONNX_MODEL_DIR"] == str(layout.onnx_model_dir)
+    assert onnx_model_location("istupakov/gigaam-v3-onnx", root=layout.onnx_model_dir).path == snapshot
 
 
 def test_command_line_data_dir_has_priority_over_environment_and_saved_choice(tmp_path, monkeypatch):
