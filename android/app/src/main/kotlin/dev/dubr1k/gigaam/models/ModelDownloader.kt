@@ -1,10 +1,12 @@
 package dev.dubr1k.gigaam.models
 
+import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.core.models.ModelFile
 import dev.dubr1k.gigaam.core.models.ModelVerifier
 import java.io.File
 import java.io.RandomAccessFile
+import dev.dubr1k.gigaam.text.LocalizedError
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -81,15 +83,18 @@ class ModelDownloader(private val verifier: ModelVerifier) {
         }
 
         val size = part.length()
-        check(size == model.sizeBytes) {
-            "Размер ${model.name} не совпал: $size вместо ${model.sizeBytes}"
+        if (size != model.sizeBytes) {
+            throw LocalizedError(
+                R.string.error_model_size,
+                listOf(model.name, size.toString(), model.sizeBytes.toString()),
+            )
         }
-        check(verifier.sha256(part).equals(model.sha256, ignoreCase = true)) {
+        if (!verifier.sha256(part).equals(model.sha256, ignoreCase = true)) {
             part.delete()
-            "Файл ${model.name} повреждён при загрузке — попробуйте ещё раз"
+            throw LocalizedError(R.string.error_model_damaged, listOf(model.name))
         }
 
-        check(part.renameTo(target)) { "Не удалось сохранить ${model.name}" }
+        if (!part.renameTo(target)) throw LocalizedError(R.string.error_model_save, listOf(model.name))
     }
 
     /**
@@ -135,14 +140,17 @@ class ModelDownloader(private val verifier: ModelVerifier) {
         archive.delete()
 
         val size = part.length()
-        check(size == model.sizeBytes) {
-            "Размер ${model.name} после распаковки не совпал: $size вместо ${model.sizeBytes}"
+        if (size != model.sizeBytes) {
+            throw LocalizedError(
+                R.string.error_unpack_size,
+                listOf(model.name, size.toString(), model.sizeBytes.toString()),
+            )
         }
-        check(verifier.sha256(part).equals(model.sha256, ignoreCase = true)) {
+        if (!verifier.sha256(part).equals(model.sha256, ignoreCase = true)) {
             part.delete()
-            "Файл ${model.name} повреждён при распаковке — попробуйте ещё раз"
+            throw LocalizedError(R.string.error_unpack_damaged, listOf(model.name))
         }
-        check(part.renameTo(target)) { "Не удалось сохранить ${model.name}" }
+        if (!part.renameTo(target)) throw LocalizedError(R.string.error_model_save, listOf(model.name))
         onBytes(model.sizeBytes)
     }
 
@@ -160,13 +168,13 @@ class ModelDownloader(private val verifier: ModelVerifier) {
             if (code in REDIRECT_CODES) {
                 val location = connection.getHeaderField("Location")
                 connection.disconnect()
-                checkNotNull(location) { "Редирект без адреса" }
-                current = URL(current, location)
+                val target = location ?: throw LocalizedError(R.string.error_redirect_without_target)
+                current = URL(current, target)
                 return@repeat
             }
             return connection
         }
-        error("Слишком много редиректов при загрузке")
+        throw LocalizedError(R.string.error_too_many_redirects)
     }
 
     private companion object {

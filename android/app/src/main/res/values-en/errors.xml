@@ -1,0 +1,34 @@
+<resources>
+    <!-- Texts shown in error states: translated together with the rest of the UI. -->
+    <string name="error_open_file">Could not open the file</string>
+    <string name="error_no_audio_track">The file has no audio track</string>
+    <string name="error_codec">Could not identify the codec</string>
+    <string name="error_read_file">Could not read the file: %1$s</string>
+    <string name="error_codec_buffer">The codec produced no input buffer</string>
+    <string name="error_no_sound">The file has no sound</string>
+    <string name="error_process_file">Could not process the file</string>
+    <string name="error_save_file">Could not save the file</string>
+    <string name="error_open_for_write">Could not open the file for writing</string>
+    <string name="error_models_missing">Models are missing: %1$s. Download them on the Models screen or copy them to %2$s</string>
+    <string name="error_no_vocabulary">%1$s has no vocabulary</string>
+    <string name="error_no_predictor">%1$s has no predictor</string>
+    <string name="error_no_joint">%1$s has no joint network</string>
+    <string name="error_no_rnnt_step">%1$s has no RNN-T step</string>
+    <string name="error_tinyasr_no_vad">TinyASR has no VAD file</string>
+    <string name="error_model_size">%1$s size mismatch: %2$s instead of %3$s</string>
+    <string name="error_model_damaged">%1$s is damaged in download — try again</string>
+    <string name="error_model_save">Could not save %1$s</string>
+    <string name="error_unpack_size">%1$s size mismatch after unpacking: %2$s instead of %3$s</string>
+    <string name="error_unpack_damaged">%1$s is damaged in unpacking — try again</string>
+    <string name="error_redirect_without_target">Redirect without a target address</string>
+    <string name="error_too_many_redirects">Too many redirects while downloading</string>
+    <string name="error_download_diarization">Could not download the diarization models</string>
+    <string name="error_download_models">Could not download the models</string>
+    <string name="error_remove_weights">Could not remove the weights</string>
+    <string name="error_remove_diarization">Could not remove the speaker models</string>
+    <string name="models_diarization">Speakers</string>
+    <string name="size_gigabytes">%1$s GB</string>
+    <string name="size_megabytes">%1$s MB</string>
+    <string name="recording_name">Recording</string>
+    <string name="file_unnamed">file</string>
+</resources>

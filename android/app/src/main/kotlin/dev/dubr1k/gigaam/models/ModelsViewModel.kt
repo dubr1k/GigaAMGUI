@@ -1,7 +1,9 @@
 package dev.dubr1k.gigaam.models
 
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.models.AsrModelSpec
 import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.core.models.ModelFile
@@ -28,6 +30,13 @@ data class ModelOption(
     val megabytes: Int get() = spec.megabytes
 }
 
+/** Что именно скачивается: название модели или общие модели спикеров. */
+sealed interface DownloadTitle {
+    data class Model(val name: String) : DownloadTitle
+
+    data object Speakers : DownloadTitle
+}
+
 /** Состояние подготовки весов. */
 sealed interface ModelsState {
     data object Checking : ModelsState
@@ -48,7 +57,7 @@ sealed interface ModelsState {
     }
 
     data class Downloading(
-        val title: String,
+        val title: DownloadTitle,
         val downloadedBytes: Long,
         val totalBytes: Long,
     ) : ModelsState {
@@ -85,6 +94,11 @@ class ModelsViewModel(
      * отображённый файл иначе не снять с диска.
      */
     private val releaseWeights: () -> Unit = {},
+    /**
+     * Текст ошибки для пользователя. В приложении подставляется строка ресурса
+     * на языке устройства, в тестах — сообщение исключения как есть.
+     */
+    private val errorText: (Throwable, Int) -> String = { error, _ -> error.message.orEmpty() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ModelsState>(ModelsState.Checking)
@@ -137,11 +151,11 @@ class ModelsViewModel(
         viewModelScope.launch {
             operations.withLock {
                 val total = ModelCatalog.totalSize(ModelCatalog.diarizationFiles)
-                _state.value = ModelsState.Downloading("Спикеры", 0, total)
+                _state.value = ModelsState.Downloading(DownloadTitle.Speakers, 0, total)
                 try {
                     withContext(io) {
                         downloader.download(ModelCatalog.diarizationFiles) { downloaded, all ->
-                            _state.value = ModelsState.Downloading("Спикеры", downloaded, all)
+                            _state.value = ModelsState.Downloading(DownloadTitle.Speakers, downloaded, all)
                         }
                     }
                     _state.value = withContext(io) {
@@ -150,8 +164,7 @@ class ModelsViewModel(
                     }
                 } catch (error: Exception) {
                     rethrowCancellation(error)
-                    _state.value =
-                        ModelsState.Failed(error.message ?: "Не удалось скачать модели диаризации")
+                    _state.value = ModelsState.Failed(errorText(error, R.string.error_download_diarization))
                 }
             }
         }
@@ -163,20 +176,20 @@ class ModelsViewModel(
             operations.withLock {
                 val spec = preferences.spec()
                 _state.value = ModelsState.Downloading(
-                    spec.title,
+                    DownloadTitle.Model(spec.title),
                     0,
                     ModelCatalog.totalSize(spec.files),
                 )
                 try {
                     withContext(io) {
                         downloader.download(spec.files) { downloaded, all ->
-                            _state.value = ModelsState.Downloading(spec.title, downloaded, all)
+                            _state.value = ModelsState.Downloading(DownloadTitle.Model(spec.title), downloaded, all)
                         }
                     }
                     _state.value = withContext(io) { inspect() }
                 } catch (error: Exception) {
                     rethrowCancellation(error)
-                    _state.value = ModelsState.Failed(error.message ?: "Не удалось скачать модели")
+                    _state.value = ModelsState.Failed(errorText(error, R.string.error_download_models))
                 }
             }
         }
@@ -205,7 +218,7 @@ class ModelsViewModel(
                     }
                 } catch (error: Exception) {
                     rethrowCancellation(error)
-                    ModelsState.Failed(error.message ?: "Не удалось удалить веса")
+                    ModelsState.Failed(errorText(error, R.string.error_remove_weights))
                 }
             }
         }
@@ -227,7 +240,7 @@ class ModelsViewModel(
                     }
                 } catch (error: Exception) {
                     rethrowCancellation(error)
-                    ModelsState.Failed(error.message ?: "Не удалось удалить модели спикеров")
+                    ModelsState.Failed(errorText(error, R.string.error_remove_diarization))
                 }
             }
         }

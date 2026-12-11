@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.models.ModelOption
+import dev.dubr1k.gigaam.models.DownloadTitle
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.ui.MODELS_LIST_TAG
 import dev.dubr1k.gigaam.ui.ModelsScreen
@@ -118,10 +119,14 @@ class ModelsScreenTest {
 
     @Test
     fun downloadingStateShowsPercent() {
-        setState(ModelsState.Downloading("GigaAM v4", 113_073_143L, 226_146_286L))
+        setState(ModelsState.Downloading(DownloadTitle.Model("GigaAM v4"), 113_073_143L, 226_146_286L))
 
         compose.onNodeWithText(
-            context.getString(R.string.models_downloading, "108 МБ", "216 МБ"),
+            context.getString(
+                R.string.models_downloading,
+                formatSize(113_073_143L, context.resources),
+                formatSize(226_146_286L, context.resources),
+            ),
         ).assertIsDisplayed()
     }
 
@@ -184,8 +189,14 @@ class ModelsScreenTest {
 
     @Test
     fun formatSizeSwitchesToGigabytes() {
-        assertEquals("216 МБ", formatSize(226_146_286L))
-        assertEquals("1.5 ГБ", formatSize(1_610_612_736L))
+        assertEquals(
+            context.getString(R.string.size_megabytes, "216"),
+            formatSize(226_146_286L, context.resources),
+        )
+        assertEquals(
+            context.getString(R.string.size_gigabytes, "1.5"),
+            formatSize(1_610_612_736L, context.resources),
+        )
     }
 
     @Test

@@ -5,7 +5,10 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
+import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.history.HistoryStore
+import dev.dubr1k.gigaam.text.LocalizedError
+import dev.dubr1k.gigaam.text.translate
 import java.io.File
 
 /** ViewModel приложения: движок и журнал создаются один раз и живут с экраном. */
@@ -15,6 +18,7 @@ class ProductionTranscriptionViewModel(
     history: HistoryStore,
     writeText: suspend (Uri, String) -> Unit,
     streaming: () -> Boolean,
+    errorText: (Throwable, Int) -> String,
 ) : TranscriptionViewModel(
     decode = engine::decode,
     jobModel = jobModel,
@@ -22,6 +26,7 @@ class ProductionTranscriptionViewModel(
     history = history,
     writeText = writeText,
     streaming = streaming,
+    errorText = errorText,
 ) {
 
     /** Вызывается на IO перед удалением весов, чтобы освободить нативные сессии и файлы. */
@@ -40,7 +45,7 @@ class ProductionTranscriptionViewModel(
                 val writeText: suspend (Uri, String) -> Unit = { uri, text ->
                     application.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
                         stream.write(text.toByteArray(Charsets.UTF_8))
-                    } ?: error("Не удалось открыть файл для записи")
+                    } ?: throw LocalizedError(R.string.error_open_for_write)
                 }
                 val preferences = dev.dubr1k.gigaam.models.AsrModelPreferences(application)
                 val appearance = dev.dubr1k.gigaam.ui.theme.AppearanceStore(application)
@@ -73,6 +78,7 @@ class ProductionTranscriptionViewModel(
                     history = history,
                     writeText = writeText,
                     streaming = { appearance.streaming },
+                    errorText = { error, fallback -> error.translate(application, fallback) },
                 ) as T
             }
         }

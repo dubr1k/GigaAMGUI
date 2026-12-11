@@ -90,7 +90,7 @@ class ModelRemovalScreenTest {
             context.getString(
                 R.string.models_delete_body,
                 spec.title,
-                formatSize(ModelCatalog.totalSize(spec.files)),
+                formatSize(ModelCatalog.totalSize(spec.files), context.resources),
             ),
         ).assertIsDisplayed()
         assertEquals(emptyList<String>(), removed)
@@ -141,7 +141,7 @@ class ModelRemovalScreenTest {
         compose.onNodeWithText(
             context.getString(
                 R.string.diarization_delete_body,
-                formatSize(ModelCatalog.totalSize(ModelCatalog.diarizationFiles)),
+                formatSize(ModelCatalog.totalSize(ModelCatalog.diarizationFiles), context.resources),
             ),
         ).assertIsDisplayed()
         compose.onNodeWithTag(DELETE_CANCEL_TAG).performClick()

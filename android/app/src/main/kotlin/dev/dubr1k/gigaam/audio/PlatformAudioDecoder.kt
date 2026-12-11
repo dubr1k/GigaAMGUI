@@ -5,9 +5,10 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.media.AudioClip
-import dev.dubr1k.gigaam.core.media.MediaFormatException
 import dev.dubr1k.gigaam.core.media.Resampler
+import dev.dubr1k.gigaam.text.LocalizedError
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -34,25 +35,25 @@ class PlatformAudioDecoder(
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
                 extractor.setDataSource(descriptor.fileDescriptor)
-            } ?: throw MediaFormatException("Не удалось открыть файл")
+            } ?: throw LocalizedError(R.string.error_open_file)
 
             val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
                     ?.startsWith("audio/") == true
-            } ?: throw MediaFormatException("В файле нет звуковой дорожки")
+            } ?: throw LocalizedError(R.string.error_no_audio_track)
 
             extractor.selectTrack(trackIndex)
             val inputFormat = extractor.getTrackFormat(trackIndex)
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
-                ?: throw MediaFormatException("Не удалось определить кодек")
+                ?: throw LocalizedError(R.string.error_codec)
 
             val pcm = decodeTrack(extractor, inputFormat, mime)
             val resampled = resampler.resample(pcm.samples, pcm.sampleRate, targetSampleRate)
             return resampled
-        } catch (error: MediaFormatException) {
+        } catch (error: LocalizedError) {
             throw error
         } catch (error: Exception) {
-            throw MediaFormatException("Не удалось прочитать файл: ${error.message}", error)
+            throw LocalizedError(R.string.error_read_file, listOf(error.message ?: ""), error)
         } finally {
             extractor.release()
         }
@@ -90,7 +91,7 @@ class PlatformAudioDecoder(
                     val inputIndex = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (inputIndex >= 0) {
                         val buffer = codec.getInputBuffer(inputIndex)
-                            ?: throw MediaFormatException("Кодек не выдал входной буфер")
+                            ?: throw LocalizedError(R.string.error_codec_buffer)
                         val size = extractor.readSampleData(buffer, 0)
                         if (size < 0) {
                             codec.queueInputBuffer(inputIndex, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)

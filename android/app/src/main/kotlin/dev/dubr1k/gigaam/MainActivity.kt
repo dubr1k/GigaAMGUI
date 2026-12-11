@@ -37,6 +37,7 @@ import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
 import dev.dubr1k.gigaam.audio.MicrophoneRecorder
 import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.recording.RecordingViewModel
+import dev.dubr1k.gigaam.text.translate
 import dev.dubr1k.gigaam.recording.RecordingStore
 import dev.dubr1k.gigaam.share.shareFileIntent
 import dev.dubr1k.gigaam.transcription.QueuedFile
@@ -93,6 +94,7 @@ class MainActivity : ComponentActivity() {
             override fun <T : ViewModel> create(modelClass: Class<T>): T = RecordingViewModel(
                 recorder = MicrophoneRecorder(),
                 store = RecordingStore(File(filesDir, "recordings"), cacheDir),
+                nameFor = { millis -> RecordingViewModel.defaultName(millis, getString(R.string.recording_name)) },
             ) as T
         }
     }
@@ -337,7 +339,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        return uri.lastPathSegment?.substringAfterLast('/') ?: "файл"
+        return uri.lastPathSegment?.substringAfterLast('/') ?: getString(R.string.file_unnamed)
     }
 
     private class ModelsFactory(
@@ -355,6 +357,7 @@ class MainActivity : ComponentActivity() {
                 preferences = AsrModelPreferences(context),
                 diarization = DiarizationPreferences(context),
                 releaseWeights = releaseWeights,
+                errorText = { error, fallback -> error.translate(context, fallback) },
             ) as T
         }
     }

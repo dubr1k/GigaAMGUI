@@ -1,6 +1,7 @@
 package dev.dubr1k.gigaam.transcription
 
 import android.content.Context
+import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.audio.PlatformAudioDecoder
 import dev.dubr1k.gigaam.core.asr.GigaAmCtcRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmRnntRecognizer
@@ -21,6 +22,7 @@ import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.core.media.WavDecoder
 import dev.dubr1k.gigaam.models.ModelStore
+import dev.dubr1k.gigaam.text.LocalizedError
 
 /** Снимок выбора при запуске задачи; те же веса и подпись используются для всей очереди. */
 data class JobModel(val spec: AsrModelSpec, val tinyLanguage: String? = null) {
@@ -90,13 +92,16 @@ class TranscriptionEngine(
     private fun buildTiny(model: JobModel): TinyAsrEngine {
         val models = ModelStore(root, model.spec)
         val missing = models.missing()
-        check(missing.isEmpty()) {
-            "Не установлены модели TinyASR: ${missing.joinToString(", ") { it.name }}"
+        if (missing.isNotEmpty()) {
+            throw LocalizedError(
+                R.string.error_models_missing,
+                listOf(missing.joinToString(", ") { it.name }, models.ensureDirectory().absolutePath),
+            )
         }
 
         return TinyAsrEngine(
             asrBytes = models.primary.readBytes(),
-            vadBytes = checkNotNull(models.extra) { "у TinyASR нет файла VAD" }.readBytes(),
+            vadBytes = (models.extra ?: throw LocalizedError(R.string.error_tinyasr_no_vad)).readBytes(),
             threads = TINY_THREADS,
             languages = model.tinyLanguage,
         )
@@ -127,12 +132,15 @@ class TranscriptionEngine(
     private fun buildPipeline(spec: AsrModelSpec): TranscriptionPipeline {
         val models = ModelStore(root, spec)
         val missing = models.missing()
-        check(missing.isEmpty()) {
-            "Не установлены модели: ${missing.joinToString(", ") { it.name }}. " +
-                "Скачайте их на экране моделей или скопируйте в ${models.ensureDirectory().absolutePath}"
+        if (missing.isNotEmpty()) {
+            throw LocalizedError(
+                R.string.error_models_missing,
+                listOf(missing.joinToString(", ") { it.name }, models.ensureDirectory().absolutePath),
+            )
         }
 
-        val vocabularyFile = checkNotNull(models.vocabulary) { "у ${models.spec.title} нет словаря" }
+        val vocabularyFile = models.vocabulary
+            ?: throw LocalizedError(R.string.error_no_vocabulary, listOf(models.spec.title))
         val vocabulary = Vocabulary.parse(vocabularyFile.readText())
 
         val engine: Recognizer = when (spec.kind) {
@@ -141,20 +149,20 @@ class TranscriptionEngine(
             AsrModelKind.RNNT -> if (spec.splitRnnt) {
                 GigaAmV3RnntRecognizer(
                     encoderPath = models.primary.absolutePath,
-                    decoderPath = checkNotNull(models.decoder) {
-                        "у ${spec.title} нет предиктора"
-                    }.absolutePath,
-                    jointPath = checkNotNull(models.joint) {
-                        "у ${spec.title} нет joint-сети"
-                    }.absolutePath,
+                    decoderPath = (
+                        models.decoder ?: throw LocalizedError(R.string.error_no_predictor, listOf(spec.title))
+                        ).absolutePath,
+                    jointPath = (
+                        models.joint ?: throw LocalizedError(R.string.error_no_joint, listOf(spec.title))
+                        ).absolutePath,
                     vocabulary = vocabulary,
                 )
             } else {
                 GigaAmRnntRecognizer(
                     encoderPath = models.primary.absolutePath,
-                    advancePath = checkNotNull(models.advance) {
-                        "у ${spec.title} нет шага RNN-T"
-                    }.absolutePath,
+                    advancePath = (
+                        models.advance ?: throw LocalizedError(R.string.error_no_rnnt_step, listOf(spec.title))
+                        ).absolutePath,
                     vocabulary = vocabulary,
                     languageSlots = spec.languageSlots,
                 )

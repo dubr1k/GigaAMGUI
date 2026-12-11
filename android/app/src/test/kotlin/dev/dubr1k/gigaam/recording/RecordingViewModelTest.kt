@@ -231,7 +231,7 @@ class RecordingViewModelTest {
 
     @Test
     fun nameCarriesDateTime() {
-        val name = RecordingViewModel.defaultName(0L)
+        val name = RecordingViewModel.defaultName(0L, "Запись")
         assertTrue("в имени есть дата: $name", name.startsWith("Запись "))
         assertTrue("расширение wav: $name", name.endsWith(".wav"))
     }

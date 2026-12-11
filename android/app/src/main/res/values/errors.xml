@@ -1,0 +1,35 @@
+<resources>
+    <!-- Тексты, которые пользователь видит в состоянии ошибки: должны
+         переводиться вместе с остальным интерфейсом. -->
+    <string name="error_open_file">Не удалось открыть файл</string>
+    <string name="error_no_audio_track">В файле нет звуковой дорожки</string>
+    <string name="error_codec">Не удалось определить кодек</string>
+    <string name="error_read_file">Не удалось прочитать файл: %1$s</string>
+    <string name="error_codec_buffer">Кодек не выдал входной буфер</string>
+    <string name="error_no_sound">В файле нет звука</string>
+    <string name="error_process_file">Не удалось обработать файл</string>
+    <string name="error_save_file">Не удалось сохранить файл</string>
+    <string name="error_open_for_write">Не удалось открыть файл для записи</string>
+    <string name="error_models_missing">Не установлены модели: %1$s. Скачайте их на экране моделей или скопируйте в %2$s</string>
+    <string name="error_no_vocabulary">У %1$s нет словаря</string>
+    <string name="error_no_predictor">У %1$s нет предиктора</string>
+    <string name="error_no_joint">У %1$s нет joint-сети</string>
+    <string name="error_no_rnnt_step">У %1$s нет шага RNN-T</string>
+    <string name="error_tinyasr_no_vad">У TinyASR нет файла VAD</string>
+    <string name="error_model_size">Размер %1$s не совпал: %2$s вместо %3$s</string>
+    <string name="error_model_damaged">Файл %1$s повреждён при загрузке — попробуйте ещё раз</string>
+    <string name="error_model_save">Не удалось сохранить %1$s</string>
+    <string name="error_unpack_size">Размер %1$s после распаковки не совпал: %2$s вместо %3$s</string>
+    <string name="error_unpack_damaged">Файл %1$s повреждён при распаковке — попробуйте ещё раз</string>
+    <string name="error_redirect_without_target">Редирект без адреса</string>
+    <string name="error_too_many_redirects">Слишком много редиректов при загрузке</string>
+    <string name="error_download_diarization">Не удалось скачать модели диаризации</string>
+    <string name="error_download_models">Не удалось скачать модели</string>
+    <string name="error_remove_weights">Не удалось удалить веса</string>
+    <string name="error_remove_diarization">Не удалось удалить модели спикеров</string>
+    <string name="models_diarization">Спикеры</string>
+    <string name="size_gigabytes">%1$s ГБ</string>
+    <string name="size_megabytes">%1$s МБ</string>
+    <string name="recording_name">Запись</string>
+    <string name="file_unnamed">файл</string>
+</resources>

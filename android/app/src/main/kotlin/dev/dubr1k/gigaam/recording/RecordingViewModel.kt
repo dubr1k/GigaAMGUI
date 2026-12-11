@@ -51,7 +51,7 @@ open class RecordingViewModel(
     private val recorder: Recorder,
     private val store: RecordingStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val nameFor: (Long) -> String = { millis -> defaultName(millis) },
+    private val nameFor: (Long) -> String = { millis -> "${stamp(millis)}.wav" },
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
@@ -174,10 +174,15 @@ open class RecordingViewModel(
     companion object {
         const val TICK_MILLIS = 100L
 
-        /** Имя записи: дата и время, чтобы файлы не перетирали друг друга. */
-        fun defaultName(epochMillis: Long): String {
-            val format = java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.US)
-            return "Запись ${format.format(java.util.Date(epochMillis))}.wav"
-        }
+        /** Отметка времени в имени файла: записи не перетирают друг друга. */
+        fun stamp(epochMillis: Long): String =
+            java.text.SimpleDateFormat("yyyy-MM-dd HH-mm-ss", java.util.Locale.US)
+                .format(java.util.Date(epochMillis))
+
+        /**
+         * Имя записи: подпись из ресурсов плюс отметка времени. Подпись приходит
+         * снаружи — в приложении это строка на языке устройства.
+         */
+        fun defaultName(epochMillis: Long, prefix: String): String = "$prefix ${stamp(epochMillis)}.wav"
     }
 }

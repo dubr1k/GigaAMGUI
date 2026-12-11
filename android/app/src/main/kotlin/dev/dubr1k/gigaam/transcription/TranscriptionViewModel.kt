@@ -1,7 +1,9 @@
 package dev.dubr1k.gigaam.transcription
 
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
+import dev.dubr1k.gigaam.R
 import androidx.lifecycle.viewModelScope
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
@@ -12,6 +14,7 @@ import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.core.history.HistoryStore
 import dev.dubr1k.gigaam.core.history.toHistoryRecord
 import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.text.LocalizedError
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -52,6 +55,11 @@ open class TranscriptionViewModel(
     private val background: CoroutineDispatcher = Dispatchers.Default,
     /** Диск: журнал и выгрузка. */
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    /**
+     * Текст ошибки для пользователя: в приложении — строка ресурса на языке
+     * устройства, в тестах — сообщение исключения как есть.
+     */
+    private val errorText: (Throwable, Int) -> String = { error, _ -> error.message.orEmpty() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<TranscriptionState>(TranscriptionState.Empty)
@@ -105,7 +113,7 @@ open class TranscriptionViewModel(
 
                 try {
                     val clip = withContext(background) { decode(file) }
-                    if (clip.samples.isEmpty()) error("В файле нет звука")
+                    if (clip.samples.isEmpty()) throw LocalizedError(R.string.error_no_sound)
 
                     val duration = clip.samples.size.toDouble() / clip.sampleRate
                     var progress = TranscriptionState.Transcribing(
@@ -165,7 +173,7 @@ open class TranscriptionViewModel(
                     failures += file.name
                     _state.value = TranscriptionState.Failed(
                         fileName = file.name,
-                        message = error.message ?: "Не удалось обработать файл",
+                        message = errorText(error, R.string.error_process_file),
                         index = position,
                         total = files.size,
                         failed = failures.toList(),
@@ -227,7 +235,7 @@ open class TranscriptionViewModel(
                 val text = TranscriptExporter.render(transcript, format, title)
                 withContext(io) { writeText(to, text) }
             } catch (error: Exception) {
-                _state.value = TranscriptionState.Failed(fileName, error.message ?: "Не удалось сохранить файл")
+                _state.value = TranscriptionState.Failed(fileName, errorText(error, R.string.error_save_file))
             }
         }
     }

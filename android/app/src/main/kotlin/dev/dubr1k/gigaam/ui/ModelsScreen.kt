@@ -37,8 +37,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import android.content.res.Resources
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -49,6 +51,7 @@ import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
 import dev.dubr1k.gigaam.models.ModelOption
+import dev.dubr1k.gigaam.models.DownloadTitle
 import dev.dubr1k.gigaam.models.ModelsState
 
 /**
@@ -204,7 +207,10 @@ fun ModelsScreen(
 
                 is ModelsState.Downloading -> {
                     Text(
-                        text = state.title,
+                        text = when (val title = state.title) {
+                            is DownloadTitle.Model -> title.name
+                            DownloadTitle.Speakers -> stringResource(R.string.models_diarization)
+                        },
                         style = MaterialTheme.typography.titleMedium,
                     )
                     LinearProgressIndicator(
@@ -464,13 +470,17 @@ const val MODELS_LIST_TAG = "models-list"
 /** Метка ряда с выбором языка TinyASR. */
 const val TINY_LANGUAGE_TAG = "tiny-language"
 
-/** Размер в человеческом виде: 227 МБ, 1,2 ГБ. */
-fun formatSize(bytes: Long): String {
+/** Размер для интерфейса: единицы берутся из ресурсов языка устройства. */
+@Composable
+fun formatSize(bytes: Long): String = formatSize(bytes, LocalContext.current.resources)
+
+/** Размер в человеческом виде: 227 МБ, 1,2 ГБ. Единицы — из ресурсов языка устройства. */
+fun formatSize(bytes: Long, resources: Resources): String {
     val megabytes = bytes / (1024.0 * 1024.0)
     return if (megabytes >= 1024) {
-        "%.1f ГБ".format(megabytes / 1024)
+        resources.getString(R.string.size_gigabytes, "%.1f".format(megabytes / 1024))
     } else {
-        "%.0f МБ".format(megabytes)
+        resources.getString(R.string.size_megabytes, "%.0f".format(megabytes))
     }
 }
 
