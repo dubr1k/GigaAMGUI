@@ -100,7 +100,7 @@ transcribe options (defaults come from the saved settings):
   --speakers N|auto            fixed speaker count or automatic detection
   --diarization-backend NAME   pyannote-community|onnx|sortformer (pyannote is a legacy alias)
   --backend NAME               auto|pytorch|mlx|onnx (mlx: macOS only)
-  --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc
+  --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc
   --audio-mode MODE            auto|off|light|denoise
   --json                       one JSON worker event per line on stdout; the worker's stderr is
                                silenced (use human mode without --quiet to see model/download diagnostics)

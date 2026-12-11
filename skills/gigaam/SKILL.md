@@ -9,7 +9,7 @@ description: Transcribe audio/video to text or subtitles and summarise transcrip
 
 ## Transcribe
 
-    gigaam transcribe FILE... [--output DIR] [--formats txt,txt_timecodes,srt,vtt,md,txt_diarize,txt_diarize_timecodes] [--diarize] [--speakers N|auto] [--diarization-backend pyannote-community|onnx|sortformer] [--backend auto|pytorch|mlx|onnx] [--model v3_e2e_rnnt|v4_rnnt|multilingual_ctc|multilingual_large_ctc] [--audio-mode auto|off|light|denoise] [--json] [--quiet]
+    gigaam transcribe FILE... [--output DIR] [--formats txt,txt_timecodes,srt,vtt,md,txt_diarize,txt_diarize_timecodes] [--diarize] [--speakers N|auto] [--diarization-backend pyannote-community|onnx|sortformer] [--backend auto|pytorch|mlx|onnx] [--model v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc] [--audio-mode auto|off|light|denoise] [--json] [--quiet]
 
 - Defaults come from the user's saved settings (shared with the desktop app); flags override them.
 - To select GigaAM v4 on Apple Silicon, pass `--model v4_rnnt --backend mlx`. The same model also accepts `--backend onnx` or `--backend pytorch`.
