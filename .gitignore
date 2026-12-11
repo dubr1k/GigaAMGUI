@@ -163,6 +163,12 @@ checkpoints/
 *.wav
 # 4-second speech clip for the CI companion smoke (batch + live), 130 KB.
 !tests/fixtures/liquid_smoke.wav
+# Те же эталонные клипы для тестов Android-модулей: тесты читают их из
+# classpath своего модуля, поэтому рядом лежат копии, а не ссылка на tests/.
+!android/core/media/src/test/resources/media/*.wav
+!android/core/asr/src/test/resources/asr/*.wav
+!android/core/diarization/src/test/resources/asr/*.wav
+!android/core/tinyasr/src/test/resources/tinyasr/*.wav
 *.mp3
 *.mp4
 *.avi
