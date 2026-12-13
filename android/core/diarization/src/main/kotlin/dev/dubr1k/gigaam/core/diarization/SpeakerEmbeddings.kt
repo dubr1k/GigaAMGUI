@@ -49,58 +49,60 @@ class SpeakerEmbeddings(
         val minSamples = maxOf(1, (minSpeechSeconds * sampleRate).toInt())
         val frameSamples = maxOf(1, Math.round(segmentation.frameStep * sampleRate).toInt())
 
-        val chunks = ArrayList<FloatArray>()
+        // Сначала считаем длины, чтобы сохранить такое же дополнение нулями,
+        // как при одном вызове WeSpeaker на всю запись. Саму речь пока не копируем.
+        val lengths = IntArray(rows)
         val chunkRows = ArrayList<Int>()
-
         for (row in 0 until rows) {
             val window = windowIndices[row]
             val speaker = localSpeakers[row]
             val frames = segmentation.probabilities[window]
+            val start = (segmentation.windowStarts[window] * sampleRate).toInt()
             var speechFrames = 0
-            val mask = BooleanArray(frames.size)
             for (frame in frames.indices) {
                 if (frames[frame][speaker] >= threshold) {
-                    mask[frame] = true
                     speechFrames++
+                    lengths[row] += (samples.size - start - frame * frameSamples).coerceIn(0, frameSamples)
                 }
             }
-            if (speechFrames * segmentation.frameStep < minSpeechSeconds) continue
-
-            val start = (segmentation.windowStarts[window] * sampleRate).toInt()
-            val maskLength = mask.size * frameSamples
-            val end = minOf(samples.size, start + maskLength)
-            if (end <= start) continue
-
-            val picked = ArrayList<Float>((end - start))
-            var offset = 0
-            for (sample in start until end) {
-                val frame = offset / frameSamples
-                if (frame < mask.size && mask[frame]) picked.add(samples[sample])
-                offset++
-            }
-            if (picked.size < minSamples) continue
-
+            if (speechFrames * segmentation.frameStep < minSpeechSeconds || lengths[row] < minSamples) continue
             valid[row] = true
             chunkRows.add(row)
-            chunks.add(picked.toFloatArray())
         }
 
         val dimension = EMBEDDING_DIM
         val embeddings = Array(rows) { FloatArray(dimension) }
-        if (chunks.isNotEmpty()) {
-            val batch = chunks.size
-            val frameCounts = chunks.map { features.frameCount(it.size) }
-            val maxFrames = frameCounts.maxOrNull() ?: 0
+        val maxFrames = chunkRows.maxOfOrNull { features.frameCount(lengths[it]) } ?: 0
+        val bins = WespeakerFeatures.MEL_BINS
+        for (batchRows in chunkRows.chunked(BATCH_SIZE)) {
+            val batch = batchRows.size
             require(maxFrames > 0) { "слишком короткие фрагменты для эмбеддинга" }
-
-            val input = Array(batch) { index ->
-                val perFrame = features.subtractMean(features.extract(chunks[index]))
-                Array(maxFrames) { frame -> perFrame.getOrElse(frame) { FloatArray(80) } }
+            val input = FloatArray(batch * maxFrames * bins)
+            for ((index, row) in batchRows.withIndex()) {
+                val window = windowIndices[row]
+                val speaker = localSpeakers[row]
+                val frames = segmentation.probabilities[window]
+                val start = (segmentation.windowStarts[window] * sampleRate).toInt()
+                val picked = FloatArray(lengths[row])
+                var offset = 0
+                for (frame in frames.indices) {
+                    val from = start + frame * frameSamples
+                    if (from >= samples.size) break
+                    if (frames[frame][speaker] >= threshold) {
+                        val end = minOf(samples.size, from + frameSamples)
+                        samples.copyInto(picked, offset, from, end)
+                        offset += end - from
+                    }
+                }
+                val perFrame = features.subtractMean(features.extract(picked))
+                for (frame in perFrame.indices) {
+                    perFrame[frame].copyInto(input, (index * maxFrames + frame) * bins)
+                }
             }
 
             OnnxTensor.createTensor(
                 environment,
-                FloatBuffer.wrap(flatten(input, batch, maxFrames, WespeakerFeatures.MEL_BINS)),
+                FloatBuffer.wrap(input),
                 longArrayOf(batch.toLong(), maxFrames.toLong(), WespeakerFeatures.MEL_BINS.toLong()),
             ).use { tensor ->
                 session.run(mapOf("feats" to tensor)).use { output ->
@@ -111,7 +113,7 @@ class SpeakerEmbeddings(
                         var norm = 0.0
                         for (value in source) norm += value.toDouble() * value
                         val length = kotlin.math.sqrt(norm).coerceAtLeast(1e-9)
-                        val target = embeddings[chunkRows[index]]
+                        val target = embeddings[batchRows[index]]
                         for (dimensionIndex in 0 until minOf(dimension, source.size)) {
                             target[dimensionIndex] = (source[dimensionIndex] / length).toFloat()
                         }
@@ -123,27 +125,12 @@ class SpeakerEmbeddings(
         return EmbeddingResult(embeddings, valid, windowIndices, localSpeakers)
     }
 
-    private fun flatten(
-        input: Array<Array<FloatArray>>,
-        batch: Int,
-        frames: Int,
-        bins: Int,
-    ): FloatArray {
-        val flat = FloatArray(batch * frames * bins)
-        var position = 0
-        for (index in 0 until batch) {
-            for (frame in 0 until frames) {
-                for (bin in 0 until bins) flat[position++] = input[index][frame][bin]
-            }
-        }
-        return flat
-    }
-
     override fun close() {
         session.close()
     }
 
     companion object {
+        private const val BATCH_SIZE = 4
         const val EMBEDDING_DIM = 256
     }
 }

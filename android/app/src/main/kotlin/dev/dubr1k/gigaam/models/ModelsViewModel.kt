@@ -49,6 +49,7 @@ sealed interface ModelsState {
         val diarizationInstalled: Boolean = false,
         /** Включено ли разделение спикеров. */
         val diarizationEnabled: Boolean = false,
+        val speakerCount: Int = 0,
     ) : ModelsState {
         val selected: ModelOption get() = options.first { it.spec.key == selectedKey }
 
@@ -128,6 +129,16 @@ class ModelsViewModel(
                     preferences.key = spec.key
                     inspect()
                 }
+            }
+        }
+    }
+
+    fun setSpeakerCount(count: Int) {
+        viewModelScope.launch {
+            operations.withLock {
+                val state = _state.value as? ModelsState.Ready ?: return@withLock
+                diarization?.speakerCount = count
+                _state.value = state.copy(speakerCount = count)
             }
         }
     }
@@ -279,6 +290,7 @@ class ModelsViewModel(
             selectedKey = selected.key,
             diarizationInstalled = verifier.isReady(ModelCatalog.diarizationFiles),
             diarizationEnabled = diarization?.enabled == true,
+            speakerCount = diarization?.speakerCount ?: 0,
         )
     }
 }

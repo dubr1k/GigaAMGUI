@@ -14,7 +14,16 @@ class DiarizationPreferences(context: Context) {
             preferences.edit().putBoolean(KEY, value).apply()
         }
 
-    private companion object {
+    /** Ноль — автоматическое определение, положительное значение — цель кластеризации. */
+    var speakerCount: Int
+        get() = preferences.getInt("speaker_count", 0).coerceIn(0, MAX_SPEAKERS)
+        set(value) {
+            require(value in 0..MAX_SPEAKERS)
+            preferences.edit().putInt("speaker_count", value).apply()
+        }
+
+    companion object {
+        const val MAX_SPEAKERS = 20
         const val KEY = "enabled"
     }
 }

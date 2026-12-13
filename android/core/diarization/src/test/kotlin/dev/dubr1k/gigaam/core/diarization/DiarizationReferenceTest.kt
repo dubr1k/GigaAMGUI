@@ -73,6 +73,27 @@ class DiarizationReferenceTest {
     }
 
     @Test
+    fun partialBatchPreservesPaddingAndRowMapping() {
+        assumeTrue(modelsPresent())
+        val samples = readWav("asr/liquid_smoke.wav")
+        val frames = Array(100) { i -> floatArrayOf(1f, if (i < 50) 1f else 0f, 0f) }
+        val segmentation = SegmentationResult(
+            // Последняя неполная партия содержит только короткий фрагмент.
+            probabilities = arrayOf(frames, frames, Array(100) { i ->
+                floatArrayOf(0f, if (i < 50) 1f else 0f, 0f)
+            }),
+            windowStarts = DoubleArray(3),
+            frameStep = 0.02,
+            audioDuration = samples.size / 16000.0,
+        )
+        SpeakerEmbeddings(embPath).use { engine ->
+            val result = engine.extract(samples, segmentation)
+            assertEquals(listOf(0, 1, 3, 4, 7), result.valid.indices.filter { result.valid[it] })
+            org.junit.Assert.assertArrayEquals(result.embeddings[1], result.embeddings[7], 1e-4f)
+        }
+    }
+
+    @Test
     fun embeddingsMatchReference() {
         assumeTrue("модели диаризации не заданы: GIGAAM_EMB_MODEL", modelsPresent())
 

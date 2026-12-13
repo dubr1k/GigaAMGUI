@@ -85,4 +85,9 @@
     <string name="accent_graphite">Graphite</string>
 
 
+    <string name="speakers_auto">Auto</string>
+    <string name="speakers_count">Speaker count: %1$s</string>
+    <string name="error_audio_too_long">Not enough memory for this recording. Split it into shorter files.</string>
+    <string name="speakers_more">Increase speaker count</string>
+    <string name="speakers_fewer">Decrease speaker count</string>
 </resources>

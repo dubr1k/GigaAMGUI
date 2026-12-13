@@ -44,6 +44,7 @@ class TranscriptionEngine(
     private val diarizationEnabled: () -> Boolean = { false },
     /** Пути к моделям диаризации, если они на диске. */
     private val diarizationPaths: () -> Pair<String, String>? = { null },
+    private val speakerCount: () -> Int? = { null },
 ) : AutoCloseable {
 
     private val decoder = PlatformAudioDecoder(context)
@@ -121,7 +122,7 @@ class TranscriptionEngine(
             embeddingPath = paths.second,
         ).also { diarizer = it }
 
-        val turns = speakerEngine.diarize(clip.samples, clip.sampleRate)
+        val turns = speakerEngine.diarize(clip.samples, clip.sampleRate, speakerCount())
         return if (turns.isEmpty()) transcript else transcript.withSpeakers(turns)
     }
 

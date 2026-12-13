@@ -8,6 +8,7 @@ import android.net.Uri
 import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
+import dev.dubr1k.gigaam.core.media.PcmSpool
 import dev.dubr1k.gigaam.text.LocalizedError
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -47,9 +48,15 @@ class PlatformAudioDecoder(
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw LocalizedError(R.string.error_codec)
 
-            val pcm = decodeTrack(extractor, inputFormat, mime)
-            val resampled = resampler.resample(pcm.samples, pcm.sampleRate, targetSampleRate)
-            return resampled
+            // Оставляем запас для интерфейса, VAD и диаризации.
+            val maxSamples = minOf(Int.MAX_VALUE.toLong(), Runtime.getRuntime().maxMemory() / 8)
+            return PcmSpool.decode(context.cacheDir, resampler, targetSampleRate, maxSamples) { output ->
+                decodeTrack(extractor, inputFormat, mime, output)
+            }
+        } catch (_: PcmSpool.TooLong) {
+            throw LocalizedError(R.string.error_audio_too_long)
+        } catch (_: OutOfMemoryError) {
+            throw LocalizedError(R.string.error_audio_too_long)
         } catch (error: LocalizedError) {
             throw error
         } catch (error: Exception) {
@@ -59,23 +66,21 @@ class PlatformAudioDecoder(
         }
     }
 
-    private data class Pcm(val samples: FloatArray, val sampleRate: Int)
-
     private fun decodeTrack(
         extractor: MediaExtractor,
         format: MediaFormat,
         mime: String,
-    ): Pcm {
-        val codec = MediaCodec.createDecoderByType(mime)
-        val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        output: PcmSpool,
+    ) {
+        var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         val declaredRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        val pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+        var pcmEncoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
             format.getInteger(MediaFormat.KEY_PCM_ENCODING)
         } else {
             android.media.AudioFormat.ENCODING_PCM_16BIT
         }
 
-        val output = ChunkedFloats()
+        val codec = MediaCodec.createDecoderByType(mime)
         var outputRate = declaredRate
 
         try {
@@ -107,6 +112,12 @@ class PlatformAudioDecoder(
                     MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val changed = codec.outputFormat
+                        if (changed.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channels = changed.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        }
+                        if (changed.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            pcmEncoding = changed.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
                         if (changed.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             outputRate = changed.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                         }
@@ -116,7 +127,7 @@ class PlatformAudioDecoder(
                         if (outputIndex >= 0) {
                             val buffer = codec.getOutputBuffer(outputIndex)
                             if (buffer != null && info.size > 0) {
-                                appendPcm(buffer, info, channels, pcmEncoding, output)
+                                appendPcm(buffer, info, channels, pcmEncoding, outputRate, output)
                             }
                             codec.releaseOutputBuffer(outputIndex, false)
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
@@ -128,8 +139,6 @@ class PlatformAudioDecoder(
             runCatching { codec.stop() }
             codec.release()
         }
-
-        return Pcm(output.toFloatArray(), outputRate)
     }
 
     private fun appendPcm(
@@ -137,7 +146,8 @@ class PlatformAudioDecoder(
         info: MediaCodec.BufferInfo,
         channels: Int,
         pcmEncoding: Int,
-        output: ChunkedFloats,
+        rate: Int,
+        output: PcmSpool,
     ) {
         buffer.position(info.offset)
         buffer.limit(info.offset + info.size)
@@ -147,7 +157,7 @@ class PlatformAudioDecoder(
             android.media.AudioFormat.ENCODING_PCM_FLOAT -> {
                 val values = FloatArray(slice.remaining() / 4)
                 slice.asFloatBuffer().get(values)
-                output.addMixed(values, channels)
+                output.append(values, channels, rate)
             }
 
             android.media.AudioFormat.ENCODING_PCM_8BIT -> {
@@ -155,50 +165,15 @@ class PlatformAudioDecoder(
                 for (index in values.indices) {
                     values[index] = ((slice.get().toInt() and 0xFF) - 128) / 128f
                 }
-                output.addMixed(values, channels)
+                output.append(values, channels, rate)
             }
 
             else -> {
                 val shorts = ShortArray(slice.remaining() / 2)
                 slice.asShortBuffer().get(shorts)
                 val values = FloatArray(shorts.size) { shorts[it] / 32768f }
-                output.addMixed(values, channels)
+                output.append(values, channels, rate)
             }
-        }
-    }
-
-    /** Набор сэмплов, который растёт без повторного копирования всего массива. */
-    private class ChunkedFloats {
-        private val chunks = ArrayList<FloatArray>()
-        private var size = 0
-
-        fun addMixed(values: FloatArray, channels: Int) {
-            if (channels <= 1) {
-                chunks.add(values)
-                size += values.size
-                return
-            }
-            val frames = values.size / channels
-            val mixed = FloatArray(frames)
-            for (frame in 0 until frames) {
-                var sum = 0f
-                for (channel in 0 until channels) {
-                    sum += values[frame * channels + channel]
-                }
-                mixed[frame] = sum / channels
-            }
-            chunks.add(mixed)
-            size += mixed.size
-        }
-
-        fun toFloatArray(): FloatArray {
-            val result = FloatArray(size)
-            var offset = 0
-            for (chunk in chunks) {
-                chunk.copyInto(result, offset)
-                offset += chunk.size
-            }
-            return result
         }
     }
 

@@ -13,6 +13,18 @@ import org.junit.Test
  */
 class SpeakerClustererTest {
 
+    @Test
+    fun manualCountOverridesSameWindowRestriction() {
+        val data = result(listOf(unit(1f, 0f), unit(0f, 1f)), listOf(0, 0), listOf(0, 1))
+        assertEquals(setOf(0), SpeakerClusterer(numSpeakers = 1).cluster(data).toSet())
+    }
+
+    @Test
+    fun distantWindowsDoNotAliasAfter64Steps() {
+        val data = result(List(3) { unit(1f, 0f) }, listOf(0, 1, 64), List(3) { 0 })
+        assertEquals(setOf(0), SpeakerClusterer().cluster(data).toSet())
+    }
+
     private fun result(vectors: List<FloatArray>, windows: List<Int>, local: List<Int>): EmbeddingResult =
         EmbeddingResult(
             embeddings = vectors.toTypedArray(),

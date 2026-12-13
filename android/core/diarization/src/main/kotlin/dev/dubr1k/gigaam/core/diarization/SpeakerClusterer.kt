@@ -37,7 +37,7 @@ class SpeakerClusterer(
             }
         }
 
-        val masks = LongArray(count) { 1L shl windows[it] }
+        val masks = Array(count) { java.util.BitSet().apply { set(windows[it]) } }
         val members = Array(count) { listOf(it) }.toMutableList()
         val active = BooleanArray(count) { true }
 
@@ -57,7 +57,6 @@ class SpeakerClusterer(
                     left = row
                 }
             }
-            if (left < 0) break
 
             val right: Int
             if (best.isFinite()) {
@@ -73,7 +72,7 @@ class SpeakerClusterer(
             for (dimension in sums[left].indices) sums[left][dimension] += sums[right][dimension]
             val merged = unit(sums[left])
             centroids[left] = merged
-            masks[left] = masks[left] or masks[right]
+            masks[left].or(masks[right])
             members[left] = members[left] + members[right]
             active[right] = false
             remaining--
@@ -84,12 +83,16 @@ class SpeakerClusterer(
             }
 
             val row = FloatArray(count) { other ->
-                val blocked = (masks[left] and masks[other]) != 0L || !active[other] || other == left
+                val blocked = masks[left].intersects(masks[other]) || !active[other] || other == left
                 if (blocked) Float.POSITIVE_INFINITY else cosineDistance(centroids[left], centroids[other])
             }
             for (other in 0 until count) {
                 distances[left][other] = row[other]
                 distances[other][left] = row[other]
+                if (row[other] < nearestDistance[other]) {
+                    nearest[other] = left
+                    nearestDistance[other] = row[other]
+                }
             }
 
             val stale = (0 until count).filter {

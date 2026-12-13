@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
                             onSelect = modelsViewModel::select,
                             onDownloadDiarization = modelsViewModel::downloadDiarization,
                             onDiarizationChange = modelsViewModel::setDiarization,
+                            onSpeakerCountChange = modelsViewModel::setSpeakerCount,
                             onRemoveModel = { key ->
                                 if (!isTranscriptionActive() &&
                                     recordingViewModel.state.value is RecordingState.Idle

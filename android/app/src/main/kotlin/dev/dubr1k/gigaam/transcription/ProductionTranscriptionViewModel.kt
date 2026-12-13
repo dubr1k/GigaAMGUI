@@ -60,6 +60,7 @@ class ProductionTranscriptionViewModel(
                         context = application,
                         root = modelsRoot,
                         diarizationEnabled = { diarization.enabled },
+                        speakerCount = { diarization.speakerCount.takeIf { it > 0 } },
                         diarizationPaths = {
                             if (segmentation.isFile && embedding.isFile) {
                                 segmentation.absolutePath to embedding.absolutePath

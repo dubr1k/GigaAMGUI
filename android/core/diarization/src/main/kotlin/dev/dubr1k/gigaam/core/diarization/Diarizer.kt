@@ -27,12 +27,12 @@ class Diarizer(
     private val embeddings = SpeakerEmbeddings(embeddingPath, intraOpThreads)
 
     /** Отрезки речи, отсортированные по времени; спикеры нумеруются с нуля. */
-    fun diarize(samples: FloatArray, sampleRate: Int = 16_000): List<SpeakerTurn> {
+    fun diarize(samples: FloatArray, sampleRate: Int = 16_000, speakerCount: Int? = numSpeakers): List<SpeakerTurn> {
         if (samples.isEmpty()) return emptyList()
 
         val segmentationResult = segmentation.segment(samples, sampleRate)
         val embeddingResult = embeddings.extract(samples, segmentationResult)
-        val labels = SpeakerClusterer(threshold, numSpeakers).cluster(embeddingResult)
+        val labels = SpeakerClusterer(threshold, speakerCount).cluster(embeddingResult)
 
         val turns = ArrayList<SpeakerTurn>()
         val frames = segmentationResult.frames

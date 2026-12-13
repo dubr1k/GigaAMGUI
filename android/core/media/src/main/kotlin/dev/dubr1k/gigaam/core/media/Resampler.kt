@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -59,6 +60,60 @@ class Resampler(
         }
 
         return AudioClip(output, toRate)
+    }
+
+    /** По одному потоку на дорожку. Фаза считается от начала записи, не от границы буфера. */
+    inner class Stream(fromRate: Int, toRate: Int, private val emit: (Float) -> Unit) {
+        init { require(fromRate > 0 && toRate > 0) }
+
+        private val ratio = toRate.toDouble() / fromRate
+        private val kernel = if (fromRate == toRate) null else buildKernel(minOf(1.0, ratio) * rolloff)
+        private val ring = FloatArray(taps + kotlin.math.ceil(0.5 / ratio).toInt())
+        private var received = 0L
+        private var produced = 0L
+        private var finished = false
+
+        fun append(values: FloatArray) {
+            check(!finished)
+            if (kernel == null) {
+                for (value in values) emit(value)
+                return
+            }
+            for (value in values) {
+                ring[(received % ring.size).toInt()] = value
+                received++
+                // Ждём правую половину фильтра. При сильном прореживании
+                // последний сэмпл должен также войти в округлённую длину.
+                while ((produced / ratio).toLong() + taps / 2 < received &&
+                    produced < maxOf(1L, (received * ratio).roundToLong())) {
+                    emitNext()
+                }
+            }
+        }
+
+        fun finish() {
+            check(!finished)
+            finished = true
+            if (kernel == null || received == 0L) return
+            val length = maxOf(1L, (received * ratio).roundToLong())
+            while (produced < length) emitNext()
+        }
+
+        private fun emitNext() {
+            val position = produced / ratio
+            val base = position.toLong()
+            val phase = ((position - base) * phases).toInt().coerceIn(0, phases - 1)
+            val weights = checkNotNull(kernel)[phase]
+            var sum = 0.0
+            var slot = ((base - taps / 2 + 1 + ring.size) % ring.size).toInt()
+            for (tap in 0 until taps) {
+                val sample = base - taps / 2 + 1 + tap
+                if (sample >= 0 && sample < received) sum += ring[slot] * weights[tap]
+                if (++slot == ring.size) slot = 0
+            }
+            emit(sum.toFloat())
+            produced++
+        }
     }
 
     /** Ядро по фазам: [phases][taps], сумма весов в каждой строке равна 1. */

@@ -72,6 +72,7 @@ fun ModelsScreen(
     modifier: Modifier = Modifier,
     onDownloadDiarization: () -> Unit = {},
     onDiarizationChange: (Boolean) -> Unit = {},
+    onSpeakerCountChange: (Int) -> Unit = {},
     /** Возврат к файлам: null — экран показан как обязательный. */
     onBack: (() -> Unit)? = null,
     tinyLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
@@ -161,6 +162,8 @@ fun ModelsScreen(
                             DiarizationCard(
                                 installed = state.diarizationInstalled,
                                 enabled = state.diarizationEnabled,
+                                speakerCount = state.speakerCount,
+                                onSpeakerCountChange = onSpeakerCountChange,
                                 allowRemoval = allowRemoval,
                                 onDownload = onDownloadDiarization,
                                 onChange = onDiarizationChange,
@@ -334,6 +337,8 @@ private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) 
 /** Диаризация: общая для всех моделей, поэтому отдельной карточкой. */
 @Composable
 private fun DiarizationCard(
+    speakerCount: Int,
+    onSpeakerCountChange: (Int) -> Unit,
     installed: Boolean,
     enabled: Boolean,
     allowRemoval: Boolean,
@@ -380,6 +385,30 @@ private fun DiarizationCard(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                }
+            }
+
+            if (installed && enabled) {
+                val count = if (speakerCount == 0) stringResource(R.string.speakers_auto) else speakerCount.toString()
+                Text(stringResource(R.string.speakers_count, count))
+                val fewer = stringResource(R.string.speakers_fewer)
+                val more = stringResource(R.string.speakers_more)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(
+                        modifier = Modifier.semantics { contentDescription = fewer },
+                        onClick = { onSpeakerCountChange(speakerCount - 1) },
+                        enabled = speakerCount > 0,
+                    ) {
+                        Text("−")
+                    }
+                    TextButton(
+                        modifier = Modifier.semantics { contentDescription = more },
+                        onClick = { onSpeakerCountChange(speakerCount + 1) },
+                        enabled = speakerCount < dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS,
+                    ) { Text("+") }
+                    TextButton(onClick = { onSpeakerCountChange(0) }, enabled = speakerCount != 0) {
+                        Text(stringResource(R.string.speakers_auto))
+                    }
                 }
             }
 

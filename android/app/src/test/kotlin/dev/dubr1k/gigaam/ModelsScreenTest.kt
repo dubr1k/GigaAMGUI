@@ -18,6 +18,14 @@ import dev.dubr1k.gigaam.ui.MODELS_LIST_TAG
 import dev.dubr1k.gigaam.ui.ModelsScreen
 import dev.dubr1k.gigaam.ui.formatSize
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import dev.dubr1k.gigaam.core.models.ModelVerifier
+import dev.dubr1k.gigaam.models.AsrModelPreferences
+import dev.dubr1k.gigaam.models.DiarizationPreferences
+import dev.dubr1k.gigaam.models.ModelDownloader
+import dev.dubr1k.gigaam.models.ModelsViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -162,6 +170,56 @@ class ModelsScreenTest {
         compose.onNodeWithText(rnnt).performClick()
 
         assertEquals("строка новой модели должна выбирать свой ключ", "v3_e2e_rnnt", chosen)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun speakerSettingSurvivesModelRefresh() {
+        val dispatcher = kotlinx.coroutines.test.StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        try {
+            val verifier = ModelVerifier(context.filesDir.resolve("models"))
+            val vm = ModelsViewModel(
+                verifier, ModelDownloader(verifier), AsrModelPreferences(context),
+                DiarizationPreferences(context), io = dispatcher,
+            )
+            for (count in listOf(2, 20, 0)) {
+                vm.setSpeakerCount(count)
+                vm.refresh()
+                dispatcher.scheduler.advanceUntilIdle()
+                assertEquals(count, (vm.state.value as ModelsState.Ready).speakerCount)
+                assertEquals(count, DiarizationPreferences(context).speakerCount)
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun manualSpeakerCountPersistsAndReturnsToAuto() {
+        val prefs = DiarizationPreferences(context)
+        prefs.speakerCount = 0
+        val count = androidx.compose.runtime.mutableIntStateOf(0)
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                ModelsScreen(
+                    state = ModelsState.Ready(options(), "v3_ctc", true, true, count.intValue),
+                    onDownload = {}, onRetry = {}, onSelect = {},
+                    onSpeakerCountChange = { prefs.speakerCount = it; count.intValue = it },
+                )
+            }
+        }
+        val auto = context.getString(R.string.speakers_auto)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(auto))
+        val plus = compose.onNodeWithContentDescription(context.getString(R.string.speakers_more))
+        plus.performClick()
+        plus.performClick()
+        compose.onNodeWithText(context.getString(R.string.speakers_count, "2")).assertIsDisplayed()
+        assertEquals(2, DiarizationPreferences(context).speakerCount)
+        compose.onNodeWithContentDescription(context.getString(R.string.speakers_fewer)).performClick()
+        assertEquals(1, prefs.speakerCount)
+        compose.onNodeWithText(auto).performClick()
+        assertEquals(0, prefs.speakerCount)
     }
 
     @Test

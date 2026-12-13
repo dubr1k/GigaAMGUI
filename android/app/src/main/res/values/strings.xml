@@ -85,4 +85,9 @@
     <string name="accent_graphite">Графит</string>
 
 
+    <string name="speakers_auto">Авто</string>
+    <string name="speakers_count">Число спикеров: %1$s</string>
+    <string name="error_audio_too_long">Для этой записи не хватает памяти. Разделите её на части.</string>
+    <string name="speakers_more">Увеличить число спикеров</string>
+    <string name="speakers_fewer">Уменьшить число спикеров</string>
 </resources>
