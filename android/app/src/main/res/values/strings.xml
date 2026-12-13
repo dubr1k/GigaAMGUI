@@ -88,6 +88,13 @@
     <string name="speakers_auto">Авто</string>
     <string name="speakers_count">Число спикеров: %1$s</string>
     <string name="error_audio_too_long">Для этой записи не хватает памяти. Разделите её на части.</string>
-    <string name="speakers_more">Увеличить число спикеров</string>
-    <string name="speakers_fewer">Уменьшить число спикеров</string>
+    <string name="speakers_title">Число спикеров</string>
+    <string name="ff_auto">Авто</string>
+    <string name="ff_track">FFmpeg · дорожка %1$d</string>
+    <string name="ff_setting">Импорт звука: %1$s</string>
+    <string name="ff_title">Импорт звука</string>
+    <string name="ff_hint">Авто: сначала Android, при ошибке — FFmpeg. В режиме FFmpeg можно выбрать номер аудиодорожки для всех файлов.</string>
+    <string name="ff_unavailable">В этой сборке нет FFmpeg.</string>
+    <string name="ff_missing_track">Такой аудиодорожки нет. Выберите «Авто» в настройках импорта звука.</string>
+    <string name="ff_failed">FFmpeg не смог прочитать звук. Проверьте формат и целостность файла.</string>
 </resources>

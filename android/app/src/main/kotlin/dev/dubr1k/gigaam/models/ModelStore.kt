@@ -67,6 +67,13 @@ class AsrModelPreferences(context: Context) {
             preferences.edit().putString(KEY, value).apply()
         }
 
+    var audioMode: Int
+        get() = preferences.getInt("audio_mode", -1).takeIf { it in -1..MAX_TRACK } ?: -1
+        set(value) {
+            require(value in -1..MAX_TRACK)
+            preferences.edit().putInt("audio_mode", value).apply()
+        }
+
     fun spec(): AsrModelSpec = ModelCatalog.byKey(key)
 
     /**
@@ -83,8 +90,9 @@ class AsrModelPreferences(context: Context) {
             preferences.edit().putString(KEY_TINY_LANGUAGE, value.name).apply()
         }
 
-    private companion object {
-        const val KEY = "selected"
-        const val KEY_TINY_LANGUAGE = "tiny_language"
+    companion object {
+        const val MAX_TRACK = 16
+        private const val KEY = "selected"
+        private const val KEY_TINY_LANGUAGE = "tiny_language"
     }
 }

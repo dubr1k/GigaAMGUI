@@ -73,6 +73,8 @@ fun ModelsScreen(
     onDownloadDiarization: () -> Unit = {},
     onDiarizationChange: (Boolean) -> Unit = {},
     onSpeakerCountChange: (Int) -> Unit = {},
+    audioMode: Int = -1,
+    onAudioModeChange: (Int) -> Unit = {},
     /** Возврат к файлам: null — экран показан как обязательный. */
     onBack: (() -> Unit)? = null,
     tinyLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
@@ -169,6 +171,22 @@ fun ModelsScreen(
                                 onChange = onDiarizationChange,
                                 onRemove = { confirmRemoval = DIARIZATION_REMOVAL },
                             )
+                        }
+
+                        item {
+                            Card(modifier = Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp)) {
+                                    val choices = listOf(stringResource(R.string.ff_auto), "FFmpeg") +
+                                        (1..dev.dubr1k.gigaam.models.AsrModelPreferences.MAX_TRACK).map {
+                                            stringResource(R.string.ff_track, it)
+                                        }
+                                    ChoiceButton(
+                                        stringResource(R.string.ff_setting, choices[audioMode + 1]),
+                                        stringResource(R.string.ff_title), choices, audioMode + 1,
+                                    ) { onAudioModeChange(it - 1) }
+                                    Text(stringResource(R.string.ff_hint), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
 
                         item {
@@ -334,6 +352,50 @@ private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) 
     }
 }
 
+@Composable
+private fun ChoiceButton(
+    label: String,
+    title: String,
+    choices: List<String>,
+    current: Int,
+    onChange: (Int) -> Unit,
+) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    Button(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
+        Text(label, textAlign = TextAlign.Center)
+    }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title) },
+            text = {
+                LazyColumn(Modifier.selectableGroup().testTag("choice-list")) {
+                    items(choices.size) { index ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = index == current,
+                                role = androidx.compose.ui.semantics.Role.RadioButton,
+                                onClick = {
+                                    open = false
+                                    onChange(index)
+                                },
+                            ).padding(vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            RadioButton(selected = index == current, onClick = null)
+                            Text(choices[index])
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+}
+
 /** Диаризация: общая для всех моделей, поэтому отдельной карточкой. */
 @Composable
 private fun DiarizationCard(
@@ -389,27 +451,12 @@ private fun DiarizationCard(
             }
 
             if (installed && enabled) {
-                val count = if (speakerCount == 0) stringResource(R.string.speakers_auto) else speakerCount.toString()
-                Text(stringResource(R.string.speakers_count, count))
-                val fewer = stringResource(R.string.speakers_fewer)
-                val more = stringResource(R.string.speakers_more)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        modifier = Modifier.semantics { contentDescription = fewer },
-                        onClick = { onSpeakerCountChange(speakerCount - 1) },
-                        enabled = speakerCount > 0,
-                    ) {
-                        Text("−")
-                    }
-                    TextButton(
-                        modifier = Modifier.semantics { contentDescription = more },
-                        onClick = { onSpeakerCountChange(speakerCount + 1) },
-                        enabled = speakerCount < dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS,
-                    ) { Text("+") }
-                    TextButton(onClick = { onSpeakerCountChange(0) }, enabled = speakerCount != 0) {
-                        Text(stringResource(R.string.speakers_auto))
-                    }
-                }
+                val choices = listOf(stringResource(R.string.speakers_auto)) +
+                    (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
+                ChoiceButton(
+                    stringResource(R.string.speakers_count, choices[speakerCount]),
+                    stringResource(R.string.speakers_title), choices, speakerCount, onSpeakerCountChange,
+                )
             }
 
             // Модели спикеров общие для всех распознающих моделей: удаление

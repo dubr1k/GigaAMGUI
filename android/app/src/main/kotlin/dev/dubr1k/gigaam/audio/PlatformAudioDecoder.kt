@@ -91,10 +91,15 @@ class PlatformAudioDecoder(
             var inputDone = false
             var outputDone = false
 
+            var lastProgress = android.os.SystemClock.elapsedRealtime()
             while (!outputDone) {
+                if (android.os.SystemClock.elapsedRealtime() - lastProgress > 15_000L) {
+                    throw LocalizedError(R.string.error_codec)
+                }
                 if (!inputDone) {
                     val inputIndex = codec.dequeueInputBuffer(TIMEOUT_US)
                     if (inputIndex >= 0) {
+                        lastProgress = android.os.SystemClock.elapsedRealtime()
                         val buffer = codec.getInputBuffer(inputIndex)
                             ?: throw LocalizedError(R.string.error_codec_buffer)
                         val size = extractor.readSampleData(buffer, 0)
@@ -125,6 +130,7 @@ class PlatformAudioDecoder(
 
                     else -> {
                         if (outputIndex >= 0) {
+                            lastProgress = android.os.SystemClock.elapsedRealtime()
                             val buffer = codec.getOutputBuffer(outputIndex)
                             if (buffer != null && info.size > 0) {
                                 appendPcm(buffer, info, channels, pcmEncoding, outputRate, output)

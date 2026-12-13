@@ -2,7 +2,7 @@ package dev.dubr1k.gigaam.transcription
 
 import android.content.Context
 import dev.dubr1k.gigaam.R
-import dev.dubr1k.gigaam.audio.PlatformAudioDecoder
+import dev.dubr1k.gigaam.audio.AudioImport
 import dev.dubr1k.gigaam.core.asr.GigaAmCtcRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmRnntRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmV3RnntRecognizer
@@ -47,7 +47,7 @@ class TranscriptionEngine(
     private val speakerCount: () -> Int? = { null },
 ) : AutoCloseable {
 
-    private val decoder = PlatformAudioDecoder(context)
+    private val decoder = AudioImport(context)
     private var recognizer: Recognizer? = null
     private var vad: SileroVad? = null
     private var pipeline: TranscriptionPipeline? = null

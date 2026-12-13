@@ -88,6 +88,13 @@
     <string name="speakers_auto">Auto</string>
     <string name="speakers_count">Speaker count: %1$s</string>
     <string name="error_audio_too_long">Not enough memory for this recording. Split it into shorter files.</string>
-    <string name="speakers_more">Increase speaker count</string>
-    <string name="speakers_fewer">Decrease speaker count</string>
+    <string name="speakers_title">Speaker count</string>
+    <string name="ff_auto">Auto</string>
+    <string name="ff_track">FFmpeg · track %1$d</string>
+    <string name="ff_setting">Audio import: %1$s</string>
+    <string name="ff_title">Audio import</string>
+    <string name="ff_hint">Auto tries Android first, then FFmpeg on failure. FFmpeg can use a specific audio track for all files.</string>
+    <string name="ff_unavailable">FFmpeg is missing from this build.</string>
+    <string name="ff_missing_track">No such audio track. Select Auto in audio import settings.</string>
+    <string name="ff_failed">FFmpeg could not decode audio. Check the file format and integrity.</string>
 </resources>

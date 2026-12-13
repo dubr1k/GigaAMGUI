@@ -196,6 +196,36 @@ class ModelsScreenTest {
     }
 
     @Test
+    fun audioImportSelectsAndPersistsTrack() {
+        val prefs = AsrModelPreferences(context)
+        prefs.audioMode = -1
+        val mode = androidx.compose.runtime.mutableIntStateOf(-1)
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                ModelsScreen(
+                    state = ModelsState.Ready(options(), "v3_ctc"),
+                    onDownload = {}, onRetry = {}, onSelect = {},
+                    audioMode = mode.intValue,
+                    onAudioModeChange = { prefs.audioMode = it; mode.intValue = it },
+                )
+            }
+        }
+        val auto = context.getString(R.string.ff_auto)
+        fun choose(label: String, option: String, expected: Int) {
+            val button = context.getString(R.string.ff_setting, label)
+            compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(button))
+            compose.onNodeWithText(button).performClick()
+            compose.onNodeWithTag("choice-list").performScrollToNode(hasText(option))
+            compose.onNodeWithText(option).performClick()
+            assertEquals(expected, AsrModelPreferences(context).audioMode)
+        }
+        val last = context.getString(R.string.ff_track, 16)
+        choose(auto, "FFmpeg", 0)
+        choose("FFmpeg", last, 16)
+        choose(last, auto, -1)
+    }
+
+    @Test
     fun manualSpeakerCountPersistsAndReturnsToAuto() {
         val prefs = DiarizationPreferences(context)
         prefs.speakerCount = 0
@@ -210,14 +240,12 @@ class ModelsScreenTest {
             }
         }
         val auto = context.getString(R.string.speakers_auto)
-        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(auto))
-        val plus = compose.onNodeWithContentDescription(context.getString(R.string.speakers_more))
-        plus.performClick()
-        plus.performClick()
-        compose.onNodeWithText(context.getString(R.string.speakers_count, "2")).assertIsDisplayed()
+        val initial = context.getString(R.string.speakers_count, auto)
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(initial))
+        compose.onNodeWithText(initial).performClick()
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText(context.getString(R.string.speakers_count, "2")).assertIsDisplayed().performClick()
         assertEquals(2, DiarizationPreferences(context).speakerCount)
-        compose.onNodeWithContentDescription(context.getString(R.string.speakers_fewer)).performClick()
-        assertEquals(1, prefs.speakerCount)
         compose.onNodeWithText(auto).performClick()
         assertEquals(0, prefs.speakerCount)
     }

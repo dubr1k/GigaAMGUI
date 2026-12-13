@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
             // Состояние навигации хранится в Activity: очередь может прийти
             // позднее из асинхронно сохраняемого диктофона или выбора файлов.
             val modelPreferences = remember { AsrModelPreferences(this) }
+            var audioMode by remember { mutableStateOf(modelPreferences.audioMode) }
             var tinyLanguage by remember { mutableStateOf(modelPreferences.tinyLanguage) }
             val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
             val versionName = remember {
@@ -159,6 +160,11 @@ class MainActivity : ComponentActivity() {
                             onDownloadDiarization = modelsViewModel::downloadDiarization,
                             onDiarizationChange = modelsViewModel::setDiarization,
                             onSpeakerCountChange = modelsViewModel::setSpeakerCount,
+                            audioMode = audioMode,
+                            onAudioModeChange = { mode ->
+                                modelPreferences.audioMode = mode
+                                audioMode = mode
+                            },
                             onRemoveModel = { key ->
                                 if (!isTranscriptionActive() &&
                                     recordingViewModel.state.value is RecordingState.Idle

@@ -11,10 +11,15 @@ android {
 
     defaultConfig {
         applicationId = "dev.dubr1k.gigaam"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        if (providers.gradleProperty("gigaamPreview").orNull == "true") {
+            applicationIdSuffix = ".preview"
+            manifestPlaceholders["appLabel"] = "GigaAM Preview"
+        }
         minSdk = 28
         targetSdk = 36
-        versionCode = 3050001
-        versionName = "3.5.1"
+        versionCode = 3060000
+        versionName = "3.6.0"
 
         // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
         // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте

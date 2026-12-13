@@ -46,11 +46,20 @@ jobs:
       - name: Gradle wrapper permissions
         run: chmod +x ./gradlew
 
+      - name: FFmpeg для локальных аудио- и видеофайлов
+        run: |
+          sdkmanager --install 'ndk;27.3.13750724'
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          bash native/build-ffaudio.sh android
+          test -s app/src/main/jniLibs/arm64-v8a/libffaudio.so
+
       - name: Модульные тесты и линтер
-        run: ./gradlew --no-daemon --stacktrace :core:features:test :core:media:test :core:asr:test :core:export:test :core:history:test :app:testDebugUnitTest :app:lintDebug
+        run: ./gradlew --no-daemon --stacktrace :core:features:test :core:media:test :core:asr:test :core:diarization:test :core:export:test :core:history:test :app:testDebugUnitTest :app:lintDebug
 
       - name: Отладочный APK
-        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug
+        run: |
+          ./gradlew --no-daemon --stacktrace :app:assembleDebug
+          unzip -t app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libffaudio.so
 
       - name: Отчёты
         if: always()
