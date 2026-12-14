@@ -44,7 +44,7 @@ class WidgetCaptureActivity : ComponentActivity() {
             }
             when {
                 giga.session.value != null -> Unit
-                giga.recovery.value != null || giga.processing.speakerRequest.value != null ||
+                giga.recovery.value != null || giga.processing.setupRequest.value != null ||
                     giga.recording.state.value !is RecordingState.Idle -> openApp().send()
                 checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                     openApp("record").send()

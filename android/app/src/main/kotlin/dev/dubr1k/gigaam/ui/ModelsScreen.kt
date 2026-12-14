@@ -1,6 +1,9 @@
 package dev.dubr1k.gigaam.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import dev.dubr1k.gigaam.transcription.TranscriptionViewModel.SetupRequest
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -370,12 +373,69 @@ private fun ChoiceButton(
 }
 
 @Composable
-internal fun SpeakerDialog(files: Int, selected: Int, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
-    val choices = listOf(stringResource(R.string.speakers_auto)) +
-        (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
-    val title = if (files == 1) stringResource(R.string.speakers_title)
-        else stringResource(R.string.speakers_queue, files)
-    ChoiceDialog(title, choices, selected, onDismiss, onChoose)
+internal fun ProcessingDialog(
+    request: SetupRequest,
+    models: ModelsState,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (Int?, TinyAsrLanguage?) -> Unit,
+) {
+    var separate by rememberSaveable { mutableStateOf(request.selected != null) }
+    var count by rememberSaveable { mutableStateOf(request.selected ?: 0) }
+    var language by rememberSaveable { mutableStateOf(request.language ?: TinyAsrLanguage.AUTO) }
+    val available = (models as? ModelsState.Ready)?.diarizationInstalled == true
+    val downloading = models is ModelsState.Downloading || models is ModelsState.Checking
+    val speakerLabel = stringResource(R.string.setup_separate)
+    val auto = stringResource(R.string.speakers_auto)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.setup_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(request.files.singleOrNull()?.name ?: stringResource(R.string.speakers_queue, request.files.size),
+                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
+                Text(request.model.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (request.language != null) {
+                    val languages = TinyAsrLanguage.entries.map { if (it == TinyAsrLanguage.AUTO) auto else it.title }
+                    val title = stringResource(R.string.models_tiny_language)
+                    ChoiceButton("$title: ${languages[language.ordinal]}", title, languages, language.ordinal) {
+                        language = TinyAsrLanguage.entries[it]
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(speakerLabel, modifier = Modifier.weight(1f))
+                    Switch(checked = separate, onCheckedChange = { separate = it },
+                        modifier = Modifier.testTag("setup-speakers").semantics {
+                            contentDescription = speakerLabel
+                        })
+                }
+                if (separate) {
+                    val choices = listOf(auto) + (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
+                    val title = stringResource(R.string.speakers_title)
+                    ChoiceButton("$title: ${choices[count]}", title, choices, count) { count = it }
+                }
+                if (!available && (separate || downloading)) {
+                    when (models) {
+                        is ModelsState.Downloading -> LinearProgressIndicator(progress = { models.progress }, modifier = Modifier.fillMaxWidth())
+                        ModelsState.Checking -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        else -> {
+                            Text((models as? ModelsState.Ready)?.speakerDownloadError
+                                ?: (models as? ModelsState.Failed)?.message
+                                ?: stringResource(R.string.diarization_requires_download))
+                            TextButton(onClick = onDownload) { Text(stringResource(R.string.diarization_download)) }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !downloading && (!separate || available), onClick = {
+                onConfirm(count.takeIf { separate }, language.takeIf { request.language != null })
+            }) { Text(stringResource(R.string.setup_start)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
 }
 
 @Composable

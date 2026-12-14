@@ -1,6 +1,12 @@
 package dev.dubr1k.gigaam
 
 import android.content.Context
+import androidx.compose.ui.test.assertIsNotEnabled
+import dev.dubr1k.gigaam.transcription.JobModel
+import dev.dubr1k.gigaam.transcription.QueuedFile
+import dev.dubr1k.gigaam.transcription.TranscriptionViewModel.SetupRequest
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
+import dev.dubr1k.gigaam.ui.ProcessingDialog
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
@@ -197,20 +203,68 @@ class ModelsScreenTest {
 
     @Test
     fun queueDialogOffersAutoAndManualCountOrCancel() {
-        val selected = mutableListOf<Int>()
+        val selected = mutableListOf<Pair<Int?, TinyAsrLanguage?>>()
         var cancelled = false
+        val request = SetupRequest(List(3) { QueuedFile(android.net.Uri.EMPTY, "voice") }, JobModel(ModelCatalog.tinyAsr), null)
+        val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr")), "tinyasr", true)
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
-                dev.dubr1k.gigaam.ui.SpeakerDialog(3, 2, { cancelled = true }) { selected.add(it) }
+                ProcessingDialog(request, models, {}, { cancelled = true }) { n, lang -> selected.add(n to lang) }
             }
         }
+        val auto = context.getString(R.string.speakers_auto)
+        val title = context.getString(R.string.speakers_title)
+        val language = context.getString(R.string.models_tiny_language)
+        val start = context.getString(R.string.setup_start)
         compose.onNodeWithText(context.getString(R.string.speakers_queue, 3)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.speakers_auto)).performClick()
+        compose.onNodeWithText("$title: $auto").assertDoesNotExist()
+        compose.onNodeWithText("$language: $auto").performClick()
+        compose.onNodeWithText("English").performClick()
+        compose.onNodeWithTag("setup-speakers").performClick()
+        compose.onNodeWithText("$title: $auto").performClick()
         compose.onNodeWithTag("choice-list").performScrollToNode(hasText("20"))
         compose.onNodeWithText("20").performClick()
+        assertEquals(0, selected.size)
+        compose.onNodeWithText(start).performClick()
+        compose.onNodeWithText("$title: 20").performClick()
+        compose.onNodeWithText(auto).performClick()
+        compose.onNodeWithText(start).performClick()
+        compose.onNodeWithTag("setup-speakers").performClick()
+        compose.onNodeWithText(start).performClick()
         compose.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
-        assertEquals(listOf(0, 20), selected)
+        assertEquals(listOf(20, 0, null).map { it to TinyAsrLanguage.ENGLISH }, selected)
         assertEquals(true, cancelled)
+    }
+
+    @Test fun singleGigaFileCanDownloadSpeakersOrSkipThem() {
+        val request = SetupRequest(listOf(QueuedFile(android.net.Uri.EMPTY, "meeting.m4a")), JobModel(ModelCatalog.v4Rnnt), 2)
+        val models = ModelsState.Ready(options(selected = "v4_rnnt", installed = setOf("v4_rnnt")), "v4_rnnt")
+        val current = androidx.compose.runtime.mutableStateOf(models)
+        var downloads = 0
+        var starts = 0
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                ProcessingDialog(request, current.value, {
+                    downloads++
+                    current.value = models.speakerFailure("offline")
+                }, {}) { n, lang ->
+                    assertEquals(null, n)
+                    assertEquals(null, lang)
+                    starts++
+                }
+            }
+        }
+        compose.onNodeWithText("meeting.m4a").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.models_tiny_language), substring = true).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.setup_start)).assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.diarization_download)).performClick()
+        assertEquals(1, downloads)
+        compose.onNodeWithText("offline").assertIsDisplayed()
+        assertEquals(true, current.value.usable)
+        assertEquals(0, starts)
+        compose.onNodeWithTag("setup-speakers").performClick()
+        compose.onNodeWithText(context.getString(R.string.setup_start)).performClick()
+        assertEquals(1, starts)
     }
 
     @Test

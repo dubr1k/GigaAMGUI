@@ -49,11 +49,14 @@ sealed interface ModelsState {
         val diarizationInstalled: Boolean = false,
         /** Включено ли разделение спикеров. */
         val diarizationEnabled: Boolean = false,
+        val speakerDownloadError: String? = null,
     ) : ModelsState {
         val selected: ModelOption get() = options.first { it.spec.key == selectedKey }
 
         /** Можно идти распознавать: выбранная модель на диске. */
         val usable: Boolean get() = selected.installed
+
+        internal fun speakerFailure(message: String): Ready = copy(speakerDownloadError = message)
     }
 
     data class Downloading(
@@ -147,9 +150,11 @@ class ModelsViewModel(
     }
 
     /** Скачать модели диаризации: они общие для всех распознающих моделей. */
-    fun downloadDiarization() {
+    fun downloadDiarization(enableByDefault: Boolean = true) {
         viewModelScope.launch {
             operations.withLock {
+                // Optional speaker weights must not invalidate an installed ASR model.
+                val previous = _state.value as? ModelsState.Ready
                 val total = ModelCatalog.totalSize(ModelCatalog.diarizationFiles)
                 _state.value = ModelsState.Downloading(DownloadTitle.Speakers, 0, total)
                 try {
@@ -159,12 +164,14 @@ class ModelsViewModel(
                         }
                     }
                     _state.value = withContext(io) {
-                        diarization?.enabled = true
+                        if (enableByDefault) diarization?.enabled = true
                         inspect()
                     }
                 } catch (error: Exception) {
                     rethrowCancellation(error)
-                    _state.value = ModelsState.Failed(errorText(error, R.string.error_download_diarization))
+                    val message = errorText(error, R.string.error_download_diarization)
+                    _state.value = if (!enableByDefault && previous != null) previous.speakerFailure(message)
+                        else ModelsState.Failed(message)
                 }
             }
         }

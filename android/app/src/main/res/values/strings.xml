@@ -29,7 +29,7 @@
     <string name="action_stop_record">Стоп и расшифровать</string>
     <string name="recording_permission_denied">Без доступа к микрофону запись невозможна</string>
     <string name="models_tiny_language">Язык TinyASR</string>
-    <string name="models_tiny_language_hint">Авто — перебор языков модели (медленнее). Вручную — быстрее и не путает близкие языки.</string>
+    <string name="models_tiny_language_hint">Язык по умолчанию. Перед запуском его можно изменить. В режиме «Авто» распознавание займёт больше времени.</string>
     <string name="action_models">Модели</string>
     <string name="action_back_to_files">К файлам</string>
     <string name="models_needed_body">Нужно скачать модели: %1$s. После этого приложение работает без сети.</string>
@@ -49,7 +49,7 @@
     <string name="diarization_delete_title">Удалить модели спикеров?</string>
     <string name="diarization_delete_body">Модели спикеров (%1$s) будут удалены с телефона. Разделение спикеров выключится, расшифровки останутся.</string>
     <string name="diarization_title">Спикеры</string>
-    <string name="diarization_note">Кто говорит: сегментация pyannote и эмбеддинги WeSpeaker, ~33 МБ</string>
+    <string name="diarization_note">Переключатель задаёт выбор по умолчанию. Перед запуском его можно изменить.</string>
     <string name="diarization_enable">Разделять спикеров</string>
     <string name="diarization_requires_download">Сначала скачайте модели спикеров</string>
     <string name="diarization_download">Скачать модели спикеров</string>
@@ -86,7 +86,10 @@
 
 
     <string name="speakers_auto">Авто</string>
-    <string name="speakers_queue">Число спикеров для всей очереди (файлов: %1$d)</string>
+    <string name="setup_title">Параметры распознавания</string>
+    <string name="setup_separate">Разделить речь по спикерам</string>
+    <string name="setup_start">Начать</string>
+    <string name="speakers_queue">Для всей очереди · файлов: %1$d</string>
     <string name="speaker_loading">Диаризация: загружаю модели</string>
     <string name="speaker_segments">Диаризация: ищу участки речи</string>
     <string name="speaker_features">Диаризация: анализирую голоса</string>

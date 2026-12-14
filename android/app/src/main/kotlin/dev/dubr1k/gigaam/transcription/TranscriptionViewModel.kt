@@ -4,6 +4,8 @@ import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
 import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.models.DiarizationPreferences
 import android.net.Uri
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
+import dev.dubr1k.gigaam.core.models.AsrModelKind
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import dev.dubr1k.gigaam.R
@@ -69,22 +71,30 @@ open class TranscriptionViewModel(
     private val assignSpeakers: (AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
         { _, _, _, _ -> error("Нет движка диаризации") },
 ) : ViewModel() {
-    data class SpeakerRequest(val files: List<QueuedFile>, val selected: Int)
-    private val _request = MutableStateFlow<SpeakerRequest?>(null)
-    val speakerRequest = _request.asStateFlow()
-
-    fun chooseSpeakers(count: Int) {
-        require(count in 0..DiarizationPreferences.MAX_SPEAKERS)
-        val request = _request.value ?: return
-        _request.value = null
-        rememberCount(count)
-        process(request.files, count)
+    class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?) {
+        val id = UUID.randomUUID().toString()
+        val language = if (model.spec.kind == AsrModelKind.TINY_ASR) {
+            TinyAsrLanguage.entries.firstOrNull { it.code == model.tinyLanguage } ?: TinyAsrLanguage.AUTO
+        } else null
     }
 
-    fun dismissSpeakers() {
+    private val _request = MutableStateFlow<SetupRequest?>(null)
+    val setupRequest = _request.asStateFlow()
+
+    fun confirmSetup(request: SetupRequest, count: Int?, language: TinyAsrLanguage?) {
+        if (_request.value !== request || running) return
+        require(count == null || count in 0..DiarizationPreferences.MAX_SPEAKERS)
+        require((language == null) == (request.language == null))
+        val model = request.model.copy(tinyLanguage = language?.code)
+        val queue = WorkQueue(request.files, request.files.map { newId() }, model, count)
         _request.value = null
+        if (count != null) rememberCount(count)
+        dispatch?.invoke(queue) ?: execute(queue)
     }
 
+    fun dismissSetup() {
+        _request.value = null
+    }
 
     private val _state = MutableStateFlow<TranscriptionState>(TranscriptionState.Empty)
     val state: StateFlow<TranscriptionState> = _state.asStateFlow()
@@ -125,23 +135,13 @@ open class TranscriptionViewModel(
     fun start(uri: Uri, fileName: String) = start(listOf(QueuedFile(uri, fileName)))
 
     /**
-     * Запускает очередь: файлы обрабатываются по одному, каждый пополняет
+     * Запрашивает параметры до запуска. Файлы обрабатываются по одному, каждый пополняет
      * журнал. Ошибка одного файла не останавливает остальные — иначе на
      * длинной очереди терялся бы весь прогресс.
      */
     fun start(files: List<QueuedFile>) {
-        if (job?.isActive == true || files.isEmpty() || _request.value != null) return
-        val count = speakerDefault()
-        if (count != null) {
-            _request.value = SpeakerRequest(files.toList(), count)
-            return
-        }
-        process(files.toList(), null)
-    }
-
-    private fun process(files: List<QueuedFile>, speakers: Int?) {
-        val queue = WorkQueue(files, files.map { newId() }, jobModel(), speakers)
-        dispatch?.invoke(queue) ?: execute(queue)
+        if (running || files.isEmpty() || _request.value != null) return
+        _request.value = SetupRequest(files.toList(), jobModel(), speakerDefault())
     }
 
     internal fun execute(queue: WorkQueue): Job {
@@ -374,7 +374,7 @@ open class TranscriptionViewModel(
     }
 
     fun reset() {
-        dismissSpeakers()
+        dismissSetup()
         val current = job
         if (current != null && !current.isCompleted && dispatch != null) {
             _cancelling.value = true

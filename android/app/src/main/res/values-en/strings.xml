@@ -32,7 +32,7 @@
     <string name="diarization_delete_title">Delete the speaker models?</string>
     <string name="diarization_delete_body">The speaker models (%1$s) will be removed from the phone. Speaker separation turns off, transcripts stay.</string>
     <string name="diarization_title">Speakers</string>
-    <string name="diarization_note">Who is speaking: pyannote segmentation and WeSpeaker embeddings, ~33 MB</string>
+    <string name="diarization_note">This switch sets the default. You can change it before each run.</string>
     <string name="diarization_enable">Separate speakers</string>
     <string name="diarization_requires_download">Download the speaker models first</string>
     <string name="diarization_download">Download speaker models</string>
@@ -58,7 +58,7 @@
     <string name="action_stop_record">Stop and transcribe</string>
     <string name="recording_permission_denied">Recording needs microphone access</string>
     <string name="models_tiny_language">TinyASR language</string>
-    <string name="models_tiny_language_hint">Auto tries every language of the model (slower). Manual is faster and does not confuse close languages.</string>
+    <string name="models_tiny_language_hint">Default language. You can change it before each run. Auto takes longer.</string>
     <string name="action_models">Models</string>
     <string name="action_back_to_files">To files</string>
     <string name="version_label">Version %1$s</string>
@@ -86,7 +86,10 @@
 
 
     <string name="speakers_auto">Auto</string>
-    <string name="speakers_queue">Speaker count for all files (%1$d)</string>
+    <string name="setup_title">Transcription settings</string>
+    <string name="setup_separate">Separate speakers</string>
+    <string name="setup_start">Start</string>
+    <string name="speakers_queue">Entire queue · %1$d files</string>
     <string name="speaker_loading">Diarization: loading models</string>
     <string name="speaker_segments">Diarization: detecting speech</string>
     <string name="speaker_features">Diarization: analyzing voices</string>

@@ -1,6 +1,7 @@
 package dev.dubr1k.gigaam.transcription
 
 import android.net.Uri
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
 import dev.dubr1k.gigaam.core.diarization.SpeakerStage
@@ -79,8 +80,85 @@ class TranscriptionViewModelTest {
         io = dispatcher,
     )
 
+    private fun TranscriptionViewModel.confirmWithoutSpeakers() {
+        val request = checkNotNull(setupRequest.value)
+        confirmSetup(request, null, request.language)
+    }
+
     private fun queue(vararg names: String) = names.mapIndexed { index, name ->
         QueuedFile(Uri.parse("file:///$index"), name)
+    }
+
+    @Test fun tinyChoicesAreScopedToOneQueueAndSurviveRecovery() = runTest(dispatcher) {
+        var model = JobModel(ModelCatalog.tinyAsr, "ru")
+        val vm = TranscriptionViewModel(jobModel = { model }, decode = { error("unexpected decode") },
+            speakerDefault = { 4 }, transcribe = { _, _, _ -> error("unexpected ASR") })
+        val launched = mutableListOf<WorkQueue>()
+        vm.dispatch = { launched.add(it) }
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = QueueStore(context)
+        val files = listOf("a", "b").map { QueuedFile(Uri.parse("content://docs/$it"), it) }
+        vm.start(files)
+        val first = checkNotNull(vm.setupRequest.value)
+        assertEquals(TinyAsrLanguage.RUSSIAN, first.language)
+        vm.confirmSetup(first, null, TinyAsrLanguage.AUTO)
+        assertEquals(null, launched.single().speakers)
+        assertEquals(null, launched.single().model.tinyLanguage)
+        vm.start(files)
+        val next = checkNotNull(vm.setupRequest.value)
+        vm.confirmSetup(first, 9, TinyAsrLanguage.ENGLISH)
+        assertEquals(1, launched.size)
+        assertEquals(TinyAsrLanguage.RUSSIAN, next.language)
+        model = JobModel(ModelCatalog.v4Rnnt)
+        vm.confirmSetup(next, 0, TinyAsrLanguage.UKRAINIAN)
+        assertEquals(2, launched.size)
+        assertEquals(files, launched.last().files)
+        store.save(launched.last())
+        val restored = checkNotNull(store.load())
+        assertEquals(JobModel(ModelCatalog.tinyAsr, "uk"), restored.model)
+        assertEquals(0, restored.speakers)
+        store.clear()
+        vm.start(files.take(1))
+        val last = checkNotNull(vm.setupRequest.value)
+        assertEquals(null, last.language)
+        vm.confirmSetup(last, 2, null)
+        assertEquals(2, launched.last().speakers)
+        assertEquals(model, launched.last().model)
+    }
+
+    @Test fun tinyLanguageReachesEveryFileAndSpeakerOptOutSkipsAnalysis() = runTest(dispatcher) {
+        val seen = mutableListOf<String?>()
+        var analysed = 0
+        val vm = TranscriptionViewModel(
+            jobModel = { JobModel(ModelCatalog.tinyAsr, "ru") },
+            decode = { clip() }, speakerDefault = { 2 },
+            transcribe = { model, _, _ -> seen.add(model.tinyLanguage); transcript("speech") },
+            assignSpeakers = { _, raw, _, _ -> analysed++; raw },
+            background = dispatcher, io = dispatcher,
+        )
+        vm.start(queue("a", "b"))
+        vm.confirmSetup(checkNotNull(vm.setupRequest.value), null, TinyAsrLanguage.ENGLISH)
+        advanceUntilIdle()
+        assertEquals(listOf("en", "en"), seen)
+        assertEquals(0, analysed)
+        vm.start(queue("c"))
+        vm.confirmSetup(checkNotNull(vm.setupRequest.value), 0, TinyAsrLanguage.AUTO)
+        advanceUntilIdle()
+        assertEquals(listOf("en", "en", null), seen)
+        assertEquals(1, analysed)
+    }
+
+    @Test fun everySelectionWaitsEvenWithoutDiarization() = runTest(dispatcher) {
+        val vm = viewModel(emptyMap()) { _, _ -> error("unexpected ASR") }
+        val launched = mutableListOf<WorkQueue>()
+        vm.dispatch = { launched.add(it) }
+        for (files in listOf(queue("single"), queue("a", "b"))) {
+            vm.start(files)
+            assertTrue(launched.isEmpty())
+            assertEquals(files, vm.setupRequest.value?.files)
+            vm.dismissSetup()
+        }
+        assertTrue(launched.isEmpty())
     }
 
     @Test
@@ -95,12 +173,13 @@ class TranscriptionViewModelTest {
             vm.start(queue("a.m4a", "b.m4a"))
             dispatcher.scheduler.runCurrent()
             assertEquals(TranscriptionState.Empty, vm.state.value)
-            assertEquals(2, vm.speakerRequest.value?.files?.size)
-            vm.dismissSpeakers()
-            vm.chooseSpeakers(3)
-            assertEquals(null, vm.speakerRequest.value)
+            assertEquals(2, vm.setupRequest.value?.files?.size)
+            val dismissed = checkNotNull(vm.setupRequest.value)
+            vm.dismissSetup()
+            vm.confirmSetup(dismissed, 3, null)
+            assertEquals(null, vm.setupRequest.value)
             vm.start(queue("single.wav"))
-            assertEquals("single.wav", vm.speakerRequest.value?.files?.single()?.name)
+            assertEquals("single.wav", vm.setupRequest.value?.files?.single()?.name)
             vm.reset()
         } finally {
             prefs.enabled = false
@@ -136,16 +215,17 @@ class TranscriptionViewModelTest {
             history = history, background = dispatcher, io = dispatcher,
         )
         vm.start(queue("a", "b"))
-        vm.chooseSpeakers(2)
-        vm.chooseSpeakers(4)
+        val request = checkNotNull(vm.setupRequest.value)
+        vm.confirmSetup(request, 2, null)
+        vm.confirmSetup(request, 4, null)
         advanceUntilIdle()
         assertEquals(listOf(2, 2), counts)
         assertEquals(listOf("a"), (vm.state.value as TranscriptionState.Done).unlabelled)
         assertEquals(2, history.list().size)
         assertEquals("Спикер 1", history.list().single { it.fileName == "b" }.segments.single().speaker)
         vm.start(queue("c"))
-        assertEquals(2, vm.speakerRequest.value?.selected)
-        vm.chooseSpeakers(0)
+        assertEquals(2, vm.setupRequest.value?.selected)
+        vm.confirmSetup(checkNotNull(vm.setupRequest.value), 0, null)
         advanceUntilIdle()
         assertEquals(listOf(2, 2, null), counts)
         assertEquals(0, saved)
@@ -161,6 +241,7 @@ class TranscriptionViewModelTest {
             history = HistoryStore(blocked), background = dispatcher, io = dispatcher,
         )
         vm.start(queue("a", "b"))
+        vm.confirmWithoutSpeakers()
         advanceUntilIdle()
         assertEquals("готовый текст", vm.currentTranscript()?.second?.text)
         assertEquals("a", vm.currentTranscript()?.first)
@@ -210,6 +291,7 @@ class TranscriptionViewModelTest {
         }
 
         model.start(queue("a.wav", "b.wav", "c.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         assertEquals("должны обработаться все три файла", 3, seen.size)
@@ -232,6 +314,7 @@ class TranscriptionViewModelTest {
 
         // Второго файла нет в декодере — он обязан упасть, не тронув третий.
         model.start(queue("a.wav", "bad.wav", "c.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         assertEquals("после сбоя очередь продолжается", 2, attempted.size)
@@ -248,6 +331,7 @@ class TranscriptionViewModelTest {
         val model = viewModel(clips) { _, _ -> transcript("реплика") }
 
         model.start(queue("a.wav", "b.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         val records: List<HistoryRecord> = history.list()
@@ -283,10 +367,12 @@ class TranscriptionViewModelTest {
         )
 
         model.start(queue("a.wav", "b.wav"))
+        model.confirmWithoutSpeakers()
         selected = replacement // Настройка меняется до первого вызова декодера.
         advanceUntilIdle()
         val mic = File(historyDir, "диктофон.wav")
         model.start(listOf(QueuedFile(Uri.fromFile(mic), mic.name, mic)))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         assertEquals(listOf(original, original, replacement), recognizedWith)
@@ -302,6 +388,7 @@ class TranscriptionViewModelTest {
     fun deletesChosenResultsByIdEvenWhenDisplayNamesMatch() = runTest(dispatcher) {
         val model = viewModel((0..2).associate { "file:///$it" to clip() }) { _, _ -> transcript("текст") }
         model.start(queue("same.wav", "same.wav", "same.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
         val before = history.list()
         val keep = before.last().id
@@ -329,6 +416,7 @@ class TranscriptionViewModelTest {
         }
 
         model.start(queue("a.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         val state = model.state.value
@@ -358,6 +446,7 @@ class TranscriptionViewModelTest {
         }
 
         model.start(queue("a.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         val live = captured
@@ -381,6 +470,7 @@ class TranscriptionViewModelTest {
         }
 
         model.start(queue("a.wav"))
+        model.confirmWithoutSpeakers()
         advanceUntilIdle()
 
         val live = captured

@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                             onDownload = modelsViewModel::download,
                             onRetry = modelsViewModel::refresh,
                             onSelect = modelsViewModel::select,
-                            onDownloadDiarization = modelsViewModel::downloadDiarization,
+                            onDownloadDiarization = { modelsViewModel.downloadDiarization() },
                             onDiarizationChange = modelsViewModel::setDiarization,
                             audioMode = audioMode,
                             onAudioModeChange = { mode ->
@@ -277,7 +277,7 @@ class MainActivity : ComponentActivity() {
                         if (!resumed || requestingNotice) return@LaunchedEffect
                         command = null
                         if (active != null || recovery != null || recording !is RecordingState.Idle ||
-                            transcriptionViewModel.speakerRequest.value != null) return@LaunchedEffect
+                            transcriptionViewModel.setupRequest.value != null) return@LaunchedEffect
                         when {
                             action == "record" -> record()
                             action == "files" -> picker.launch(arrayOf("audio/*", "video/*"))
@@ -298,14 +298,19 @@ class MainActivity : ComponentActivity() {
                         pendingFormat = null
                     }
 
-                    val speakerRequest by transcriptionViewModel.speakerRequest.collectAsStateWithLifecycle()
-                    speakerRequest?.let { request ->
-                        dev.dubr1k.gigaam.ui.SpeakerDialog(
-                            files = request.files.size,
-                            selected = request.selected,
-                            onDismiss = transcriptionViewModel::dismissSpeakers,
-                            onChoose = transcriptionViewModel::chooseSpeakers,
-                        )
+                    val setup by transcriptionViewModel.setupRequest.collectAsStateWithLifecycle()
+                    setup?.let { request ->
+                        androidx.compose.runtime.key(request.id) {
+                            dev.dubr1k.gigaam.ui.ProcessingDialog(
+                                request = request,
+                                models = models,
+                                onDownload = { modelsViewModel.downloadDiarization(enableByDefault = false) },
+                                onDismiss = transcriptionViewModel::dismissSetup,
+                                onConfirm = { speakers, language ->
+                                    transcriptionViewModel.confirmSetup(request, speakers, language)
+                                },
+                            )
+                        }
                     }
                     val transfer = rememberJournalTransfer()
                     GigaAmApp(
