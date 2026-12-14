@@ -1,6 +1,12 @@
 package dev.dubr1k.gigaam
 
 import android.content.Context
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.collectAsState
 import dev.dubr1k.gigaam.transcription.TranscriptionViewModel
 import dev.dubr1k.gigaam.transcription.TranscriptionState
@@ -215,7 +221,7 @@ class ModelsScreenTest {
         val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr")), "tinyasr", true)
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
-                ProcessingSetup(request, models, {}, { cancelled = true }) { n, lang -> selected.add(n to lang) }
+                ProcessingSetup(request, models, {}, { cancelled = true }) { n, lang, _ -> selected.add(n to lang) }
             }
         }
         val auto = context.getString(R.string.speakers_auto)
@@ -244,7 +250,7 @@ class ModelsScreenTest {
     }
 
     @Test fun homeChoicesReachQueueAndCanBeEditedBeforeStart() {
-        val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr")), "tinyasr", true)
+        val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr", "v4_rnnt")), "tinyasr", true)
         val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.tinyAsr, "ru") },
             decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
         val sent = mutableListOf<WorkQueue>()
@@ -258,7 +264,7 @@ class ModelsScreenTest {
                         setupPanel = {
                             HomeSetup(models, TinyAsrLanguage.RUSSIAN, vm.preset.collectAsState().value, 0, vm::setPreset)
                         })
-                } else ProcessingSetup(request, models, {}, vm::dismissSetup) { n, lang -> vm.confirmSetup(request, n, lang) }
+                } else ProcessingSetup(request, models, {}, vm::dismissSetup) { n, lang, chosen -> vm.confirmSetup(request, n, lang, chosen) }
             }
         }
         val auto = context.getString(R.string.speakers_auto)
@@ -280,14 +286,74 @@ class ModelsScreenTest {
         compose.onNodeWithText("$count: 3").performClick()
         compose.onNodeWithTag("choice-list").performScrollToNode(hasText("5"))
         compose.onNodeWithText("5").performClick()
+        compose.onNodeWithTag("setup-model").performClick()
+        compose.onNodeWithText(JobModel(ModelCatalog.v4Rnnt).label).performClick()
+        compose.onNodeWithText(context.getString(R.string.models_tiny_language), substring = true).assertDoesNotExist()
         compose.onNodeWithTag("setup-page").performScrollToNode(hasText("voice-49.wav"))
         assertEquals(0, sent.size)
         compose.onNodeWithText(context.getString(R.string.setup_start)).performClick()
         compose.waitForIdle()
         assertEquals(files, sent.single().files)
         assertEquals(5, sent.single().speakers)
+        assertEquals(ModelCatalog.v4Rnnt, sent.single().model.spec)
         assertEquals(null, sent.single().model.tinyLanguage)
         assertEquals(TranscriptionViewModel.Preset(), vm.preset.value)
+    }
+
+    @Test fun homePickerListsOnlyDownloadedModels() {
+        var picked = ""
+        val models = ModelsState.Ready(options(selected = "v4_rnnt", installed = setOf("v4_rnnt", "tinyasr")), "v4_rnnt", true)
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                HomeSetup(models, TinyAsrLanguage.AUTO, TranscriptionViewModel.Preset(), 0, {}) { picked = it }
+            }
+        }
+        compose.onNodeWithTag("home-model").performClick()
+        compose.onNodeWithText(JobModel(ModelCatalog.v3Ctc).label).assertDoesNotExist()
+        compose.onNodeWithText(JobModel(ModelCatalog.tinyAsr).label).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals("tinyasr", picked) }
+    }
+
+    // Контрастная заливка вместо зависящего от времени системного ripple.
+    private object SolidFeedback : IndicationNodeFactory {
+        override fun equals(other: Any?) = this === other
+        override fun hashCode() = 17
+        override fun create(interactionSource: InteractionSource): Modifier.Node = object : Modifier.Node(), DrawModifierNode {
+            override fun ContentDrawScope.draw() {
+                drawContent()
+                drawRect(androidx.compose.ui.graphics.Color.Magenta)
+            }
+        }
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun speakerFeedbackHasRoundedCorners() {
+        val models = ModelsState.Ready(options("v4_rnnt", setOf("v4_rnnt")), "v4_rnnt", true)
+        lateinit var view: android.view.View
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                view = androidx.compose.ui.platform.LocalView.current
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.LocalIndication provides SolidFeedback) {
+                    HomeSetup(models, TinyAsrLanguage.AUTO, TranscriptionViewModel.Preset(), 0, {})
+                }
+            }
+        }
+        val row = compose.onNodeWithTag("home-speakers")
+        val bounds = row.fetchSemanticsNode().boundsInRoot
+        row.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(300)
+        row.performTouchInput { cancel() }
+        compose.runOnIdle {
+            val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+            view.draw(android.graphics.Canvas(bitmap))
+            val ink = android.graphics.Color.MAGENTA
+            assertEquals(ink, bitmap.getPixel(bounds.center.x.toInt(), bounds.center.y.toInt()))
+            for (x in listOf(bounds.left.toInt() + 1, bounds.right.toInt() - 2)) {
+                for (y in listOf(bounds.top.toInt() + 1, bounds.bottom.toInt() - 2)) {
+                    org.junit.Assert.assertNotEquals(ink, bitmap.getPixel(x, y))
+                }
+            }
+        }
     }
 
     @Test fun homeCanDisableDefaultDiarizationAndHideTinyLanguage() {
@@ -322,7 +388,7 @@ class ModelsScreenTest {
                 ProcessingSetup(request, current.value, {
                     downloads++
                     current.value = models.speakerFailure("offline")
-                }, {}) { n, lang ->
+                }, {}) { n, lang, _ ->
                     assertEquals(null, n)
                     assertEquals(null, lang)
                     starts++

@@ -133,7 +133,7 @@ class TranscriptionViewModelTest {
             jobModel = { JobModel(ModelCatalog.tinyAsr, "ru") },
             decode = { clip() }, speakerDefault = { 2 },
             transcribe = { model, _, _ -> seen.add(model.tinyLanguage); transcript("speech") },
-            assignSpeakers = { _, raw, _, _ -> analysed++; raw },
+            assignSpeakers = { _, _, raw, _, _ -> analysed++; raw },
             background = dispatcher, io = dispatcher,
         )
         vm.start(queue("a", "b"))
@@ -200,7 +200,7 @@ class TranscriptionViewModelTest {
                 listener?.onSegment(TranscriptSegment(0.0, 4.0, "фраза"))
                 transcript("фраза")
             },
-            assignSpeakers = { _, raw, count, report ->
+            assignSpeakers = { _, _, raw, count, report ->
                 counts.add(count)
                 assertEquals(counts.size, history.list().size)
                 val state = vm.state.value as TranscriptionState.Transcribing
@@ -261,7 +261,7 @@ class TranscriptionViewModelTest {
             jobModel = { error("do not read current settings") },
             decode = { decoded.add(it.name); clip() },
             transcribe = { _, _, _ -> error("must reuse the checkpoint") },
-            assignSpeakers = { _, raw, count, _ ->
+            assignSpeakers = { _, _, raw, count, _ ->
                 assertEquals(3, count)
                 raw.copy(segments = raw.segments.map { it.copy(speaker = "A") })
             },

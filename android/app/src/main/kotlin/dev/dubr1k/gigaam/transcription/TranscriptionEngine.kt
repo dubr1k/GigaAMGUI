@@ -15,7 +15,7 @@ import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.VadDetector
 import dev.dubr1k.gigaam.core.asr.Vocabulary
 import dev.dubr1k.gigaam.core.diarization.Diarizer
-import dev.dubr1k.gigaam.core.diarization.withSpeakers
+import dev.dubr1k.gigaam.core.diarization.alignSpeakers
 import dev.dubr1k.gigaam.core.models.AsrModelKind
 import dev.dubr1k.gigaam.core.models.AsrModelSpec
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrEngine
@@ -107,6 +107,7 @@ class TranscriptionEngine(
 
     @Synchronized
     fun assignSpeakers(
+        model: JobModel,
         clip: AudioClip,
         transcript: Transcript,
         count: Int?,
@@ -119,7 +120,20 @@ class TranscriptionEngine(
         ).also { diarizer = it }
 
         val turns = speakerEngine.diarize(clip.samples, clip.sampleRate, count, progress)
-        return if (turns.isEmpty()) transcript else transcript.withSpeakers(turns)
+        if (turns.isEmpty()) return transcript
+        return transcript.alignSpeakers(turns, prefixes = { segment, fractions ->
+            progress(SpeakerProgress(dev.dubr1k.gigaam.core.diarization.SpeakerStage.ASSIGNMENT))
+            if (model.spec.kind != AsrModelKind.RNNT || model.spec.splitRnnt) null else {
+                if (builtFor != model) reset()
+                val engine = pipeline ?: buildPipeline(model.spec).also { pipeline = it; builtFor = model }
+                engine.prefixTexts(clip, segment, fractions)
+            }
+        }) { span ->
+            progress(SpeakerProgress(dev.dubr1k.gigaam.core.diarization.SpeakerStage.ASSIGNMENT))
+            val from = (span.startSeconds * clip.sampleRate).toInt().coerceIn(0, clip.samples.size)
+            val to = (span.endSeconds * clip.sampleRate).toInt().coerceIn(from, clip.samples.size)
+            if (from == to) "" else transcribe(model, AudioClip(clip.samples.copyOfRange(from, to), clip.sampleRate)).text
+        }
     }
 
     private var builtFor: JobModel? = null

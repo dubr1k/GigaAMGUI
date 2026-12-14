@@ -12,6 +12,47 @@ import org.junit.Test
  * здесь важна логика (cannot-link, порог, порядок подписей), а не модель.
  */
 class SpeakerClustererTest {
+    private val mixed = Transcript(listOf(TranscriptSegment(0.0, 6.0, "Вы готовы? Да! Тогда начинаем."),
+        TranscriptSegment(6.0, 8.0, "Спасибо.")), 8.0)
+    private val voices = listOf(SpeakerTurn(0.0, 3.0, 0), SpeakerTurn(3.0, 3.6, 1),
+        SpeakerTurn(3.6, 6.0, 0), SpeakerTurn(6.0, 8.0, 1))
+
+    @Test fun missingReplyDoesNotProduceFalseSplit() {
+        val result = mixed.alignSpeakers(voices) { listOf("Вы готовы", "", "Тогда начинаем")[voices.indexOf(it)] }
+        assertEquals(mixed.text, result.text)
+        assertEquals(null, result.segments.first().speaker)
+        assertEquals("Спикер 2", result.segments.last().speaker)
+    }
+
+    @Test fun failedProbeDoesNotDropOtherSpeakers() {
+        val result = mixed.alignSpeakers(voices) { error("failed probe") }
+        assertEquals(mixed.text, result.text)
+        assertEquals("Спикер 2", result.segments.last().speaker)
+    }
+
+    @Test(expected = java.util.concurrent.CancellationException::class)
+    fun cancelledProbeStopsAssignment() {
+        mixed.alignSpeakers(voices) { throw java.util.concurrent.CancellationException() }
+    }
+
+    @Test fun mixedWindowKeepsShortReplyAndOriginalText() {
+        val raw = Transcript(listOf(
+            TranscriptSegment(2.0, 10.0, "Вы готовы? Да! Тогда начинаем.")
+        ), 11.0)
+        val turns = listOf(SpeakerTurn(2.0, 5.0, 0), SpeakerTurn(5.0, 5.6, 1), SpeakerTurn(5.6, 10.0, 0))
+        val result = raw.alignSpeakers(turns) { listOf("вы готовы", "да", "тогда начинаем")[turns.indexOf(it)] }
+        assertEquals(raw, raw.alignSpeakers(turns) { "" })
+        assertEquals(raw, raw.alignSpeakers(turns) { "совсем другой текст" })
+        assertEquals(listOf("Вы готовы?", "Да!", "Тогда начинаем."), result.segments.map { it.text })
+        assertEquals(listOf("Спикер 1", "Спикер 2", "Спикер 1"), result.segments.map { it.speaker })
+        assertEquals(raw.text, result.text)
+        val exact = raw.alignSpeakers(turns, prefixes = { _, cuts ->
+            assertEquals(2, cuts.size)
+            listOf("Вы готовы?", "Вы готовы? Да!", raw.text)
+        }) { error("RNNT не должен заново распознавать отдельные слова") }
+        assertEquals(result, exact)
+    }
+
 
     @Test
     fun manualCountOverridesSameWindowRestriction() {

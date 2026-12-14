@@ -43,7 +43,16 @@ class GigaAmRnntRecognizer(
     /** Число мел-каналов, которое ждёт энкодер. */
     val melBins: Int = 64
 
-    override fun recognize(features: Array<FloatArray>): RecognitionResult {
+    override fun recognize(features: Array<FloatArray>): RecognitionResult = decode(features, emptyList()) {}
+
+    /** Префиксы на тех же выходах энкодера сохраняют контекст исходного окна. */
+    fun prefixTexts(features: Array<FloatArray>, fractions: List<Double>): List<String> {
+        val prefixes = mutableListOf<String>()
+        val full = decode(features, fractions) { prefixes.add(it) }
+        return prefixes + full.text
+    }
+
+    private fun decode(features: Array<FloatArray>, fractions: List<Double>, emit: (String) -> Unit): RecognitionResult {
         require(features.isNotEmpty()) { "пустые признаки" }
         val frames = features.size
         require(features[0].size == melBins) {
@@ -89,6 +98,14 @@ class GigaAmRnntRecognizer(
                     val projected = head.value as Array<Array<Array<FloatArray>>>
                     val outputFrames = projected[0][0].size
 
+                    for (fraction in fractions) {
+                        val limit = (stepCount * fraction).toLong().coerceIn(1L, stepCount)
+                        OnnxTensor.createTensor(environment, LongBuffer.wrap(longArrayOf(limit)), longArrayOf(1)).use { lengths ->
+                            advance.run(mapOf("projected" to head, "lengths" to lengths)).use { result ->
+                                emit(vocabulary.render(readTokens(result.get("tokens").get() as OnnxTensor).toList()))
+                            }
+                        }
+                    }
                     OnnxTensor.createTensor(
                         environment,
                         LongBuffer.wrap(longArrayOf(stepCount)),

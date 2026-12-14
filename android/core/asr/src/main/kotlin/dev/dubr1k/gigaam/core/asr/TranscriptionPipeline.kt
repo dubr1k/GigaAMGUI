@@ -49,6 +49,13 @@ class TranscriptionPipeline(
         return Transcript(segments, duration)
     }
 
+    fun prefixTexts(clip: AudioClip, segment: TranscriptSegment, fractions: List<Double>): List<String>? {
+        val rnnt = recognizer as? GigaAmRnntRecognizer ?: return null
+        val window = slice(clip, SpeechRegion(segment.startSeconds, segment.endSeconds))
+        if (window.isEmpty()) return null
+        return rnnt.prefixTexts(features.extract(window), fractions)
+    }
+
     private fun speechRegions(clip: AudioClip): List<SpeechRegion> {
         val source = vad ?: return fixedWindows(clip)
         val probabilities = source.speechProbabilities(clip.samples, clip.sampleRate)

@@ -479,6 +479,7 @@ private fun JournalSelectionTopBar(
                 }
                 actions.forEach { (action, label) ->
                     DropdownMenuItem(
+                        modifier = Modifier.clip(MaterialTheme.shapes.large),
                         text = {
                             Text(
                                 stringResource(label),

@@ -109,4 +109,5 @@
     <string name="ff_missing_track">Такой аудиодорожки нет. Выберите «Авто» в настройках импорта звука.</string>
     <string name="ff_failed">FFmpeg не смог прочитать звук. Проверьте формат и целостность файла.</string>
     <string name="journal_write_failed">Не удалось сохранить результат в журнале. Обработка остановлена. Скопируйте или экспортируйте текст.</string>
+    <string name="downloaded_models">Скачанные модели</string>
 </resources>

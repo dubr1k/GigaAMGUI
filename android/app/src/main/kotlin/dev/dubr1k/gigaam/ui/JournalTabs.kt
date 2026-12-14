@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -62,10 +63,10 @@ internal fun JournalTabs(
     Column(modifier) {
         setupPanel?.invoke()
         PrimaryTabRow(selectedTabIndex = if (showRecordings) 1 else 0) {
-            Tab(selected = !showRecordings, onClick = { onTabChange(false) }, text = {
+            Tab(modifier = Modifier.clip(androidx.compose.material3.MaterialTheme.shapes.large), selected = !showRecordings, onClick = { onTabChange(false) }, text = {
                 Text(stringResource(R.string.recording_tab_transcripts))
             })
-            Tab(selected = showRecordings, onClick = { onTabChange(true) }, text = {
+            Tab(modifier = Modifier.clip(androidx.compose.material3.MaterialTheme.shapes.large), selected = showRecordings, onClick = { onTabChange(true) }, text = {
                 Text(stringResource(R.string.recording_tab_audio))
             })
         }
@@ -109,6 +110,7 @@ private fun RecordingCard(
         colors = journalCardColors(selected),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(androidx.compose.material3.CardDefaults.shape)
             .combinedClickable(
                 onClick = { if (selectedIds != null) onToggleSelect(id) },
                 onLongClickLabel = selectDescription,

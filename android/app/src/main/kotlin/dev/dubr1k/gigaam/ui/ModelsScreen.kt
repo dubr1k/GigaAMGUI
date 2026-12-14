@@ -46,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import android.content.res.Resources
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -58,6 +60,8 @@ import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.core.models.ModelCatalog
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
 import dev.dubr1k.gigaam.models.ModelOption
+import dev.dubr1k.gigaam.transcription.JobModel
+import androidx.compose.foundation.selection.toggleable
 import dev.dubr1k.gigaam.models.DownloadTitle
 import dev.dubr1k.gigaam.models.ModelsState
 
@@ -377,30 +381,53 @@ private fun ChoiceButton(
 }
 
 @Composable
+private fun ModelPicker(models: ModelsState.Ready, key: String, tag: String, select: (String) -> Unit) {
+    val options = models.options.filter { it.installed }
+    val current = options.indexOfFirst { it.spec.key == key }
+    if (options.isEmpty()) return
+    val labels = options.map { JobModel(it.spec).label }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(R.string.downloaded_models)
+    androidx.compose.material3.FilledTonalButton(
+        onClick = { open = true }, modifier = Modifier.fillMaxWidth().testTag(tag),
+    ) { Text((labels.getOrNull(current) ?: title) + "  ▾", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+    if (open) ChoiceDialog(title, labels, current, { open = false }) {
+        open = false
+        if (it != current) select(options[it].spec.key)
+    }
+}
+
+@Composable
+private fun SpeakerSwitch(label: String, checked: Boolean, tag: String, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().testTag(tag)
+        .clip(MaterialTheme.shapes.large)
+        .toggleable(checked, role = androidx.compose.ui.semantics.Role.Switch,
+        onValueChange = change).heightIn(min = 48.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+@Composable
 internal fun HomeSetup(
     models: ModelsState.Ready,
     defaultLanguage: TinyAsrLanguage,
     preset: Preset,
     defaultCount: Int,
     onChange: (Preset) -> Unit,
+    onSelect: (String) -> Unit = {},
 ) {
     val separate = preset.separate ?: models.diarizationEnabled
-    val tiny = models.selected.spec.kind == AsrModelKind.TINY_ASR
+    val tiny = models.usable && models.selected.spec.kind == AsrModelKind.TINY_ASR
     Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-        Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())
+        Column(Modifier.fillMaxWidth().heightIn(max = 174.dp).animateContentSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 14.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(models.selected.spec.title, style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(stringResource(R.string.diarization_enable), style = MaterialTheme.typography.titleSmall)
-                }
-                val label = stringResource(R.string.diarization_enable)
-                Switch(checked = separate, onCheckedChange = { onChange(preset.copy(separate = it)) },
-                    modifier = Modifier.testTag("home-speakers").semantics { contentDescription = label })
+            ModelPicker(models, models.selectedKey, "home-model", onSelect)
+            SpeakerSwitch(stringResource(R.string.diarization_enable), separate, "home-speakers") {
+                onChange(preset.copy(separate = it))
             }
-            if (tiny || separate) {
+            androidx.compose.animation.AnimatedVisibility(visible = tiny || separate) {
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (tiny) {
                         val lang = preset.language ?: defaultLanguage
@@ -408,7 +435,7 @@ internal fun HomeSetup(
                             onChange(preset.copy(language = TinyAsrLanguage.entries[it]))
                         }
                     }
-                    if (separate) {
+                    androidx.compose.animation.AnimatedVisibility(visible = separate) {
                         HomeChoice(R.string.diarization_title, speakerChoices(), preset.count ?: defaultCount) {
                             onChange(preset.copy(count = it))
                         }
@@ -446,11 +473,16 @@ internal fun ProcessingSetup(
     models: ModelsState,
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (Int?, TinyAsrLanguage?) -> Unit,
+    defaultLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
+    onConfirm: (Int?, TinyAsrLanguage?, JobModel) -> Unit,
 ) {
     var separate by rememberSaveable { mutableStateOf(request.selected != null) }
     var count by rememberSaveable { mutableStateOf(request.initialCount) }
-    var language by rememberSaveable { mutableStateOf(request.language ?: TinyAsrLanguage.AUTO) }
+    var language by rememberSaveable { mutableStateOf(request.language ?: defaultLanguage) }
+    var key by rememberSaveable { mutableStateOf(request.model.spec.key) }
+    val ready = models as? ModelsState.Ready
+    val chosen = ready?.options?.firstOrNull { it.installed && it.spec.key == key }?.spec
+    val tiny = chosen?.kind == AsrModelKind.TINY_ASR
     val available = (models as? ModelsState.Ready)?.diarizationInstalled == true
     val downloading = models is ModelsState.Downloading || models is ModelsState.Checking
     val speakerLabel = stringResource(R.string.setup_separate)
@@ -458,8 +490,8 @@ internal fun ProcessingSetup(
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
-            Button(enabled = !downloading && (!separate || available), modifier = Modifier.weight(1f), onClick = {
-                onConfirm(count.takeIf { separate }, language.takeIf { request.language != null })
+            Button(enabled = chosen != null && !downloading && (!separate || available), modifier = Modifier.weight(1f), onClick = {
+                chosen?.let { onConfirm(count.takeIf { separate }, language.takeIf { tiny }, JobModel(it)) }
             }) { Text(stringResource(R.string.setup_start)) }
         }
     }) { padding ->
@@ -467,25 +499,20 @@ internal fun ProcessingSetup(
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
-                Text(request.model.label, color = MaterialTheme.colorScheme.primary)
+                if (ready != null) ModelPicker(ready, key, "setup-model") { key = it }
             }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (request.language != null) {
+                        if (tiny) {
                             val choices = languageChoices()
                             val title = stringResource(R.string.models_tiny_language)
                             ChoiceButton("$title: ${choices[language.ordinal]}", title, choices, language.ordinal) {
                                 language = TinyAsrLanguage.entries[it]
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text(speakerLabel, modifier = Modifier.weight(1f))
-                            Switch(checked = separate, onCheckedChange = { separate = it },
-                                modifier = Modifier.testTag("setup-speakers").semantics { contentDescription = speakerLabel })
-                        }
-                        if (separate) {
+                        SpeakerSwitch(speakerLabel, separate, "setup-speakers") { separate = it }
+                        androidx.compose.animation.AnimatedVisibility(visible = separate) {
                             val choices = speakerChoices()
                             val title = stringResource(R.string.speakers_title)
                             ChoiceButton("$title: ${choices[count]}", title, choices, count) { count = it }
@@ -533,11 +560,11 @@ private fun ChoiceDialog(
             LazyColumn(Modifier.selectableGroup().testTag("choice-list")) {
                 items(choices.size) { index ->
                     Row(
-                        Modifier.fillMaxWidth().selectable(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).selectable(
                             selected = index == current,
                             role = androidx.compose.ui.semantics.Role.RadioButton,
                             onClick = { onChange(index) },
-                        ).padding(vertical = 14.dp),
+                        ).padding(horizontal = 8.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -636,6 +663,7 @@ private fun ModelCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(CardDefaults.shape)
             .selectable(selected = option.selected) { onSelect(option.spec.key) },
     ) {
         Row(

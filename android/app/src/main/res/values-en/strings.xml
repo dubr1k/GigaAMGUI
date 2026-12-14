@@ -109,4 +109,5 @@
     <string name="ff_missing_track">No such audio track. Select Auto in audio import settings.</string>
     <string name="ff_failed">FFmpeg could not decode audio. Check the file format and integrity.</string>
     <string name="journal_write_failed">Could not save the result to history. Processing stopped. Copy or export the transcript.</string>
+    <string name="downloaded_models">Downloaded models</string>
 </resources>

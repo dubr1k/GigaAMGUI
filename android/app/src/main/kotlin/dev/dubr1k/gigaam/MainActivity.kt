@@ -312,8 +312,9 @@ class MainActivity : ComponentActivity() {
                                 models = models,
                                 onDownload = { modelsViewModel.downloadDiarization(enableByDefault = false) },
                                 onDismiss = transcriptionViewModel::dismissSetup,
-                                onConfirm = { speakers, language ->
-                                    transcriptionViewModel.confirmSetup(request, speakers, language)
+                                defaultLanguage = preset.language ?: tinyLanguage,
+                                onConfirm = { speakers, language, chosen ->
+                                    transcriptionViewModel.confirmSetup(request, speakers, language, chosen)
                                 },
                             )
                         }
@@ -326,7 +327,7 @@ class MainActivity : ComponentActivity() {
                         setupPanel = {
                             (models as? ModelsState.Ready)?.let { readyModels ->
                                 dev.dubr1k.gigaam.ui.HomeSetup(
-                                    readyModels, tinyLanguage, preset, transcriptionViewModel.defaultSpeakerCount(), transcriptionViewModel::setPreset,
+                                    readyModels, tinyLanguage, preset, transcriptionViewModel.defaultSpeakerCount(), transcriptionViewModel::setPreset, modelsViewModel::select,
                                 )
                             }
                         },

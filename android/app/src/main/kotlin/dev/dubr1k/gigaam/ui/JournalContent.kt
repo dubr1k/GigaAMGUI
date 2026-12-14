@@ -28,6 +28,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
@@ -170,6 +171,7 @@ private fun RecordCard(
         colors = journalCardColors(selected),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(androidx.compose.material3.CardDefaults.shape)
             .combinedClickable(
                 onClick = {
                     if (selectedIds == null) onOpenRecord(record.id) else onToggleSelect(record.id)

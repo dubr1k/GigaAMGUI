@@ -68,8 +68,8 @@ open class TranscriptionViewModel(
     // null — диаризация выключена, 0 — автоматический выбор.
     private val speakerDefault: () -> Int? = { null },
     private val rememberCount: (Int) -> Unit = {},
-    private val assignSpeakers: (AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
-        { _, _, _, _ -> error("Нет движка диаризации") },
+    private val assignSpeakers: (JobModel, AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
+        { _, _, _, _, _ -> error("Нет движка диаризации") },
 ) : ViewModel() {
     class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?, val initialCount: Int = selected ?: 0) {
         val id = UUID.randomUUID().toString()
@@ -93,11 +93,11 @@ open class TranscriptionViewModel(
     private val _request = MutableStateFlow<SetupRequest?>(null)
     val setupRequest = _request.asStateFlow()
 
-    fun confirmSetup(request: SetupRequest, count: Int?, language: TinyAsrLanguage?) {
+    fun confirmSetup(request: SetupRequest, count: Int?, language: TinyAsrLanguage?, chosen: JobModel = request.model) {
         if (_request.value !== request || running) return
         require(count == null || count in 0..DiarizationPreferences.MAX_SPEAKERS)
-        require((language == null) == (request.language == null))
-        val model = request.model.copy(tinyLanguage = language?.code)
+        require((language != null) == (chosen.spec.kind == AsrModelKind.TINY_ASR))
+        val model = chosen.copy(tinyLanguage = language?.code)
         val queue = WorkQueue(request.files, request.files.map { newId() }, model, count)
         _request.value = null
         _preset.value = Preset()
@@ -292,7 +292,7 @@ open class TranscriptionViewModel(
                         stage(SpeakerProgress(SpeakerStage.LOADING))
                         try {
                             val labelled = withContext(background) {
-                                assignSpeakers(clip, raw, speakers.takeIf { it > 0 }, ::stage)
+                                assignSpeakers(model, clip, raw, speakers.takeIf { it > 0 }, ::stage)
                             }
                             stage(null)
                             if (labelled.segments.any { !it.speaker.isNullOrBlank() }) {
