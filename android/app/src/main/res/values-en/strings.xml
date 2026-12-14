@@ -110,4 +110,8 @@
     <string name="ff_failed">FFmpeg could not decode audio. Check the file format and integrity.</string>
     <string name="journal_write_failed">Could not save the result to history. Processing stopped. Copy or export the transcript.</string>
     <string name="downloaded_models">Downloaded models</string>
+    <string name="queue_add">Add files</string>
+    <string name="queue_empty">Add at least one file</string>
+    <string name="queue_single">Selected file</string>
+    <string name="queue_remove">Remove from queue: %1$d. %2$s</string>
 </resources>

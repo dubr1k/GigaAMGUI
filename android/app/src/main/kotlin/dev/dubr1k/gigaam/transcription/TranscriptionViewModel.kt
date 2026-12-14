@@ -71,8 +71,9 @@ open class TranscriptionViewModel(
     private val assignSpeakers: (JobModel, AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
         { _, _, _, _, _ -> error("Нет движка диаризации") },
 ) : ViewModel() {
-    class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?, val initialCount: Int = selected ?: 0) {
-        val id = UUID.randomUUID().toString()
+    data class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?, val initialCount: Int = selected ?: 0,
+        val id: String = UUID.randomUUID().toString(),
+    ) {
         val language = if (model.spec.kind == AsrModelKind.TINY_ASR) {
             TinyAsrLanguage.entries.firstOrNull { it.code == model.tinyLanguage } ?: TinyAsrLanguage.AUTO
         } else null
@@ -93,8 +94,21 @@ open class TranscriptionViewModel(
     private val _request = MutableStateFlow<SetupRequest?>(null)
     val setupRequest = _request.asStateFlow()
 
+    fun appendFiles(id: String, files: List<QueuedFile>) {
+        val request = _request.value ?: return
+        if (request.id != id || running || files.isEmpty()) return
+        val known = request.files.mapTo(mutableSetOf()) { it.uri }
+        val added = files.filter { known.add(it.uri) }
+        if (added.isNotEmpty()) _request.value = request.copy(files = request.files + added)
+    }
+
+    fun removeFile(request: SetupRequest, index: Int) {
+        if (_request.value !== request || running || index !in request.files.indices) return
+        _request.value = request.copy(files = request.files.filterIndexed { i, _ -> i != index })
+    }
+
     fun confirmSetup(request: SetupRequest, count: Int?, language: TinyAsrLanguage?, chosen: JobModel = request.model) {
-        if (_request.value !== request || running) return
+        if (_request.value !== request || running || request.files.isEmpty()) return
         require(count == null || count in 0..DiarizationPreferences.MAX_SPEAKERS)
         require((language != null) == (chosen.spec.kind == AsrModelKind.TINY_ASR))
         val model = chosen.copy(tinyLanguage = language?.code)

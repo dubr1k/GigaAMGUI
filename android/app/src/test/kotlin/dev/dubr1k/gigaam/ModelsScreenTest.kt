@@ -300,6 +300,47 @@ class ModelsScreenTest {
         assertEquals(TranscriptionViewModel.Preset(), vm.preset.value)
     }
 
+    @Test fun editQueueBeforeStart() {
+        val models = ModelsState.Ready(options("v4_rnnt", setOf("v4_rnnt")), "v4_rnnt", true, true)
+        val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.v4Rnnt) },
+            decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
+        val sent = mutableListOf<WorkQueue>()
+        vm.dispatch = { sent.add(it) }
+        fun file(id: Int) = QueuedFile(android.net.Uri.parse("content://test/$id"), "voice.m4a")
+        vm.start(listOf(file(1)))
+        var picked = listOf(file(1), file(2), file(3), file(2))
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                vm.setupRequest.collectAsState().value?.let { request ->
+                    ProcessingSetup(request, models, {}, vm::dismissSetup,
+                        onAdd = { vm.appendFiles(request.id, picked) },
+                        onRemove = { vm.removeFile(request, it) }) { n, lang, chosen ->
+                        vm.confirmSetup(request, n, lang, chosen)
+                    }
+                }
+            }
+        }
+        val start = compose.onNodeWithText(context.getString(R.string.setup_start))
+        val add = compose.onNodeWithTag("queue-add")
+        compose.onNodeWithTag("setup-speakers").performClick()
+        add.performClick()
+        compose.runOnIdle { assertEquals(listOf(file(1), file(2), file(3)), vm.setupRequest.value?.files) }
+        compose.onNodeWithTag("queue-remove-1").performClick()
+        compose.runOnIdle { assertEquals(listOf(file(1), file(3)), vm.setupRequest.value?.files) }
+        repeat(2) { compose.onNodeWithTag("queue-remove-0").performClick() }
+        start.assertIsNotEnabled()
+        picked = listOf(file(4))
+        add.performClick()
+        picked = emptyList()
+        add.performClick()
+        compose.runOnIdle { assertEquals(0, sent.size) }
+        start.performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(file(4)), sent.single().files)
+            assertEquals(0, sent.single().speakers)
+        }
+    }
+
     @Test fun homePickerListsOnlyDownloadedModels() {
         var picked = ""
         val models = ModelsState.Ready(options(selected = "v4_rnnt", installed = setOf("v4_rnnt", "tinyasr")), "v4_rnnt", true)

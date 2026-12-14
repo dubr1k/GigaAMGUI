@@ -110,4 +110,8 @@
     <string name="ff_failed">FFmpeg не смог прочитать звук. Проверьте формат и целостность файла.</string>
     <string name="journal_write_failed">Не удалось сохранить результат в журнале. Обработка остановлена. Скопируйте или экспортируйте текст.</string>
     <string name="downloaded_models">Скачанные модели</string>
+    <string name="queue_add">Добавить файлы</string>
+    <string name="queue_empty">Добавьте хотя бы один файл</string>
+    <string name="queue_single">Выбранный файл</string>
+    <string name="queue_remove">Убрать из очереди: %1$d. %2$s</string>
 </resources>

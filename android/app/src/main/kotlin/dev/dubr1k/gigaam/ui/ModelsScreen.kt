@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -474,6 +476,8 @@ internal fun ProcessingSetup(
     onDownload: () -> Unit,
     onDismiss: () -> Unit,
     defaultLanguage: TinyAsrLanguage = TinyAsrLanguage.AUTO,
+    onAdd: () -> Unit = {},
+    onRemove: (Int) -> Unit = {},
     onConfirm: (Int?, TinyAsrLanguage?, JobModel) -> Unit,
 ) {
     var separate by rememberSaveable { mutableStateOf(request.selected != null) }
@@ -490,7 +494,7 @@ internal fun ProcessingSetup(
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
-            Button(enabled = chosen != null && !downloading && (!separate || available), modifier = Modifier.weight(1f), onClick = {
+            Button(enabled = request.files.isNotEmpty() && chosen != null && !downloading && (!separate || available), modifier = Modifier.weight(1f), onClick = {
                 chosen?.let { onConfirm(count.takeIf { separate }, language.takeIf { tiny }, JobModel(it)) }
             }) { Text(stringResource(R.string.setup_start)) }
         }
@@ -532,13 +536,29 @@ internal fun ProcessingSetup(
                     }
                 }
             }
-            if (request.files.size > 1) item {
-                Text(stringResource(R.string.speakers_queue, request.files.size), style = MaterialTheme.typography.titleSmall)
+            item {
+                androidx.compose.material3.OutlinedButton(onClick = onAdd, modifier = Modifier.fillMaxWidth().testTag("queue-add")) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Text(stringResource(R.string.queue_add), modifier = Modifier.padding(start = 8.dp))
+                }
+                Text(
+                    when (request.files.size) {
+                        0 -> stringResource(R.string.queue_empty)
+                        1 -> stringResource(R.string.queue_single)
+                        else -> stringResource(R.string.speakers_queue, request.files.size)
+                    },
+                    modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall,
+                )
             }
             items(request.files.size) { index ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("${index + 1}.", color = MaterialTheme.colorScheme.primary)
-                    Text(request.files[index].name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                val file = request.files[index]
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (request.files.size > 1) Text("${index + 1}.", color = MaterialTheme.colorScheme.primary)
+                    Text(file.name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                    IconButton(onClick = { onRemove(index) }, modifier = Modifier.testTag("queue-remove-$index")) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.queue_remove, index + 1, file.name))
+                    }
                 }
             }
         }

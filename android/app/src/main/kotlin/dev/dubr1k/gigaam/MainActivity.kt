@@ -258,6 +258,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    var appendTo by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+                    val appendPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+                        val id = appendTo
+                        appendTo = null
+                        if (id != null && uris.isNotEmpty()) {
+                            transcriptionViewModel.appendFiles(id, uris.map { QueuedFile(it, displayName(it)) })
+                        }
+                    }
+
                     // Микрофон — опасное разрешение: спрашиваем при первом нажатии,
                     // а не при запуске приложения.
                     val microphone = rememberLauncherForActivityResult(
@@ -312,6 +321,11 @@ class MainActivity : ComponentActivity() {
                                 models = models,
                                 onDownload = { modelsViewModel.downloadDiarization(enableByDefault = false) },
                                 onDismiss = transcriptionViewModel::dismissSetup,
+                                onAdd = {
+                                    appendTo = request.id
+                                    appendPicker.launch(arrayOf("audio/*", "video/*"))
+                                },
+                                onRemove = { transcriptionViewModel.removeFile(request, it) },
                                 defaultLanguage = preset.language ?: tinyLanguage,
                                 onConfirm = { speakers, language, chosen ->
                                     transcriptionViewModel.confirmSetup(request, speakers, language, chosen)
