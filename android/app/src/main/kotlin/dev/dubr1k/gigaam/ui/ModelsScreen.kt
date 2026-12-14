@@ -72,7 +72,6 @@ fun ModelsScreen(
     modifier: Modifier = Modifier,
     onDownloadDiarization: () -> Unit = {},
     onDiarizationChange: (Boolean) -> Unit = {},
-    onSpeakerCountChange: (Int) -> Unit = {},
     audioMode: Int = -1,
     onAudioModeChange: (Int) -> Unit = {},
     /** Возврат к файлам: null — экран показан как обязательный. */
@@ -164,8 +163,6 @@ fun ModelsScreen(
                             DiarizationCard(
                                 installed = state.diarizationInstalled,
                                 enabled = state.diarizationEnabled,
-                                speakerCount = state.speakerCount,
-                                onSpeakerCountChange = onSpeakerCountChange,
                                 allowRemoval = allowRemoval,
                                 onDownload = onDownloadDiarization,
                                 onChange = onDiarizationChange,
@@ -365,42 +362,60 @@ private fun ChoiceButton(
         Text(label, textAlign = TextAlign.Center)
     }
     if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(title) },
-            text = {
-                LazyColumn(Modifier.selectableGroup().testTag("choice-list")) {
-                    items(choices.size) { index ->
-                        Row(
-                            Modifier.fillMaxWidth().selectable(
-                                selected = index == current,
-                                role = androidx.compose.ui.semantics.Role.RadioButton,
-                                onClick = {
-                                    open = false
-                                    onChange(index)
-                                },
-                            ).padding(vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            RadioButton(selected = index == current, onClick = null)
-                            Text(choices[index])
-                        }
+        ChoiceDialog(title, choices, current, { open = false }) {
+            open = false
+            onChange(it)
+        }
+    }
+}
+
+@Composable
+internal fun SpeakerDialog(files: Int, selected: Int, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
+    val choices = listOf(stringResource(R.string.speakers_auto)) +
+        (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
+    val title = if (files == 1) stringResource(R.string.speakers_title)
+        else stringResource(R.string.speakers_queue, files)
+    ChoiceDialog(title, choices, selected, onDismiss, onChoose)
+}
+
+@Composable
+private fun ChoiceDialog(
+    title: String,
+    choices: List<String>,
+    current: Int,
+    onDismiss: () -> Unit,
+    onChange: (Int) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            LazyColumn(Modifier.selectableGroup().testTag("choice-list")) {
+                items(choices.size) { index ->
+                    Row(
+                        Modifier.fillMaxWidth().selectable(
+                            selected = index == current,
+                            role = androidx.compose.ui.semantics.Role.RadioButton,
+                            onClick = { onChange(index) },
+                        ).padding(vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        RadioButton(selected = index == current, onClick = null)
+                        Text(choices[index])
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { open = false }) { Text(stringResource(R.string.action_cancel)) }
-            },
-        )
-    }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
 }
 
 /** Диаризация: общая для всех моделей, поэтому отдельной карточкой. */
 @Composable
 private fun DiarizationCard(
-    speakerCount: Int,
-    onSpeakerCountChange: (Int) -> Unit,
     installed: Boolean,
     enabled: Boolean,
     allowRemoval: Boolean,
@@ -448,15 +463,6 @@ private fun DiarizationCard(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-
-            if (installed && enabled) {
-                val choices = listOf(stringResource(R.string.speakers_auto)) +
-                    (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
-                ChoiceButton(
-                    stringResource(R.string.speakers_count, choices[speakerCount]),
-                    stringResource(R.string.speakers_title), choices, speakerCount, onSpeakerCountChange,
-                )
             }
 
             // Модели спикеров общие для всех распознающих моделей: удаление

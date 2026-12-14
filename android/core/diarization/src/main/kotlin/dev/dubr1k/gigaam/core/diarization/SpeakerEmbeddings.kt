@@ -39,7 +39,8 @@ class SpeakerEmbeddings(
     )
     private val features = WespeakerFeatures(sampleRate)
 
-    fun extract(samples: FloatArray, segmentation: SegmentationResult): EmbeddingResult {
+    fun extract(samples: FloatArray, segmentation: SegmentationResult, progress: (Int, Int) -> Unit = { _, _ -> }): EmbeddingResult {
+        progress(0, 0)
         val windows = segmentation.windows
         val local = SpeakerSegmentation.LOCAL_SPEAKERS
         val rows = windows * local
@@ -74,7 +75,9 @@ class SpeakerEmbeddings(
         val embeddings = Array(rows) { FloatArray(dimension) }
         val maxFrames = chunkRows.maxOfOrNull { features.frameCount(lengths[it]) } ?: 0
         val bins = WespeakerFeatures.MEL_BINS
-        for (batchRows in chunkRows.chunked(BATCH_SIZE)) {
+        val batches = chunkRows.chunked(BATCH_SIZE)
+        progress(0, batches.size)
+        for ((batchIndex, batchRows) in batches.withIndex()) {
             val batch = batchRows.size
             require(maxFrames > 0) { "слишком короткие фрагменты для эмбеддинга" }
             val input = FloatArray(batch * maxFrames * bins)
@@ -120,6 +123,7 @@ class SpeakerEmbeddings(
                     }
                 }
             }
+            progress(batchIndex + 1, batches.size)
         }
 
         return EmbeddingResult(embeddings, valid, windowIndices, localSpeakers)

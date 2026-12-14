@@ -1,5 +1,9 @@
 package dev.dubr1k.gigaam.core.diarization
 
+enum class SpeakerStage { LOADING, SEGMENTATION, EMBEDDINGS, CLUSTERING, ASSIGNMENT }
+
+data class SpeakerProgress(val stage: SpeakerStage, val completed: Int = 0, val total: Int = 0)
+
 /** Отрезок речи одного спикера. */
 data class SpeakerTurn(
     val startSeconds: Double,
@@ -27,12 +31,24 @@ class Diarizer(
     private val embeddings = SpeakerEmbeddings(embeddingPath, intraOpThreads)
 
     /** Отрезки речи, отсортированные по времени; спикеры нумеруются с нуля. */
-    fun diarize(samples: FloatArray, sampleRate: Int = 16_000, speakerCount: Int? = numSpeakers): List<SpeakerTurn> {
+    fun diarize(
+        samples: FloatArray,
+        sampleRate: Int = 16_000,
+        speakerCount: Int? = numSpeakers,
+        progress: (SpeakerProgress) -> Unit = {},
+    ): List<SpeakerTurn> {
         if (samples.isEmpty()) return emptyList()
 
-        val segmentationResult = segmentation.segment(samples, sampleRate)
-        val embeddingResult = embeddings.extract(samples, segmentationResult)
-        val labels = SpeakerClusterer(threshold, speakerCount).cluster(embeddingResult)
+        val segmentationResult = segmentation.segment(samples, sampleRate) { done, total ->
+            progress(SpeakerProgress(SpeakerStage.SEGMENTATION, done, total))
+        }
+        val embeddingResult = embeddings.extract(samples, segmentationResult) { done, total ->
+            progress(SpeakerProgress(SpeakerStage.EMBEDDINGS, done, total))
+        }
+        val grouping = SpeakerProgress(SpeakerStage.CLUSTERING)
+        progress(grouping)
+        val labels = SpeakerClusterer(threshold, speakerCount).cluster(embeddingResult) { progress(grouping) }
+        progress(SpeakerProgress(SpeakerStage.ASSIGNMENT))
 
         val turns = ArrayList<SpeakerTurn>()
         val frames = segmentationResult.frames

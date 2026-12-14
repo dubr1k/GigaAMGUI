@@ -18,7 +18,7 @@ class SpeakerClusterer(
 ) {
 
     /** Метки по строкам эмбеддингов: номер спикера или −1 для невалидных строк. */
-    fun cluster(result: EmbeddingResult): IntArray {
+    fun cluster(result: EmbeddingResult, checkpoint: () -> Unit = {}): IntArray {
         val labels = IntArray(result.valid.size) { -1 }
         val validRows = result.valid.indices.filter { result.valid[it] }
         if (validRows.isEmpty()) return labels
@@ -31,6 +31,7 @@ class SpeakerClusterer(
         val windows = IntArray(count) { result.windowIndices[validRows[it]] }
 
         val distances = Array(count) { left ->
+            checkpoint()
             FloatArray(count) { right ->
                 if (windows[left] == windows[right]) Float.POSITIVE_INFINITY
                 else cosineDistance(centroids[left], centroids[right])
@@ -46,6 +47,7 @@ class SpeakerClusterer(
 
         var remaining = count
         while (remaining > 1) {
+            checkpoint()
             if (target != null && remaining <= target) break
 
             var left = -1

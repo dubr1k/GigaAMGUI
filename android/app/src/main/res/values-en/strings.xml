@@ -86,7 +86,14 @@
 
 
     <string name="speakers_auto">Auto</string>
-    <string name="speakers_count">Speaker count: %1$s</string>
+    <string name="speakers_queue">Speaker count for all files (%1$d)</string>
+    <string name="speaker_loading">Diarization: loading models</string>
+    <string name="speaker_segments">Diarization: detecting speech</string>
+    <string name="speaker_features">Diarization: analyzing voices</string>
+    <string name="speaker_groups">Diarization: grouping voices</string>
+    <string name="speaker_assign">Diarization: labeling segments</string>
+    <string name="state_saving">Saving transcript</string>
+    <string name="speakers_missing">Saved without speaker labels: %1$s</string>
     <string name="error_audio_too_long">Not enough memory for this recording. Split it into shorter files.</string>
     <string name="speakers_title">Speaker count</string>
     <string name="ff_auto">Auto</string>
@@ -97,4 +104,5 @@
     <string name="ff_unavailable">FFmpeg is missing from this build.</string>
     <string name="ff_missing_track">No such audio track. Select Auto in audio import settings.</string>
     <string name="ff_failed">FFmpeg could not decode audio. Check the file format and integrity.</string>
+    <string name="journal_write_failed">Could not save the result to history. Processing stopped. Copy or export the transcript.</string>
 </resources>

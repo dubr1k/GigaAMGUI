@@ -2,6 +2,8 @@ package dev.dubr1k.gigaam.transcription
 
 import android.net.Uri
 import dev.dubr1k.gigaam.core.asr.Transcript
+import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
+import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.asr.TranscriptionListener
 import dev.dubr1k.gigaam.core.history.HistoryRecord
@@ -79,6 +81,90 @@ class TranscriptionViewModelTest {
 
     private fun queue(vararg names: String) = names.mapIndexed { index, name ->
         QueuedFile(Uri.parse("file:///$index"), name)
+    }
+
+    @Test
+    fun enabledDiarizationWaitsBeforeDecoding() = runTest(dispatcher) {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefs = dev.dubr1k.gigaam.models.DiarizationPreferences(context)
+        prefs.enabled = true
+        try {
+            val vm = ProductionTranscriptionViewModel.factory(context).create(
+                ProductionTranscriptionViewModel::class.java, androidx.lifecycle.viewmodel.CreationExtras.Empty,
+            )
+            vm.start(queue("a.m4a", "b.m4a"))
+            dispatcher.scheduler.runCurrent()
+            assertEquals(TranscriptionState.Empty, vm.state.value)
+            assertEquals(2, vm.speakerRequest.value?.files?.size)
+            vm.dismissSpeakers()
+            vm.chooseSpeakers(3)
+            assertEquals(null, vm.speakerRequest.value)
+            vm.start(queue("single.wav"))
+            assertEquals("single.wav", vm.speakerRequest.value?.files?.single()?.name)
+            vm.reset()
+        } finally {
+            prefs.enabled = false
+        }
+    }
+
+    @Test
+    fun oneChoicePerQueueAndCheckpointBeforeSpeakerAnalysis() = runTest(dispatcher) {
+        var saved = 0
+        val counts = mutableListOf<Int?>()
+        lateinit var vm: TranscriptionViewModel
+        vm = TranscriptionViewModel(
+            jobModel = { JobModel(ModelCatalog.v4Rnnt) },
+            decode = { clip() },
+            speakerDefault = { saved },
+            rememberCount = { saved = it },
+            transcribe = { _, _, listener ->
+                listener?.onSegment(TranscriptSegment(0.0, 4.0, "фраза"))
+                transcript("фраза")
+            },
+            assignSpeakers = { _, raw, count, report ->
+                counts.add(count)
+                assertEquals(counts.size, history.list().size)
+                val state = vm.state.value as TranscriptionState.Transcribing
+                assertEquals(SpeakerStage.LOADING, state.speakers?.stage)
+                assertEquals("фраза", state.partial)
+                val step = SpeakerProgress(SpeakerStage.SEGMENTATION, 5, 10)
+                report(step)
+                assertEquals(step, (vm.state.value as TranscriptionState.Transcribing).speakers)
+                if (counts.size == 1) error("ошибка модели")
+                raw.copy(segments = raw.segments.map { it.copy(speaker = "Спикер 1") })
+            },
+            history = history, background = dispatcher, io = dispatcher,
+        )
+        vm.start(queue("a", "b"))
+        vm.chooseSpeakers(2)
+        vm.chooseSpeakers(4)
+        advanceUntilIdle()
+        assertEquals(listOf(2, 2), counts)
+        assertEquals(listOf("a"), (vm.state.value as TranscriptionState.Done).unlabelled)
+        assertEquals(2, history.list().size)
+        assertEquals("Спикер 1", history.list().single { it.fileName == "b" }.segments.single().speaker)
+        vm.start(queue("c"))
+        assertEquals(2, vm.speakerRequest.value?.selected)
+        vm.chooseSpeakers(0)
+        advanceUntilIdle()
+        assertEquals(listOf(2, 2, null), counts)
+        assertEquals(0, saved)
+    }
+
+    @Test
+    fun failedJournalWriteKeepsTheTranscriptForCopying() = runTest(dispatcher) {
+        val blocked = File(historyDir, "not-a-directory").apply { writeText("blocked") }
+        val vm = TranscriptionViewModel(
+            jobModel = { JobModel(ModelCatalog.v4Rnnt) },
+            decode = { clip() },
+            transcribe = { _, _, _ -> transcript("готовый текст") },
+            history = HistoryStore(blocked), background = dispatcher, io = dispatcher,
+        )
+        vm.start(queue("a", "b"))
+        advanceUntilIdle()
+        assertEquals("готовый текст", vm.currentTranscript()?.second?.text)
+        assertEquals("a", vm.currentTranscript()?.first)
+        assertTrue((vm.state.value as TranscriptionState.Done).journalFailed)
     }
 
     @Test

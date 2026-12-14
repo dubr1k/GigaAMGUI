@@ -27,6 +27,11 @@ class WespeakerFeatures(
     }
     private val filterBank: Array<FloatArray> = loadFilterBank()
 
+    // Пропускаем нулевые веса, сохраняя порядок суммирования по частотам.
+    private val activeBins = Array(nFreqs) { freq ->
+        filterBank[freq].indices.filter { filterBank[freq][it] != 0f }.toIntArray()
+    }
+
     init {
         require(sampleRate == SAMPLE_RATE) { "ожидалась частота $SAMPLE_RATE, получено $sampleRate" }
     }
@@ -73,16 +78,15 @@ class WespeakerFeatures(
                 spectrum[k] = re * re + im * im
             }
 
-            val mel = FloatArray(melBins)
+            val mel = result[frame]
             for (freq in 0 until nFreqs) {
                 val weights = filterBank[freq]
                 val power = spectrum[freq]
-                for (bin in 0 until melBins) mel[bin] += (weights[bin] * power).toFloat()
+                for (bin in activeBins[freq]) mel[bin] += (weights[bin] * power).toFloat()
             }
             for (bin in 0 until melBins) {
                 mel[bin] = kotlin.math.ln(kotlin.math.max(mel[bin], EPS))
             }
-            result[frame] = mel
         }
         return result
     }

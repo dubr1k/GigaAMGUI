@@ -159,7 +159,6 @@ class MainActivity : ComponentActivity() {
                             onSelect = modelsViewModel::select,
                             onDownloadDiarization = modelsViewModel::downloadDiarization,
                             onDiarizationChange = modelsViewModel::setDiarization,
-                            onSpeakerCountChange = modelsViewModel::setSpeakerCount,
                             audioMode = audioMode,
                             onAudioModeChange = { mode ->
                                 modelPreferences.audioMode = mode
@@ -222,6 +221,15 @@ class MainActivity : ComponentActivity() {
                         pendingFormat = null
                     }
 
+                    val speakerRequest by transcriptionViewModel.speakerRequest.collectAsStateWithLifecycle()
+                    speakerRequest?.let { request ->
+                        dev.dubr1k.gigaam.ui.SpeakerDialog(
+                            files = request.files.size,
+                            selected = request.selected,
+                            onDismiss = transcriptionViewModel::dismissSpeakers,
+                            onChoose = transcriptionViewModel::chooseSpeakers,
+                        )
+                    }
                     val transfer = rememberJournalTransfer()
                     GigaAmApp(
                         state = state,

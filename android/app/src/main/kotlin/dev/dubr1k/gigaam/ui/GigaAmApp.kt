@@ -83,6 +83,7 @@ import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.recording.SavedRecording
 import java.io.File
+import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.theme.AccentPalette
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
@@ -320,6 +321,8 @@ fun GigaAmApp(
                 onDelete = null,
                 failed = state.failed,
                 completed = state.completed,
+                unlabelled = state.unlabelled,
+                journalFailed = state.journalFailed,
             )
 
             state is TranscriptionState.Decoding -> ProgressContent(
@@ -336,13 +339,27 @@ fun GigaAmApp(
 
             state is TranscriptionState.Transcribing -> ProgressContent(
                 modifier = contentModifier,
-                title = stringResource(R.string.state_transcribing),
+                title = stringResource(when (state.speakers?.stage) {
+                    SpeakerStage.LOADING -> R.string.speaker_loading
+                    SpeakerStage.SEGMENTATION -> R.string.speaker_segments
+                    SpeakerStage.EMBEDDINGS -> R.string.speaker_features
+                    SpeakerStage.CLUSTERING -> R.string.speaker_groups
+                    SpeakerStage.ASSIGNMENT -> R.string.speaker_assign
+                    null -> if (state.saving) R.string.state_saving else R.string.state_transcribing
+                }),
                 fileName = state.fileName,
                 modelLabel = state.modelLabel,
                 index = state.index,
                 total = state.total,
-                progress = state.progress,
-                partial = if (streaming) state.partial else null,
+                progress = when {
+                    state.saving -> null
+                    state.speakers != null -> state.speakers.run {
+                        if (total > 0) completed.toFloat() / total else null
+                    }
+                    state.progress >= 1f -> null
+                    else -> state.progress
+                },
+                partial = state.partial.takeIf { streaming && (it.isNotBlank() || state.speakers == null) },
                 onReset = onReset,
             )
 
@@ -643,6 +660,8 @@ private fun ResultContent(
     onDelete: (() -> Unit)?,
     failed: List<String> = emptyList(),
     completed: Int = 1,
+    unlabelled: List<String> = emptyList(),
+    journalFailed: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -676,6 +695,17 @@ private fun ResultContent(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (journalFailed) {
+                Text(stringResource(R.string.journal_write_failed), color = MaterialTheme.colorScheme.error)
+            }
+            if (unlabelled.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.speakers_missing, unlabelled.joinToString(", ")),
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (completed + failed.size > 1 && failed.isNotEmpty()) {
                 Text(
                     text = stringResource(R.string.queue_done, completed, completed + failed.size),

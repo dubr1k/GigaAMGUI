@@ -158,7 +158,13 @@ class DiarizationReferenceTest {
         val samples = readWav("asr/liquid_smoke.wav")
 
         Diarizer(segPath, embPath).use { diarizer ->
-            val turns = diarizer.diarize(samples)
+            val events = mutableListOf<SpeakerProgress>()
+            val turns = diarizer.diarize(samples) { events.add(it) }
+            assertEquals(SpeakerStage.entries.drop(1), events.map { it.stage }.distinct())
+            for (stage in listOf(SpeakerStage.SEGMENTATION, SpeakerStage.EMBEDDINGS)) {
+                val steps = events.filter { it.stage == stage && it.total > 0 }
+                assertEquals((0..steps.last().total).toList(), steps.map { it.completed })
+            }
 
             assertTrue("должен быть хотя бы один отрезок", turns.isNotEmpty())
             assertEquals("спикеров", 1, turns.map { it.speaker }.distinct().size)

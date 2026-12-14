@@ -86,7 +86,14 @@
 
 
     <string name="speakers_auto">Авто</string>
-    <string name="speakers_count">Число спикеров: %1$s</string>
+    <string name="speakers_queue">Число спикеров для всей очереди (файлов: %1$d)</string>
+    <string name="speaker_loading">Диаризация: загружаю модели</string>
+    <string name="speaker_segments">Диаризация: ищу участки речи</string>
+    <string name="speaker_features">Диаризация: анализирую голоса</string>
+    <string name="speaker_groups">Диаризация: группирую голоса</string>
+    <string name="speaker_assign">Диаризация: подписываю реплики</string>
+    <string name="state_saving">Сохраняю текст</string>
+    <string name="speakers_missing">Текст сохранён без разделения голосов: %1$s</string>
     <string name="error_audio_too_long">Для этой записи не хватает памяти. Разделите её на части.</string>
     <string name="speakers_title">Число спикеров</string>
     <string name="ff_auto">Авто</string>
@@ -97,4 +104,5 @@
     <string name="ff_unavailable">В этой сборке нет FFmpeg.</string>
     <string name="ff_missing_track">Такой аудиодорожки нет. Выберите «Авто» в настройках импорта звука.</string>
     <string name="ff_failed">FFmpeg не смог прочитать звук. Проверьте формат и целостность файла.</string>
+    <string name="journal_write_failed">Не удалось сохранить результат в журнале. Обработка остановлена. Скопируйте или экспортируйте текст.</string>
 </resources>

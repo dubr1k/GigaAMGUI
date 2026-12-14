@@ -43,13 +43,14 @@ class SpeakerSegmentation(
         },
     )
 
-    fun segment(samples: FloatArray, sampleRate: Int = SAMPLE_RATE): SegmentationResult {
+    fun segment(samples: FloatArray, sampleRate: Int = SAMPLE_RATE, progress: (Int, Int) -> Unit = { _, _ -> }): SegmentationResult {
         val windowSize = (WINDOW_SECONDS * sampleRate).toInt()
         val stepSize = ((WINDOW_SECONDS - OVERLAP_SECONDS) * sampleRate).toInt()
         val stop = maxOf(1, samples.size - (OVERLAP_SECONDS * sampleRate).toInt())
         val starts = (0 until stop step stepSize).toList().ifEmpty { listOf(0) }
 
         val windows = ArrayList<Array<FloatArray>>(starts.size)
+        progress(0, starts.size)
         for (start in starts) {
             val input = FloatArray(windowSize)
             val available = minOf(windowSize, samples.size - start)
@@ -65,6 +66,7 @@ class SpeakerSegmentation(
                     windows.add(expandPowerset(readLogits(logits)))
                 }
             }
+            progress(windows.size, starts.size)
         }
 
         return SegmentationResult(

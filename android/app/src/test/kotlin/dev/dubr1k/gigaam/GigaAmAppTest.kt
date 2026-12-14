@@ -13,6 +13,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.core.asr.Transcript
+import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
+import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.GigaAmApp
@@ -78,6 +80,25 @@ class GigaAmAppTest {
         compose.onNodeWithText("интервью.m4a").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.state_transcribing)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.progress_percent, 50)).assertIsDisplayed()
+    }
+
+    @Test
+    fun endOfAudioIsNotCompletionOfTheJob() {
+        setState(TranscriptionState.Transcribing("a.m4a", 960.0, 960.0, "GigaAM v4"))
+        compose.onNodeWithText(context.getString(R.string.progress_percent, 100)).assertDoesNotExist()
+    }
+
+    @Test
+    fun speakerAnalysisReplacesRecognitionAndRetainsText() {
+        setState(TranscriptionState.Transcribing(
+            "a.m4a", 960.0, 960.0, "GigaAM v4", index = 2, total = 3, partial = "реплика",
+            speakers = SpeakerProgress(SpeakerStage.EMBEDDINGS, 1, 4),
+        ))
+        compose.onNodeWithText(context.getString(R.string.state_transcribing)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.speaker_features)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.progress_percent, 25)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.queue_position, 2, 3)).assertIsDisplayed()
+        compose.onNodeWithText("реплика").assertIsDisplayed()
     }
 
     @Test

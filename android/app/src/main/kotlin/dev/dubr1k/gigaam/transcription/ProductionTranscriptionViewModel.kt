@@ -15,6 +15,7 @@ import java.io.File
 class ProductionTranscriptionViewModel(
     private val engine: TranscriptionEngine,
     jobModel: () -> JobModel,
+    diarization: dev.dubr1k.gigaam.models.DiarizationPreferences,
     history: HistoryStore,
     writeText: suspend (Uri, String) -> Unit,
     streaming: () -> Boolean,
@@ -23,6 +24,9 @@ class ProductionTranscriptionViewModel(
     decode = engine::decode,
     jobModel = jobModel,
     transcribe = engine::transcribe,
+    speakerDefault = { if (diarization.enabled) diarization.speakerCount else null },
+    rememberCount = { diarization.speakerCount = it },
+    assignSpeakers = engine::assignSpeakers,
     history = history,
     writeText = writeText,
     streaming = streaming,
@@ -59,8 +63,6 @@ class ProductionTranscriptionViewModel(
                     engine = TranscriptionEngine(
                         context = application,
                         root = modelsRoot,
-                        diarizationEnabled = { diarization.enabled },
-                        speakerCount = { diarization.speakerCount.takeIf { it > 0 } },
                         diarizationPaths = {
                             if (segmentation.isFile && embedding.isFile) {
                                 segmentation.absolutePath to embedding.absolutePath
@@ -69,6 +71,7 @@ class ProductionTranscriptionViewModel(
                             }
                         },
                     ),
+                    diarization = diarization,
                     jobModel = {
                         val spec = preferences.spec()
                         val language = if (spec.kind == dev.dubr1k.gigaam.core.models.AsrModelKind.TINY_ASR) {

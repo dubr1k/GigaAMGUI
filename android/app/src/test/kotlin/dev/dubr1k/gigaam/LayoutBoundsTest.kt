@@ -126,6 +126,13 @@ class LayoutBoundsTest {
         "пусто" to TranscriptionState.Empty,
         "декодирование" to TranscriptionState.Decoding("длинное-имя-файла-для-проверки.mkv", "GigaAM v3 (CTC)"),
         "распознавание" to TranscriptionState.Transcribing("интервью.m4a", 600.0, 240.0, "GigaAM Multilingual v2 (RNN-T)"),
+        "диаризация" to TranscriptionState.Transcribing(
+            "встреча.m4a", 960.0, 960.0, "GigaAM v4 (RNN-T)", index = 2, total = 3,
+            partial = "реплика ".repeat(150),
+            speakers = dev.dubr1k.gigaam.core.diarization.SpeakerProgress(
+                dev.dubr1k.gigaam.core.diarization.SpeakerStage.SEGMENTATION, 110, 191,
+            ),
+        ),
         "готово" to TranscriptionState.Done(
             "встреча.mp4",
             Transcript(listOf(TranscriptSegment(0.0, 4.5, "Добрый день.")), 4.5),

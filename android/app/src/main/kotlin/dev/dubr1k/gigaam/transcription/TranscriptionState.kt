@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.transcription
 
+import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
 import dev.dubr1k.gigaam.core.asr.Transcript
 
 /**
@@ -41,6 +42,8 @@ sealed interface TranscriptionState {
         val total: Int = 1,
         /** Текст, распознанный по ходу: показывается, если включён стриминг. */
         val partial: String = "",
+        val speakers: SpeakerProgress? = null,
+        val saving: Boolean = false,
     ) : TranscriptionState {
         val progress: Float
             get() = if (durationSeconds <= 0.0) 0f else (processedSeconds / durationSeconds).toFloat().coerceIn(0f, 1f)
@@ -56,6 +59,8 @@ sealed interface TranscriptionState {
         val completed: Int = 1,
         /** Файлы очереди, которые не удалось обработать. */
         val failed: List<String> = emptyList(),
+        val unlabelled: List<String> = emptyList(),
+        val journalFailed: Boolean = false,
     ) : TranscriptionState {
         override val position: String? get() = if (completed + failed.size > 1) {
             "готово $completed из ${completed + failed.size}"

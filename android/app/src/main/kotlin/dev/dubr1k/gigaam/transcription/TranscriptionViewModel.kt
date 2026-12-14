@@ -1,5 +1,8 @@
 package dev.dubr1k.gigaam.transcription
 
+import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
+import dev.dubr1k.gigaam.core.diarization.SpeakerStage
+import dev.dubr1k.gigaam.models.DiarizationPreferences
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
@@ -60,7 +63,28 @@ open class TranscriptionViewModel(
      * устройства, в тестах — сообщение исключения как есть.
      */
     private val errorText: (Throwable, Int) -> String = { error, _ -> error.message.orEmpty() },
+    // null — диаризация выключена, 0 — автоматический выбор.
+    private val speakerDefault: () -> Int? = { null },
+    private val rememberCount: (Int) -> Unit = {},
+    private val assignSpeakers: (AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
+        { _, _, _, _ -> error("Нет движка диаризации") },
 ) : ViewModel() {
+    data class SpeakerRequest(val files: List<QueuedFile>, val selected: Int)
+    private val _request = MutableStateFlow<SpeakerRequest?>(null)
+    val speakerRequest = _request.asStateFlow()
+
+    fun chooseSpeakers(count: Int) {
+        require(count in 0..DiarizationPreferences.MAX_SPEAKERS)
+        val request = _request.value ?: return
+        _request.value = null
+        rememberCount(count)
+        process(request.files, count)
+    }
+
+    fun dismissSpeakers() {
+        _request.value = null
+    }
+
 
     private val _state = MutableStateFlow<TranscriptionState>(TranscriptionState.Empty)
     val state: StateFlow<TranscriptionState> = _state.asStateFlow()
@@ -92,12 +116,22 @@ open class TranscriptionViewModel(
      * длинной очереди терялся бы весь прогресс.
      */
     fun start(files: List<QueuedFile>) {
-        if (job?.isActive == true || files.isEmpty()) return
+        if (job?.isActive == true || files.isEmpty() || _request.value != null) return
+        val count = speakerDefault()
+        if (count != null) {
+            _request.value = SpeakerRequest(files.toList(), count)
+            return
+        }
+        process(files.toList(), null)
+    }
+
+    private fun process(files: List<QueuedFile>, speakers: Int?) {
         _opened.value = null
         val model = jobModel()
 
         job = viewModelScope.launch {
             val failures = mutableListOf<String>()
+            val unlabelled = mutableListOf<String>()
             var completed = 0
             var lastDone: TranscriptionState.Done? = null
 
@@ -157,7 +191,58 @@ open class TranscriptionViewModel(
                         }
                     }
 
-                    val transcript = withContext(background) { transcribe(model, clip, listener) }
+                    val raw = withContext(background) { transcribe(model, clip, listener) }
+                    val separate = speakers != null && raw.segments.isNotEmpty()
+                    fun stage(info: SpeakerProgress?) {
+                        ensureActive()
+                        if (info != null && info == progress.speakers) return
+                        val next = progress.copy(speakers = info, saving = info == null)
+                        if (_state.compareAndSet(progress, next)) progress = next
+                    }
+                    stage(null)
+                    // Контрольная запись: при отмене или сбое остаётся текст без подписей.
+                    val id = newId()
+                    val created = now()
+                    suspend fun saveResult(result: Transcript): Boolean {
+                        try {
+                            remember(file.name, result, model.label, id, created)
+                            return true
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            ensureActive()
+                            // Не затираем единственную копию следующим файлом очереди.
+                            _state.value = TranscriptionState.Done(
+                                fileName = file.name, transcript = result, modelLabel = model.label,
+                                completed = completed, failed = failures.toList(),
+                                unlabelled = unlabelled.toList(), journalFailed = true,
+                            )
+                            return false
+                        }
+                    }
+                    if (!saveResult(raw)) return@launch
+                    var transcript = raw
+                    if (separate) {
+                        stage(SpeakerProgress(SpeakerStage.LOADING))
+                        try {
+                            val labelled = withContext(background) {
+                                assignSpeakers(clip, raw, speakers.takeIf { it > 0 }, ::stage)
+                            }
+                            stage(null)
+                            if (labelled.segments.any { !it.speaker.isNullOrBlank() }) {
+                                if (!saveResult(labelled)) return@launch
+                                transcript = labelled
+                            } else {
+                                unlabelled += file.name
+                            }
+                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            ensureActive()
+                            android.util.Log.w("Diarization", "${progress.speakers?.stage}: ${error.javaClass.simpleName}")
+                            unlabelled += file.name
+                        }
+                    }
                     completed += 1
                     lastDone = TranscriptionState.Done(
                         fileName = file.name,
@@ -166,7 +251,6 @@ open class TranscriptionViewModel(
                         completed = completed,
                         failed = failures.toList(),
                     )
-                    remember(file.name, transcript, model.label)
                 } catch (error: kotlinx.coroutines.CancellationException) {
                     throw error
                 } catch (error: Exception) {
@@ -184,15 +268,15 @@ open class TranscriptionViewModel(
             // Очередь закончилась: если хоть один файл прошёл, показываем его
             // расшифровку, а не последнюю ошибку.
             lastDone?.let { done ->
-                _state.value = done.copy(failed = failures.toList())
+                _state.value = done.copy(failed = failures.toList(), unlabelled = unlabelled.toList())
             }
         }
     }
 
-    private suspend fun remember(fileName: String, transcript: Transcript, modelLabel: String) {
+    private suspend fun remember(fileName: String, transcript: Transcript, modelLabel: String, id: String, created: Long) {
         val store = history ?: return
         val record = transcript.toHistoryRecord(
-            id = newId(), fileName = fileName, createdAtMillis = now(), modelLabel = modelLabel,
+            id = id, fileName = fileName, createdAtMillis = created, modelLabel = modelLabel,
         )
         withContext(io) { store.save(record) }
         _records.value = withContext(io) { store.list() }
@@ -241,6 +325,7 @@ open class TranscriptionViewModel(
     }
 
     fun reset() {
+        dismissSpeakers()
         job?.cancel()
         job = null
         _state.value = TranscriptionState.Empty

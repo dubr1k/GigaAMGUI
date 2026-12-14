@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.transcription
 
+import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
 import android.content.Context
 import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.audio.AudioImport
@@ -40,11 +41,8 @@ data class JobModel(val spec: AsrModelSpec, val tinyLanguage: String? = null) {
 class TranscriptionEngine(
     context: Context,
     private val root: java.io.File,
-    /** Включена ли диаризация: без моделей флаг ничего не даёт. */
-    private val diarizationEnabled: () -> Boolean = { false },
     /** Пути к моделям диаризации, если они на диске. */
     private val diarizationPaths: () -> Pair<String, String>? = { null },
-    private val speakerCount: () -> Int? = { null },
 ) : AutoCloseable {
 
     private val decoder = AudioImport(context)
@@ -70,7 +68,7 @@ class TranscriptionEngine(
     fun transcribe(model: JobModel, clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
         if (builtFor != model) reset()
 
-        val transcript = if (model.spec.kind == AsrModelKind.TINY_ASR) {
+        return if (model.spec.kind == AsrModelKind.TINY_ASR) {
             val engine = tinyAsr ?: buildTiny(model).also {
                 tinyAsr = it
                 builtFor = model
@@ -83,7 +81,6 @@ class TranscriptionEngine(
             }
             engine.transcribe(clip, listener)
         }
-        return withSpeakers(clip, transcript)
     }
 
     /**
@@ -108,21 +105,20 @@ class TranscriptionEngine(
         )
     }
 
-    /**
-     * Диаризация идёт после распознавания: сначала текст с таймкодами, потом
-     * голоса. Если моделей нет или флаг выключен, возвращается исходный текст
-     * без подписей — распознавание от этого не страдает.
-     */
-    private fun withSpeakers(clip: AudioClip, transcript: Transcript): Transcript {
-        if (!diarizationEnabled()) return transcript
-        val paths = diarizationPaths() ?: return transcript
-
+    @Synchronized
+    fun assignSpeakers(
+        clip: AudioClip,
+        transcript: Transcript,
+        count: Int?,
+        progress: (SpeakerProgress) -> Unit,
+    ): Transcript {
+        val paths = diarizationPaths() ?: throw LocalizedError(R.string.diarization_requires_download)
         val speakerEngine = diarizer ?: Diarizer(
             segmentationPath = paths.first,
             embeddingPath = paths.second,
         ).also { diarizer = it }
 
-        val turns = speakerEngine.diarize(clip.samples, clip.sampleRate, speakerCount())
+        val turns = speakerEngine.diarize(clip.samples, clip.sampleRate, count, progress)
         return if (turns.isEmpty()) transcript else transcript.withSpeakers(turns)
     }
 
