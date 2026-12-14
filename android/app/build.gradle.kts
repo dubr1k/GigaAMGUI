@@ -18,8 +18,8 @@ android {
         }
         minSdk = 28
         targetSdk = 36
-        versionCode = 3070200
-        versionName = "3.7.2"
+        versionCode = 3070300
+        versionName = "3.7.3"
 
         // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
         // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте

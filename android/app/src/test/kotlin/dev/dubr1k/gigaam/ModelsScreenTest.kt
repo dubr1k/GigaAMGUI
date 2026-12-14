@@ -1,12 +1,18 @@
 package dev.dubr1k.gigaam
 
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import dev.dubr1k.gigaam.transcription.TranscriptionViewModel
+import dev.dubr1k.gigaam.transcription.TranscriptionState
+import dev.dubr1k.gigaam.transcription.WorkQueue
+import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.ui.HomeSetup
 import androidx.compose.ui.test.assertIsNotEnabled
 import dev.dubr1k.gigaam.transcription.JobModel
 import dev.dubr1k.gigaam.transcription.QueuedFile
 import dev.dubr1k.gigaam.transcription.TranscriptionViewModel.SetupRequest
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
-import dev.dubr1k.gigaam.ui.ProcessingDialog
+import dev.dubr1k.gigaam.ui.ProcessingSetup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
@@ -205,11 +211,11 @@ class ModelsScreenTest {
     fun queueDialogOffersAutoAndManualCountOrCancel() {
         val selected = mutableListOf<Pair<Int?, TinyAsrLanguage?>>()
         var cancelled = false
-        val request = SetupRequest(List(3) { QueuedFile(android.net.Uri.EMPTY, "voice") }, JobModel(ModelCatalog.tinyAsr), null)
+        val request = SetupRequest(listOf("first.m4a", "second.wav", "third.mp3").map { QueuedFile(android.net.Uri.EMPTY, it) }, JobModel(ModelCatalog.tinyAsr), null)
         val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr")), "tinyasr", true)
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
-                ProcessingDialog(request, models, {}, { cancelled = true }) { n, lang -> selected.add(n to lang) }
+                ProcessingSetup(request, models, {}, { cancelled = true }) { n, lang -> selected.add(n to lang) }
             }
         }
         val auto = context.getString(R.string.speakers_auto)
@@ -217,6 +223,7 @@ class ModelsScreenTest {
         val language = context.getString(R.string.models_tiny_language)
         val start = context.getString(R.string.setup_start)
         compose.onNodeWithText(context.getString(R.string.speakers_queue, 3)).assertIsDisplayed()
+        compose.onNodeWithText("first.m4a").assertIsDisplayed()
         compose.onNodeWithText("$title: $auto").assertDoesNotExist()
         compose.onNodeWithText("$language: $auto").performClick()
         compose.onNodeWithText("English").performClick()
@@ -236,6 +243,74 @@ class ModelsScreenTest {
         assertEquals(true, cancelled)
     }
 
+    @Test fun homeChoicesReachQueueAndCanBeEditedBeforeStart() {
+        val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr")), "tinyasr", true)
+        val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.tinyAsr, "ru") },
+            decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
+        val sent = mutableListOf<WorkQueue>()
+        vm.dispatch = { sent.add(it) }
+        val files = List(50) { QueuedFile(android.net.Uri.EMPTY, "voice-$it.wav") }
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                val request = vm.setupRequest.collectAsState().value
+                if (request == null) {
+                    GigaAmApp(TranscriptionState.Empty, emptyList(), null, { vm.start(files) }, {}, {}, {}, {}, {},
+                        setupPanel = {
+                            HomeSetup(models, TinyAsrLanguage.RUSSIAN, vm.preset.collectAsState().value, 0, vm::setPreset)
+                        })
+                } else ProcessingSetup(request, models, {}, vm::dismissSetup) { n, lang -> vm.confirmSetup(request, n, lang) }
+            }
+        }
+        val auto = context.getString(R.string.speakers_auto)
+        val language = context.getString(R.string.home_language)
+        val speakers = context.getString(R.string.diarization_title)
+        val pick = context.getString(R.string.action_pick_files)
+        val count = context.getString(R.string.speakers_title)
+        compose.onNodeWithTag("home-speakers").performClick()
+        compose.onNodeWithText("$speakers: $auto").performClick()
+        compose.onNodeWithText("3").performClick()
+        compose.onNodeWithText("$language: Русский").performClick()
+        compose.onNodeWithText(auto).performClick()
+        compose.onNodeWithContentDescription(pick).performClick()
+        compose.onNodeWithText(context.getString(R.string.models_tiny_language) + ": $auto").assertIsDisplayed()
+        compose.onNodeWithText("$count: 3").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
+        compose.onNodeWithText("$speakers: 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription(pick).performClick()
+        compose.onNodeWithText("$count: 3").performClick()
+        compose.onNodeWithTag("choice-list").performScrollToNode(hasText("5"))
+        compose.onNodeWithText("5").performClick()
+        compose.onNodeWithTag("setup-page").performScrollToNode(hasText("voice-49.wav"))
+        assertEquals(0, sent.size)
+        compose.onNodeWithText(context.getString(R.string.setup_start)).performClick()
+        compose.waitForIdle()
+        assertEquals(files, sent.single().files)
+        assertEquals(5, sent.single().speakers)
+        assertEquals(null, sent.single().model.tinyLanguage)
+        assertEquals(TranscriptionViewModel.Preset(), vm.preset.value)
+    }
+
+    @Test fun homeCanDisableDefaultDiarizationAndHideTinyLanguage() {
+        val models = ModelsState.Ready(options(selected = "v4_rnnt", installed = setOf("v4_rnnt")), "v4_rnnt", true, true)
+        val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.v4Rnnt) }, speakerDefault = { 4 },
+            decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                HomeSetup(models, TinyAsrLanguage.ENGLISH, vm.preset.collectAsState().value, vm.defaultSpeakerCount(), vm::setPreset)
+            }
+        }
+        val speakers = context.getString(R.string.diarization_title)
+        compose.onNodeWithText("$speakers: 4").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.home_language) + ":", substring = true).assertDoesNotExist()
+        compose.onNodeWithTag("home-speakers").performClick()
+        compose.onNodeWithText("$speakers: 4").assertDoesNotExist()
+        compose.runOnIdle { vm.start(android.net.Uri.EMPTY, "voice.m4a") }
+        val request = checkNotNull(vm.setupRequest.value)
+        assertEquals(null, request.selected)
+        assertEquals(null, request.language)
+        assertEquals(4, request.initialCount)
+    }
+
     @Test fun singleGigaFileCanDownloadSpeakersOrSkipThem() {
         val request = SetupRequest(listOf(QueuedFile(android.net.Uri.EMPTY, "meeting.m4a")), JobModel(ModelCatalog.v4Rnnt), 2)
         val models = ModelsState.Ready(options(selected = "v4_rnnt", installed = setOf("v4_rnnt")), "v4_rnnt")
@@ -244,7 +319,7 @@ class ModelsScreenTest {
         var starts = 0
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
-                ProcessingDialog(request, current.value, {
+                ProcessingSetup(request, current.value, {
                     downloads++
                     current.value = models.speakerFailure("offline")
                 }, {}) { n, lang ->

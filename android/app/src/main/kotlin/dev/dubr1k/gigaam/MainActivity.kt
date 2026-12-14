@@ -212,7 +212,10 @@ class MainActivity : ComponentActivity() {
                             onRetry = modelsViewModel::refresh,
                             onSelect = modelsViewModel::select,
                             onDownloadDiarization = { modelsViewModel.downloadDiarization() },
-                            onDiarizationChange = modelsViewModel::setDiarization,
+                            onDiarizationChange = {
+                                transcriptionViewModel.setPreset(transcriptionViewModel.preset.value.copy(separate = null, count = null))
+                                modelsViewModel.setDiarization(it)
+                            },
                             audioMode = audioMode,
                             onAudioModeChange = { mode ->
                                 modelPreferences.audioMode = mode
@@ -237,6 +240,7 @@ class MainActivity : ComponentActivity() {
                             },
                             tinyLanguage = tinyLanguage,
                             onTinyLanguageChange = { chosen ->
+                                transcriptionViewModel.setPreset(transcriptionViewModel.preset.value.copy(language = null))
                                 tinyLanguage = chosen
                                 modelPreferences.tinyLanguage = chosen
                             },
@@ -298,10 +302,12 @@ class MainActivity : ComponentActivity() {
                         pendingFormat = null
                     }
 
+                    val preset by transcriptionViewModel.preset.collectAsStateWithLifecycle()
                     val setup by transcriptionViewModel.setupRequest.collectAsStateWithLifecycle()
                     setup?.let { request ->
                         androidx.compose.runtime.key(request.id) {
-                            dev.dubr1k.gigaam.ui.ProcessingDialog(
+                            androidx.activity.compose.BackHandler { transcriptionViewModel.dismissSetup() }
+                            dev.dubr1k.gigaam.ui.ProcessingSetup(
                                 request = request,
                                 models = models,
                                 onDownload = { modelsViewModel.downloadDiarization(enableByDefault = false) },
@@ -312,10 +318,18 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    if (setup != null) return@Surface
                     val transfer = rememberJournalTransfer()
                     GigaAmApp(
                         state = state,
                         records = records,
+                        setupPanel = {
+                            (models as? ModelsState.Ready)?.let { readyModels ->
+                                dev.dubr1k.gigaam.ui.HomeSetup(
+                                    readyModels, tinyLanguage, preset, transcriptionViewModel.defaultSpeakerCount(), transcriptionViewModel::setPreset,
+                                )
+                            }
+                        },
                         onJournalAction = { action, selection ->
                             when (action) {
                                 JournalAction.TRANSCRIBE -> if (selection is JournalSelection.Audio) {

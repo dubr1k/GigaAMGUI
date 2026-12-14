@@ -56,9 +56,11 @@ internal fun JournalTabs(
     onDeleteRecord: (String) -> Unit,
     modifier: Modifier = Modifier,
     selectedIds: Set<String>? = null,
+    setupPanel: (@Composable () -> Unit)? = null,
     onToggleSelect: (String) -> Unit = {},
 ) {
     Column(modifier) {
+        setupPanel?.invoke()
         PrimaryTabRow(selectedTabIndex = if (showRecordings) 1 else 0) {
             Tab(selected = !showRecordings, onClick = { onTabChange(false) }, text = {
                 Text(stringResource(R.string.recording_tab_transcripts))

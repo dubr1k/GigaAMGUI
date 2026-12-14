@@ -71,11 +71,23 @@ open class TranscriptionViewModel(
     private val assignSpeakers: (AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
         { _, _, _, _ -> error("Нет движка диаризации") },
 ) : ViewModel() {
-    class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?) {
+    class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?, val initialCount: Int = selected ?: 0) {
         val id = UUID.randomUUID().toString()
         val language = if (model.spec.kind == AsrModelKind.TINY_ASR) {
             TinyAsrLanguage.entries.firstOrNull { it.code == model.tinyLanguage } ?: TinyAsrLanguage.AUTO
         } else null
+    }
+
+    /** Overrides for the next selection only. An explicit false differs from an unset default. */
+    data class Preset(val separate: Boolean? = null, val count: Int? = null, val language: TinyAsrLanguage? = null)
+    private val _preset = MutableStateFlow(Preset())
+    val preset = _preset.asStateFlow()
+
+    internal fun defaultSpeakerCount(): Int = speakerDefault() ?: 0
+
+    fun setPreset(value: Preset) {
+        require(value.count == null || value.count in 0..DiarizationPreferences.MAX_SPEAKERS)
+        if (_request.value == null) _preset.value = value
     }
 
     private val _request = MutableStateFlow<SetupRequest?>(null)
@@ -88,6 +100,7 @@ open class TranscriptionViewModel(
         val model = request.model.copy(tinyLanguage = language?.code)
         val queue = WorkQueue(request.files, request.files.map { newId() }, model, count)
         _request.value = null
+        _preset.value = Preset()
         if (count != null) rememberCount(count)
         dispatch?.invoke(queue) ?: execute(queue)
     }
@@ -141,7 +154,15 @@ open class TranscriptionViewModel(
      */
     fun start(files: List<QueuedFile>) {
         if (running || files.isEmpty() || _request.value != null) return
-        _request.value = SetupRequest(files.toList(), jobModel(), speakerDefault())
+        val defaults = speakerDefault()
+        val options = _preset.value
+        val model = jobModel()
+        val active = if (model.spec.kind == AsrModelKind.TINY_ASR && options.language != null) {
+            model.copy(tinyLanguage = options.language.code)
+        } else model
+        val count = options.count ?: defaults ?: 0
+        val selected = count.takeIf { options.separate ?: (defaults != null) }
+        _request.value = SetupRequest(files.toList(), active, selected, count)
     }
 
     internal fun execute(queue: WorkQueue): Job {

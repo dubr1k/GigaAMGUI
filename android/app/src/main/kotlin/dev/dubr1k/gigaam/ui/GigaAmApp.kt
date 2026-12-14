@@ -129,6 +129,7 @@ fun GigaAmApp(
     /** Номер сборки для шторки оформления. */
     versionName: String = "",
     recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
+    setupPanel: (@Composable () -> Unit)? = null,
     onJournalAction: (JournalAction, JournalSelection) -> Unit = { _, _ -> },
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
@@ -368,6 +369,7 @@ fun GigaAmApp(
             state is TranscriptionState.Failed -> FailureContent(contentModifier, state, onReset, onPickFile)
 
             else -> JournalTabs(
+                setupPanel = if (selecting) null else setupPanel,
                 showRecordings = showRecordings,
                 onTabChange = {
                     if (showRecordings != it) clearSelection()

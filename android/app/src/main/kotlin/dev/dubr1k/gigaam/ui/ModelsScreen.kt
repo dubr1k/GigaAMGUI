@@ -1,6 +1,10 @@
 package dev.dubr1k.gigaam.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import dev.dubr1k.gigaam.transcription.TranscriptionViewModel.Preset
+import dev.dubr1k.gigaam.core.models.AsrModelKind
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import dev.dubr1k.gigaam.transcription.TranscriptionViewModel.SetupRequest
@@ -373,7 +377,71 @@ private fun ChoiceButton(
 }
 
 @Composable
-internal fun ProcessingDialog(
+internal fun HomeSetup(
+    models: ModelsState.Ready,
+    defaultLanguage: TinyAsrLanguage,
+    preset: Preset,
+    defaultCount: Int,
+    onChange: (Preset) -> Unit,
+) {
+    val separate = preset.separate ?: models.diarizationEnabled
+    val tiny = models.selected.spec.kind == AsrModelKind.TINY_ASR
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 160.dp).verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(models.selected.spec.title, style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(stringResource(R.string.diarization_enable), style = MaterialTheme.typography.titleSmall)
+                }
+                val label = stringResource(R.string.diarization_enable)
+                Switch(checked = separate, onCheckedChange = { onChange(preset.copy(separate = it)) },
+                    modifier = Modifier.testTag("home-speakers").semantics { contentDescription = label })
+            }
+            if (tiny || separate) {
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tiny) {
+                        val lang = preset.language ?: defaultLanguage
+                        HomeChoice(R.string.home_language, languageChoices(), lang.ordinal) {
+                            onChange(preset.copy(language = TinyAsrLanguage.entries[it]))
+                        }
+                    }
+                    if (separate) {
+                        HomeChoice(R.string.diarization_title, speakerChoices(), preset.count ?: defaultCount) {
+                            onChange(preset.copy(count = it))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeChoice(titleId: Int, choices: List<String>, index: Int, onChoice: (Int) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val title = stringResource(titleId)
+    androidx.compose.material3.AssistChip(onClick = { open = true }, label = { Text("$title: ${choices[index]}") })
+    if (open) ChoiceDialog(title, choices, index, { open = false }) {
+        open = false
+        onChoice(it)
+    }
+}
+
+@Composable
+private fun languageChoices(): List<String> {
+    val auto = stringResource(R.string.speakers_auto)
+    return TinyAsrLanguage.entries.map { if (it == TinyAsrLanguage.AUTO) auto else it.title }
+}
+
+@Composable
+private fun speakerChoices() = listOf(stringResource(R.string.speakers_auto)) +
+    (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
+
+@Composable
+internal fun ProcessingSetup(
     request: SetupRequest,
     models: ModelsState,
     onDownload: () -> Unit,
@@ -381,61 +449,73 @@ internal fun ProcessingDialog(
     onConfirm: (Int?, TinyAsrLanguage?) -> Unit,
 ) {
     var separate by rememberSaveable { mutableStateOf(request.selected != null) }
-    var count by rememberSaveable { mutableStateOf(request.selected ?: 0) }
+    var count by rememberSaveable { mutableStateOf(request.initialCount) }
     var language by rememberSaveable { mutableStateOf(request.language ?: TinyAsrLanguage.AUTO) }
     val available = (models as? ModelsState.Ready)?.diarizationInstalled == true
     val downloading = models is ModelsState.Downloading || models is ModelsState.Checking
     val speakerLabel = stringResource(R.string.setup_separate)
-    val auto = stringResource(R.string.speakers_auto)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.setup_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(request.files.singleOrNull()?.name ?: stringResource(R.string.speakers_queue, request.files.size),
-                    maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(request.model.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (request.language != null) {
-                    val languages = TinyAsrLanguage.entries.map { if (it == TinyAsrLanguage.AUTO) auto else it.title }
-                    val title = stringResource(R.string.models_tiny_language)
-                    ChoiceButton("$title: ${languages[language.ordinal]}", title, languages, language.ordinal) {
-                        language = TinyAsrLanguage.entries[it]
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(speakerLabel, modifier = Modifier.weight(1f))
-                    Switch(checked = separate, onCheckedChange = { separate = it },
-                        modifier = Modifier.testTag("setup-speakers").semantics {
-                            contentDescription = speakerLabel
-                        })
-                }
-                if (separate) {
-                    val choices = listOf(auto) + (1..dev.dubr1k.gigaam.models.DiarizationPreferences.MAX_SPEAKERS).map { it.toString() }
-                    val title = stringResource(R.string.speakers_title)
-                    ChoiceButton("$title: ${choices[count]}", title, choices, count) { count = it }
-                }
-                if (!available && (separate || downloading)) {
-                    when (models) {
-                        is ModelsState.Downloading -> LinearProgressIndicator(progress = { models.progress }, modifier = Modifier.fillMaxWidth())
-                        ModelsState.Checking -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        else -> {
-                            Text((models as? ModelsState.Ready)?.speakerDownloadError
-                                ?: (models as? ModelsState.Failed)?.message
-                                ?: stringResource(R.string.diarization_requires_download))
-                            TextButton(onClick = onDownload) { Text(stringResource(R.string.diarization_download)) }
+    Scaffold(bottomBar = {
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.action_cancel)) }
+            Button(enabled = !downloading && (!separate || available), modifier = Modifier.weight(1f), onClick = {
+                onConfirm(count.takeIf { separate }, language.takeIf { request.language != null })
+            }) { Text(stringResource(R.string.setup_start)) }
+        }
+    }) { padding ->
+        LazyColumn(Modifier.fillMaxSize().padding(padding).testTag("setup-page"), contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineSmall)
+                Text(request.model.label, color = MaterialTheme.colorScheme.primary)
+            }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (request.language != null) {
+                            val choices = languageChoices()
+                            val title = stringResource(R.string.models_tiny_language)
+                            ChoiceButton("$title: ${choices[language.ordinal]}", title, choices, language.ordinal) {
+                                language = TinyAsrLanguage.entries[it]
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(speakerLabel, modifier = Modifier.weight(1f))
+                            Switch(checked = separate, onCheckedChange = { separate = it },
+                                modifier = Modifier.testTag("setup-speakers").semantics { contentDescription = speakerLabel })
+                        }
+                        if (separate) {
+                            val choices = speakerChoices()
+                            val title = stringResource(R.string.speakers_title)
+                            ChoiceButton("$title: ${choices[count]}", title, choices, count) { count = it }
+                        }
+                        if (!available && (separate || downloading)) {
+                            when (models) {
+                                is ModelsState.Downloading -> LinearProgressIndicator(progress = { models.progress }, modifier = Modifier.fillMaxWidth())
+                                ModelsState.Checking -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                else -> {
+                                    Text((models as? ModelsState.Ready)?.speakerDownloadError
+                                        ?: (models as? ModelsState.Failed)?.message
+                                        ?: stringResource(R.string.diarization_requires_download))
+                                    TextButton(onClick = onDownload) { Text(stringResource(R.string.diarization_download)) }
+                                }
+                            }
                         }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(enabled = !downloading && (!separate || available), onClick = {
-                onConfirm(count.takeIf { separate }, language.takeIf { request.language != null })
-            }) { Text(stringResource(R.string.setup_start)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+            if (request.files.size > 1) item {
+                Text(stringResource(R.string.speakers_queue, request.files.size), style = MaterialTheme.typography.titleSmall)
+            }
+            items(request.files.size) { index ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("${index + 1}.", color = MaterialTheme.colorScheme.primary)
+                    Text(request.files[index].name, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
+                }
+            }
+        }
+    }
 }
 
 @Composable
