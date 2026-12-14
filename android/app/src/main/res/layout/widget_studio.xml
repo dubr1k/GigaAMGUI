@@ -1,0 +1,22 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/bg_panel" android:padding="10dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="22dp" android:gravity="center_vertical">
+        <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/ic_wave"
+            android:contentDescription="@null" android:tint="#ACF2D9" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="6dp"
+            android:text="@string/bg_studio" android:textStyle="bold" android:textSize="14sp" android:textColor="#FFFFFF" />
+    </LinearLayout>
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center_vertical" android:maxLines="2" android:ellipsize="end" android:textSize="13sp" android:textColor="#DEDFFD" android:text="@string/bg_ready" />
+    <ProgressBar android:id="@+id/meter" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+        android:layout_height="6dp" android:layout_marginBottom="6dp" android:progressTint="#ACF2D9" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="44dp">
+        <TextView android:id="@+id/primary_action" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp" android:gravity="center" android:textStyle="bold" android:textSize="13sp"
+            android:background="@drawable/bg_action" android:textColor="#152C29" android:text="@string/bg_record" />
+        <TextView android:id="@+id/second_action" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+            android:layout_marginHorizontal="2dp" android:gravity="center" android:textStyle="bold" android:textSize="13sp"
+            android:background="@drawable/bg_secondary" android:textColor="#FFFFFF" android:text="@string/bg_files" />
+    </LinearLayout>
+</LinearLayout>

@@ -118,6 +118,7 @@ fun GigaAmApp(
     onOpenModels: () -> Unit = {},
     onRecord: () -> Unit = {},
     onStopRecording: () -> Unit = {},
+    onPauseRecording: (Boolean) -> Unit = {},
     onStopAndTranscribe: () -> Unit = {},
     recordings: List<SavedRecording> = emptyList(),
     onTranscribeRecording: (File) -> Unit = {},
@@ -299,6 +300,7 @@ fun GigaAmApp(
                 },
                 onStopAndTranscribe = onStopAndTranscribe,
                 onCancel = onCancelRecording,
+                onPauseRecording = onPauseRecording,
             )
 
             opened != null -> ResultContent(

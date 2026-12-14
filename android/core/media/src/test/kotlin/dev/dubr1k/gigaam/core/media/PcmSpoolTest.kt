@@ -9,6 +9,20 @@ class PcmSpoolTest {
     @get:Rule val folder = TemporaryFolder()
     private val converter = Resampler()
 
+    @Test fun interruptionStopsNativePcmCallback() {
+        try {
+            PcmSpool.decode(folder.root, converter, 16000, 500000) { out ->
+                Thread.currentThread().interrupt()
+                out.append(FloatArray(1600), 1, 16000)
+                fail("ignored cancellation")
+            }
+        } catch (_: InterruptedException) {
+            assertTrue(folder.root.listFiles().orEmpty().isEmpty())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
     @Test fun matchesWholeTrackAcrossIrregularBuffers() {
         for (rate in listOf(8000, 16000, 44100, 48000, 96000)) {
             for (length in listOf(0, 1, 23, 49, 100003)) {

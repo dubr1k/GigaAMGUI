@@ -96,6 +96,20 @@ open class TranscriptionViewModel(
     val opened: StateFlow<HistoryRecord?> = _opened.asStateFlow()
 
     private var job: Job? = null
+    private val _cancelling = MutableStateFlow(false)
+    internal val cancelling = _cancelling.asStateFlow()
+    internal var dispatch: ((WorkQueue) -> Unit)? = null
+    internal var queueStore: QueueStore? = null
+    internal var lastResultId: String? = null
+        private set
+    internal val running get() = job?.isCompleted == false
+
+    internal suspend fun awaitStopped() = job?.join()
+
+    internal fun interrupted() {
+        job?.cancel()
+        _state.value = TranscriptionState.Failed("", errorText(LocalizedError(R.string.bg_interrupted), R.string.bg_interrupted))
+    }
 
     init {
         refreshHistory()
@@ -126,17 +140,47 @@ open class TranscriptionViewModel(
     }
 
     private fun process(files: List<QueuedFile>, speakers: Int?) {
-        _opened.value = null
-        val model = jobModel()
+        val queue = WorkQueue(files, files.map { newId() }, jobModel(), speakers)
+        dispatch?.invoke(queue) ?: execute(queue)
+    }
 
-        job = viewModelScope.launch {
-            val failures = mutableListOf<String>()
-            val unlabelled = mutableListOf<String>()
-            var completed = 0
-            var lastDone: TranscriptionState.Done? = null
+    internal fun execute(queue: WorkQueue): Job {
+        check(!running)
+        _opened.value = null
+        lastResultId = queue.lastId
+        val (files, ids, model, speakers, nextIndex) = queue
+        val task = viewModelScope.launch {
+            val store = queueStore
+            if (store != null) {
+                try {
+                    withContext(io) { store.save(queue); store.retain(queue) }
+                } catch (e: java.io.IOException) {
+                    _state.value = TranscriptionState.Failed(files[nextIndex].name, errorText(e, R.string.journal_write_failed))
+                    return@launch
+                }
+            }
+            val failures = queue.failed.toMutableList()
+            val unlabelled = queue.unlabelled.toMutableList()
+            var completed = nextIndex - failures.size
+            var lastDone = queue.lastId?.let { id ->
+                withContext(io) { history?.load(id) }?.let {
+                    TranscriptionState.Done(it.fileName, it.toTranscript(), model.label, completed)
+                }
+            }
 
             files.forEachIndexed { index, file ->
+                if (index < nextIndex) return@forEachIndexed
                 val position = index + 1
+                if (store != null && index != nextIndex) {
+                    try {
+                        val checkpoint = queue.copy(next = index, failed = failures.toList(),
+                            unlabelled = unlabelled.toList(), lastId = lastResultId)
+                        withContext(io) { store.save(checkpoint) }
+                    } catch (e: java.io.IOException) {
+                        _state.value = TranscriptionState.Failed(file.name, errorText(e, R.string.journal_write_failed))
+                        return@launch
+                    }
+                }
                 _state.value = TranscriptionState.Decoding(
                     fileName = file.name,
                     modelLabel = model.label,
@@ -191,7 +235,8 @@ open class TranscriptionViewModel(
                         }
                     }
 
-                    val raw = withContext(background) { transcribe(model, clip, listener) }
+                    val checkpoint = if (store != null) withContext(io) { history?.load(ids[index]) } else null
+                    val raw = checkpoint?.toTranscript() ?: withContext(background) { transcribe(model, clip, listener) }
                     val separate = speakers != null && raw.segments.isNotEmpty()
                     fun stage(info: SpeakerProgress?) {
                         ensureActive()
@@ -201,8 +246,8 @@ open class TranscriptionViewModel(
                     }
                     stage(null)
                     // Контрольная запись: при отмене или сбое остаётся текст без подписей.
-                    val id = newId()
-                    val created = now()
+                    val id = ids[index]
+                    val created = checkpoint?.createdAtMillis ?: now()
                     suspend fun saveResult(result: Transcript): Boolean {
                         try {
                             remember(file.name, result, model.label, id, created)
@@ -220,9 +265,9 @@ open class TranscriptionViewModel(
                             return false
                         }
                     }
-                    if (!saveResult(raw)) return@launch
+                    if (checkpoint == null && !saveResult(raw)) return@launch
                     var transcript = raw
-                    if (separate) {
+                    if (separate && raw.segments.none { it.speaker != null }) {
                         stage(SpeakerProgress(SpeakerStage.LOADING))
                         try {
                             val labelled = withContext(background) {
@@ -243,6 +288,7 @@ open class TranscriptionViewModel(
                             unlabelled += file.name
                         }
                     }
+                    lastResultId = id
                     completed += 1
                     lastDone = TranscriptionState.Done(
                         fileName = file.name,
@@ -265,12 +311,15 @@ open class TranscriptionViewModel(
                 }
             }
 
+            if (store != null) withContext(io) { store.clear() }
             // Очередь закончилась: если хоть один файл прошёл, показываем его
             // расшифровку, а не последнюю ошибку.
             lastDone?.let { done ->
                 _state.value = done.copy(failed = failures.toList(), unlabelled = unlabelled.toList())
             }
         }
+        job = task
+        return task
     }
 
     private suspend fun remember(fileName: String, transcript: Transcript, modelLabel: String, id: String, created: Long) {
@@ -326,9 +375,19 @@ open class TranscriptionViewModel(
 
     fun reset() {
         dismissSpeakers()
-        job?.cancel()
-        job = null
-        _state.value = TranscriptionState.Empty
+        val current = job
+        if (current != null && !current.isCompleted && dispatch != null) {
+            _cancelling.value = true
+            current.cancel()
+            viewModelScope.launch {
+                current.join()
+                if (current === job && _cancelling.value) _state.value = TranscriptionState.Empty
+                _cancelling.value = false
+            }
+        } else {
+            current?.cancel()
+            _state.value = TranscriptionState.Empty
+        }
         _opened.value = null
     }
 

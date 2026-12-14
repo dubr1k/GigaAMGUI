@@ -11,7 +11,7 @@ import dev.dubr1k.gigaam.text.LocalizedError
 import dev.dubr1k.gigaam.text.translate
 import java.io.File
 
-/** ViewModel приложения: движок и журнал создаются один раз и живут с экраном. */
+/** ViewModel приложения: движок и журнал общие для экрана и службы. */
 class ProductionTranscriptionViewModel(
     private val engine: TranscriptionEngine,
     jobModel: () -> JobModel,
@@ -21,7 +21,7 @@ class ProductionTranscriptionViewModel(
     streaming: () -> Boolean,
     errorText: (Throwable, Int) -> String,
 ) : TranscriptionViewModel(
-    decode = engine::decode,
+    decode = { file -> kotlinx.coroutines.runInterruptible { engine.decode(file) } },
     jobModel = jobModel,
     transcribe = engine::transcribe,
     speakerDefault = { if (diarization.enabled) diarization.speakerCount else null },

@@ -57,6 +57,8 @@ class PlatformAudioDecoder(
             throw LocalizedError(R.string.error_audio_too_long)
         } catch (_: OutOfMemoryError) {
             throw LocalizedError(R.string.error_audio_too_long)
+        } catch (error: InterruptedException) {
+            throw error
         } catch (error: LocalizedError) {
             throw error
         } catch (error: Exception) {
@@ -93,6 +95,7 @@ class PlatformAudioDecoder(
 
             var lastProgress = android.os.SystemClock.elapsedRealtime()
             while (!outputDone) {
+                if (Thread.interrupted()) throw InterruptedException()
                 if (android.os.SystemClock.elapsedRealtime() - lastProgress > 15_000L) {
                     throw LocalizedError(R.string.error_codec)
                 }

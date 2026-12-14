@@ -1,0 +1,23 @@
+<resources>
+    <string name="bg_tile">GigaAM recorder</string>
+    <string name="bg_compact">GigaAM · Recorder</string>
+    <string name="bg_studio">GigaAM · Studio</string>
+    <string name="bg_pause">Pause</string>
+    <string name="bg_resume">Resume</string>
+    <string name="bg_paused">Recording paused</string>
+    <string name="bg_ready">Ready</string>
+    <string name="bg_work">Recording and processing</string>
+    <string name="bg_interrupted">Processing interrupted</string>
+    <string name="bg_restore">Resume the queue? Files left: %1$d. The unfinished stage will restart.</string>
+    <string name="bg_discard">Discard queue</string>
+    <string name="bg_denied">Could not start the service. Open the app and check permissions.</string>
+    <string name="bg_done">Transcript ready</string>
+    <string name="bg_partial">Processing finished with warnings</string>
+    <string name="bg_failed">Processing could not finish</string>
+    <string name="bg_files">Files</string>
+    <string name="bg_open">Open</string>
+    <string name="bg_record">Record</string>
+    <string name="bg_notice">Allow notifications to use controls in the notification shade.</string>
+    <string name="bg_loading">Preparing…</string>
+    <string name="bg_cancelling">Stopping…</string>
+</resources>

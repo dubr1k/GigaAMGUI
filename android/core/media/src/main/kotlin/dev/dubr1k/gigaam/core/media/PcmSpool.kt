@@ -20,6 +20,7 @@ class PcmSpool private constructor(
     class TooLong : Exception()
 
     fun append(values: FloatArray, channels: Int, sampleRate: Int) {
+        if (Thread.interrupted()) throw InterruptedException()
         require(channels > 0 && values.size % channels == 0)
         if (values.isEmpty()) return
         if (rate != sampleRate) {
@@ -52,6 +53,7 @@ class PcmSpool private constructor(
         val samples = FloatArray(size.toInt())
         var offset = 0
         while (offset < samples.size) {
+            if (Thread.interrupted()) throw InterruptedException()
             val count = minOf(buffer.capacity() / 4, samples.size - offset)
             file.readFully(buffer.array(), 0, count * 4)
             buffer.asFloatBuffer().get(samples, offset, count)

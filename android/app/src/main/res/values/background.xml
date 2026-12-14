@@ -1,0 +1,24 @@
+<resources>
+    <string name="bg_brand" translatable="false">GigaAM</string>
+    <string name="bg_tile">Диктофон GigaAM</string>
+    <string name="bg_compact">GigaAM · Диктофон</string>
+    <string name="bg_studio">GigaAM · Студия</string>
+    <string name="bg_pause">Пауза</string>
+    <string name="bg_resume">Продолжить</string>
+    <string name="bg_paused">Запись на паузе</string>
+    <string name="bg_ready">Готов к работе</string>
+    <string name="bg_work">Запись и обработка</string>
+    <string name="bg_interrupted">Обработка прервана</string>
+    <string name="bg_restore">Продолжить обработку очереди? Файлов осталось: %1$d. Незавершённый этап начнётся заново.</string>
+    <string name="bg_discard">Убрать очередь</string>
+    <string name="bg_denied">Не удалось запустить службу. Откройте приложение и проверьте разрешения.</string>
+    <string name="bg_done">Расшифровка готова</string>
+    <string name="bg_partial">Обработка завершена с предупреждениями</string>
+    <string name="bg_failed">Не удалось завершить обработку</string>
+    <string name="bg_files">Файлы</string>
+    <string name="bg_open">Открыть</string>
+    <string name="bg_record">Запись</string>
+    <string name="bg_notice">Без разрешения на уведомления управление из шторки недоступно.</string>
+    <string name="bg_loading">Подготовка…</string>
+    <string name="bg_cancelling">Останавливаю обработку…</string>
+</resources>

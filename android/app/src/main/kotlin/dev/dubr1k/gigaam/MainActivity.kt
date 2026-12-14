@@ -33,12 +33,8 @@ import dev.dubr1k.gigaam.models.DiarizationPreferences
 import dev.dubr1k.gigaam.models.ModelDownloader
 import dev.dubr1k.gigaam.models.ModelsState
 import dev.dubr1k.gigaam.models.ModelsViewModel
-import dev.dubr1k.gigaam.transcription.ProductionTranscriptionViewModel
-import dev.dubr1k.gigaam.audio.MicrophoneRecorder
 import dev.dubr1k.gigaam.recording.RecordingState
-import dev.dubr1k.gigaam.recording.RecordingViewModel
 import dev.dubr1k.gigaam.text.translate
-import dev.dubr1k.gigaam.recording.RecordingStore
 import dev.dubr1k.gigaam.share.shareFileIntent
 import dev.dubr1k.gigaam.transcription.QueuedFile
 import dev.dubr1k.gigaam.transcription.TranscriptionState
@@ -55,8 +51,20 @@ import java.io.File
 
 class MainActivity : ComponentActivity() {
 
-    private val transcriptionViewModel: ProductionTranscriptionViewModel by viewModels {
-        ProductionTranscriptionViewModel.factory(this)
+    private val transcriptionViewModel get() = giga.processing
+    private val recordingViewModel get() = giga.recording
+    private var command by mutableStateOf<String?>(null)
+
+    private fun receiveShortcut(source: android.content.Intent) {
+        if (source.getStringExtra("access") != shortcutKey()) return
+        command = source.action
+        source.removeExtra("access")
+        modelsOpen = false
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        receiveShortcut(intent)
     }
 
     /** Переход на модели не прячет журнал при отсутствии весов. */
@@ -64,7 +72,7 @@ class MainActivity : ComponentActivity() {
     private var pendingAsr by mutableStateOf<List<QueuedFile>?>(null)
 
     private fun isTranscriptionActive(): Boolean =
-        transcriptionViewModel.state.value.let {
+        giga.session.value != null || transcriptionViewModel.state.value.let {
             it is TranscriptionState.Decoding || it is TranscriptionState.Transcribing
         }
 
@@ -88,20 +96,10 @@ class MainActivity : ComponentActivity() {
         ModelsFactory(this, transcriptionViewModel::releaseWeights)
     }
 
-    private val recordingViewModel: RecordingViewModel by viewModels {
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = RecordingViewModel(
-                recorder = MicrophoneRecorder(),
-                store = RecordingStore(File(filesDir, "recordings"), cacheDir),
-                nameFor = { millis -> RecordingViewModel.defaultName(millis, getString(R.string.recording_name)) },
-            ) as T
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && intent.flags and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) receiveShortcut(intent)
         setContent {
             val appearance = remember { AppearanceStore(this) }
             var accent by remember { mutableStateOf(appearance.accent) }
@@ -133,11 +131,67 @@ class MainActivity : ComponentActivity() {
                     val recording by recordingViewModel.state.collectAsStateWithLifecycle()
                     val recordings by recordingViewModel.recordings.collectAsStateWithLifecycle()
 
+                    val cancelling by transcriptionViewModel.cancelling.collectAsStateWithLifecycle()
+                    if (cancelling) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = {}, confirmButton = {},
+                            text = { androidx.compose.material3.Text(getString(R.string.bg_cancelling)) },
+                        )
+                    }
+                    val ready by giga.ready.collectAsStateWithLifecycle()
+                    val recovery by giga.recovery.collectAsStateWithLifecycle()
+                    val active by giga.session.collectAsStateWithLifecycle()
+                    val handoff by giga.savedAudio.collectAsStateWithLifecycle()
+                    val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+                    val resumed = lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
+                    var requestingNotice by remember { mutableStateOf(false) }
+                    val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+                        requestingNotice = false
+                        if (!allowed) android.widget.Toast.makeText(this, R.string.bg_notice, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    if (!ready) {
+                        androidx.compose.material3.Text(getString(R.string.bg_loading))
+                        return@Surface
+                    }
+                    LaunchedEffect(resumed) {
+                        val prefs = getSharedPreferences("notices", MODE_PRIVATE)
+                        if (resumed && Build.VERSION.SDK_INT >= 33 && !prefs.getBoolean("asked", false) &&
+                            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            prefs.edit().putBoolean("asked", true).apply()
+                            requestingNotice = true
+                            notices.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    }
+                    recovery?.takeIf { active == null }?.let { queue ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = {},
+                            title = { androidx.compose.material3.Text(getString(R.string.bg_interrupted)) },
+                            text = { androidx.compose.material3.Text(getString(R.string.bg_restore, queue.files.size - queue.next)) },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = { giga.launchWork(queue) }) {
+                                    androidx.compose.material3.Text(getString(R.string.bg_resume))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { giga.discardQueue() }) {
+                                    androidx.compose.material3.Text(getString(R.string.bg_discard))
+                                }
+                            },
+                        )
+                    }
+                    LaunchedEffect(handoff, active, resumed) {
+                        val audio = handoff
+                        if (audio != null && active == null && resumed) {
+                            giga.savedAudio.value = null
+                            transcribeRecording(audio)
+                        }
+                    }
                     // Догрузка выбранных весов завершена: продолжаем ровно
                     // тот запрос, ради которого открывали экран моделей.
-                    LaunchedEffect(models, pendingAsr) {
+                    LaunchedEffect(models, pendingAsr, resumed) {
                         val files = pendingAsr
-                        if (files != null && (models as? ModelsState.Ready)?.usable == true) {
+                        if (resumed && files != null && (models as? ModelsState.Ready)?.usable == true) {
                             pendingAsr = null
                             modelsOpen = false
                             transcriptionViewModel.start(files)
@@ -174,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                     recordingViewModel.state.value is RecordingState.Idle
                                 ) modelsViewModel.removeDiarization()
                             },
-                            allowRemoval = state !is TranscriptionState.Decoding &&
+                            allowRemoval = active == null && state !is TranscriptionState.Decoding &&
                                 state !is TranscriptionState.Transcribing &&
                                 recording is RecordingState.Idle,
                             onBack = {
@@ -206,12 +260,35 @@ class MainActivity : ComponentActivity() {
                         contract = ActivityResultContracts.RequestPermission(),
                     ) { granted ->
                         if (granted) {
-                            if (!isTranscriptionActive()) recordingViewModel.start()
+                            command = "record"
                         } else {
                             recordingViewModel.reportError(getString(R.string.recording_permission_denied))
                         }
                     }
 
+                    fun record() {
+                        if (isTranscriptionActive()) return
+                        if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            giga.launchWork()
+                        } else microphone.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                    LaunchedEffect(command, resumed, requestingNotice) {
+                        val action = command ?: return@LaunchedEffect
+                        if (!resumed || requestingNotice) return@LaunchedEffect
+                        command = null
+                        if (active != null || recovery != null || recording !is RecordingState.Idle ||
+                            transcriptionViewModel.speakerRequest.value != null) return@LaunchedEffect
+                        when {
+                            action == "record" -> record()
+                            action == "files" -> picker.launch(arrayOf("audio/*", "video/*"))
+                            action.startsWith("result:") -> {
+                                val id = action.substringAfter(':')
+                                if (state !is TranscriptionState.Done || id != transcriptionViewModel.lastResultId) {
+                                    transcriptionViewModel.openRecord(id)
+                                }
+                            }
+                        }
+                    }
                     var pendingFormat by remember { mutableStateOf<ExportFormat?>(null) }
                     val exportFile = rememberLauncherForActivityResult(
                         contract = ActivityResultContracts.CreateDocument("text/plain"),
@@ -282,19 +359,10 @@ class MainActivity : ComponentActivity() {
                                 recordingViewModel.reportError(getString(R.string.recording_share_unavailable))
                             }
                         },
-                        onRecord = {
-                            if (!isTranscriptionActive()) {
-                                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) ==
-                                    PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    recordingViewModel.start()
-                                } else {
-                                    microphone.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        },
+                        onRecord = { record() },
+                        onPauseRecording = recordingViewModel::pause,
                         onStopRecording = { recordingViewModel.stop() },
-                        onStopAndTranscribe = { recordingViewModel.stop(::transcribeRecording) },
+                        onStopAndTranscribe = { recordingViewModel.stop { giga.savedAudio.value = it } },
                         onCancelRecording = {
                             if (recording is RecordingState.Failed) {
                                 recordingViewModel.dismissError()

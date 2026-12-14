@@ -111,6 +111,34 @@ class RecordingViewModelTest {
     }
 
     @Test
+    fun pausedRecordingCanResumeAndSave() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        val vm = viewModel(recorder)
+        vm.start()
+        vm.pause(true)
+        assertTrue((vm.state.value as RecordingState.Recording).paused)
+        vm.pause(false)
+        assertTrue(!(vm.state.value as RecordingState.Recording).paused)
+        vm.stop()
+        advanceUntilIdle()
+        assertEquals(1, store.list().size)
+    }
+
+    @Test
+    fun recoversInterruptedWavOnlyOnce() {
+        val draft = store.newDraft()
+        dev.dubr1k.gigaam.core.media.WavFileWriter(draft).use { it.append(ShortArray(16000)) }
+        java.io.RandomAccessFile(draft, "rw").use {
+            it.seek(4); it.writeInt(0); it.seek(40); it.writeInt(0)
+        }
+        store.recoverDrafts()
+        store.recoverDrafts()
+        val file = store.list().single().file
+        val clip = dev.dubr1k.gigaam.core.media.WavDecoder().decode(file.readBytes())
+        assertEquals(16000, clip.samples.size)
+    }
+
+    @Test
     fun startMovesToRecordingWithTimerTicking() = runTest(dispatcher) {
         val recorder = FakeRecorder()
         val model = viewModel(recorder)

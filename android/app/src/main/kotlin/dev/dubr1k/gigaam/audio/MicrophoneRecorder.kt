@@ -23,7 +23,8 @@ class MicrophoneRecorder : Recorder {
 
     private var thread: Thread? = null
     private var record: AudioRecord? = null
-    private var captureFailure: Exception? = null
+    @Volatile private var paused = false
+    @Volatile private var captureFailure: Exception? = null
     private var target: File? = null
     private val running = AtomicBoolean(false)
 
@@ -32,6 +33,22 @@ class MicrophoneRecorder : Recorder {
 
     @Volatile
     private var currentLevel = 0f
+
+    override val captureFailed get() = captureFailure != null
+
+    override fun setPaused(paused: Boolean) {
+        val input = record ?: return
+        if (this.paused == paused) return
+        if (paused) {
+            this.paused = true
+            input.stop()
+            currentLevel = 0f
+        } else {
+            input.startRecording()
+            check(input.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+            this.paused = false
+        }
+    }
 
     override val seconds: Double get() = recordedSeconds
 
@@ -73,6 +90,7 @@ class MicrophoneRecorder : Recorder {
             record = recorder
             recordedSeconds = 0.0
             currentLevel = 0f
+            paused = false
             captureFailure = null
             running.set(true)
             thread = Thread({ pump(recorder, output) }, "gigaam-recorder").apply {
@@ -95,7 +113,12 @@ class MicrophoneRecorder : Recorder {
         try {
             sink.use {
                 while (running.get()) {
+                    if (paused) {
+                        Thread.sleep(50)
+                        continue
+                    }
                     val read = recorder.read(chunk, 0, chunk.size)
+                    if (paused) continue
                     if (read < 0 && !running.get()) break
                     if (read < 0) throw RecordingException(R.string.recording_read_failed)
                     if (read == 0) continue
@@ -137,7 +160,7 @@ class MicrophoneRecorder : Recorder {
         val file = checkNotNull(target)
         target = null
         val failure = captureFailure
-        if (discard || failure != null || file.length() <= WavFileWriter.HEADER_SIZE) {
+        if (discard || file.length() <= WavFileWriter.HEADER_SIZE) {
             file.delete()
             if (!discard && failure != null) throw failure
             return null

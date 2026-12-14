@@ -69,6 +69,7 @@ fun RecordScreen(
     onStop: () -> Unit,
     onStopAndTranscribe: () -> Unit,
     onCancel: () -> Unit,
+    onPauseRecording: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
@@ -82,7 +83,7 @@ fun RecordScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
             when (state) {
-                is RecordingState.Recording -> RecordingContent(state, onStop, onStopAndTranscribe, onCancel)
+                is RecordingState.Recording -> RecordingContent(state, onStop, onStopAndTranscribe, onCancel, onPauseRecording)
 
                 RecordingState.Stopping -> {
                     CircularProgressIndicator(modifier = Modifier.size(48.dp))
@@ -138,6 +139,7 @@ private fun RecordingContent(
     onStop: () -> Unit,
     onStopAndTranscribe: () -> Unit,
     onCancel: () -> Unit,
+    onPauseRecording: (Boolean) -> Unit,
 ) {
     // Мигающая точка — привычный знак «идёт запись».
     val pulse by rememberInfiniteTransition(label = "rec-dot").animateFloat(
@@ -158,7 +160,7 @@ private fun RecordingContent(
                 .background(MaterialTheme.colorScheme.error),
         )
         Text(
-            text = stringResource(R.string.recording_live),
+            text = stringResource(if (state.paused) R.string.bg_paused else R.string.recording_live),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.semantics { heading() },
@@ -182,6 +184,9 @@ private fun RecordingContent(
         modifier = Modifier.fillMaxWidth(),
     )
     LevelMeter(state.level)
+    OutlinedButton(onClick = { onPauseRecording(!state.paused) }, modifier = Modifier.fillMaxWidth()) {
+        Text(stringResource(if (state.paused) R.string.bg_resume else R.string.bg_pause))
+    }
     Spacer(Modifier.height(8.dp))
     Button(
         onClick = onStop,

@@ -21,6 +21,33 @@ class RecordingStore(private val directory: File, private val cacheDirectory: Fi
     // Drafts stay outside the journal (and the FileProvider's recordings path), even after a crash.
     fun newDraft(): File = File.createTempFile("recording-", ".part", cacheDirectory)
 
+    /** Вызывается до первого старта микрофона в новом процессе. */
+    fun recoverDrafts() {
+        cacheDirectory.listFiles().orEmpty().filter {
+            it.isFile && it.name.startsWith("recording-") && it.extension == "part"
+        }.forEach { draft ->
+            runCatching {
+                val bytes = (draft.length() - WavFileWriter.HEADER_SIZE) and -2L
+                if (bytes <= 0) {
+                    draft.delete()
+                    return@runCatching
+                }
+                val stamp = RecordingViewModel.stamp(draft.lastModified())
+                RandomAccessFile(draft, "rw").use { wav ->
+                    check(wav.readInt() == 0x52494646)
+                    wav.seek(36)
+                    check(wav.readInt() == 0x64617461)
+                    wav.setLength(bytes + WavFileWriter.HEADER_SIZE)
+                    wav.seek(4)
+                    wav.writeInt(Integer.reverseBytes((bytes + 36).toInt()))
+                    wav.seek(40)
+                    wav.writeInt(Integer.reverseBytes(bytes.toInt()))
+                }
+                save(draft, "$stamp.wav")
+            }
+        }
+    }
+
     fun save(draft: File, name: String): File {
         if (draft.length() <= WavFileWriter.HEADER_SIZE) throw RecordingException(R.string.recording_empty_audio)
         Files.createDirectories(directory.toPath())

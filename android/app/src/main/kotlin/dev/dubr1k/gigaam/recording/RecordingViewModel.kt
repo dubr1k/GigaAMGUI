@@ -29,6 +29,7 @@ sealed interface RecordingState {
         val fileName: String,
         val seconds: Double,
         val level: Float,
+        val paused: Boolean = false,
     ) : RecordingState
 
     /** Микрофон остановлен; WAV ещё закрывается и сохраняется. */
@@ -67,7 +68,7 @@ open class RecordingViewModel(
         refreshRecordings()
     }
 
-    private fun refreshRecordings() {
+    fun refreshRecordings() {
         refresh?.cancel()
         refresh = viewModelScope.launch {
             _recordings.value = withContext(dispatcher) { store.list() }
@@ -106,11 +107,25 @@ open class RecordingViewModel(
                 delay(TICK_MILLIS)
                 val current = _state.value
                 if (current !is RecordingState.Recording) break
+                if (recorder.captureFailed) {
+                    stop()
+                    break
+                }
                 _state.value = current.copy(
                     seconds = recorder.seconds,
                     level = recorder.level,
                 )
             }
+        }
+    }
+
+    fun pause(paused: Boolean) {
+        val current = _state.value as? RecordingState.Recording ?: return
+        try {
+            recorder.setPaused(paused)
+            _state.value = current.copy(paused = paused, level = 0f)
+        } catch (_: Exception) {
+            stop()
         }
     }
 
@@ -136,12 +151,7 @@ open class RecordingViewModel(
                         return@withContext null
                     }
                     val draft = recorder.stop() ?: throw RecordingException(R.string.recording_empty_audio)
-                    try {
-                        store.save(draft, current.fileName)
-                    } catch (error: Exception) {
-                        draft.delete()
-                        throw error
-                    }
+                    store.save(draft, current.fileName)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

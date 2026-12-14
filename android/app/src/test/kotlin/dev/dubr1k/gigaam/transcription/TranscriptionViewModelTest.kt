@@ -168,6 +168,38 @@ class TranscriptionViewModelTest {
     }
 
     @Test
+    fun restoredQueueReusesRawCheckpointAndSkipsFinishedFiles() = runTest(dispatcher) {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = QueueStore(context)
+        val files = listOf("a", "b").map { QueuedFile(Uri.parse("content://docs/$it"), it) }
+        val ids = files.map { java.util.UUID.randomUUID().toString() }
+        store.save(WorkQueue(files, ids, JobModel(ModelCatalog.v4Rnnt), 3, 1, failed = listOf("a")))
+        history.save(HistoryRecord(ids[1], "b", 1, 4.0, transcript("текст").segments))
+        val decoded = mutableListOf<String>()
+        val vm = TranscriptionViewModel(
+            jobModel = { error("do not read current settings") },
+            decode = { decoded.add(it.name); clip() },
+            transcribe = { _, _, _ -> error("must reuse the checkpoint") },
+            assignSpeakers = { _, raw, count, _ ->
+                assertEquals(3, count)
+                raw.copy(segments = raw.segments.map { it.copy(speaker = "A") })
+            },
+            history = history, background = dispatcher, io = dispatcher,
+        )
+        vm.queueStore = store
+        val restored = checkNotNull(QueueStore(context).load())
+        assertEquals(ModelCatalog.v4Rnnt, restored.model.spec)
+        vm.execute(restored)
+        advanceUntilIdle()
+        assertEquals(listOf("b"), decoded)
+        val done = vm.state.value as TranscriptionState.Done
+        assertEquals(1, done.completed)
+        assertEquals(listOf("a"), done.failed)
+        assertEquals("A", history.list().single().segments.single().speaker)
+        assertEquals(null, store.load())
+    }
+
+    @Test
     fun processesEveryFileInQueue() = runTest(dispatcher) {
         val clips = (0..2).associate { index -> "file:///$index" to clip() }
         val seen = mutableListOf<String>()

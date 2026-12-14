@@ -29,5 +29,8 @@ interface Recorder {
     /** Текущая громкость 0…1 — для индикатора на экране. */
     val level: Float
 
+    fun setPaused(paused: Boolean) {}
+    val captureFailed: Boolean get() = false
+
     val isRecording: Boolean
 }
