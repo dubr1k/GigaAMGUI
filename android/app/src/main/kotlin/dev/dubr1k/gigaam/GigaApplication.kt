@@ -24,10 +24,12 @@ open class GigaApplication : Application() {
     internal val ready = MutableStateFlow(false)
     internal val session = MutableStateFlow<String?>(null)
     internal var pending: WorkQueue? = null
+    internal val trace = MicTrace()
     internal var capturing = false
     internal open fun recorder(): dev.dubr1k.gigaam.audio.Recorder = MicrophoneRecorder()
     internal val recording by lazy {
         RecordingViewModel(recorder(), audioStore,
+            onErrorDismissed = ::refreshSurfaces,
             nameFor = { RecordingViewModel.defaultName(it, getString(R.string.recording_name)) })
     }
     private val audioStore by lazy {

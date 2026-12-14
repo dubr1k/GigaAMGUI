@@ -5,7 +5,7 @@
     <string name="bg_pause">Pause</string>
     <string name="bg_resume">Resume</string>
     <string name="bg_paused">Recording paused</string>
-    <string name="bg_ready">Ready</string>
+    <string name="widget_saving">Saving…</string>
     <string name="bg_work">Recording and processing</string>
     <string name="bg_interrupted">Processing interrupted</string>
     <string name="bg_restore">Resume the queue? Files left: %1$d. The unfinished stage will restart.</string>

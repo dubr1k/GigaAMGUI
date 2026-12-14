@@ -27,14 +27,15 @@ class BackgroundTest {
         val parent = android.widget.FrameLayout(context)
         for (wide in listOf(false, true)) {
             val view = StudioWidget.render(context, wide).apply(context, parent)
-            val record = view.findViewById<android.widget.TextView>(R.id.primary_action)
-            record.text = context.getString(R.string.recording_stop_only)
+            assertTrue(view.findViewById<android.view.View>(R.id.primary_action) is android.widget.ImageView)
+            val record = view.findViewById<android.view.View>(R.id.primary_action)
+            record.contentDescription = context.getString(R.string.recording_stop_only)
             StudioWidget.render(context, wide).reapply(context, view)
-            assertEquals(context.getString(R.string.bg_record), record.text.toString())
+            assertEquals(context.getString(R.string.bg_record), record.contentDescription.toString())
             assertTrue(record.performClick())
             val intent = org.robolectric.Shadows.shadowOf(context.giga).nextStartedActivity
-            assertEquals("record", intent.action)
-            assertEquals(context.shortcutKey(), intent.getStringExtra("access"))
+            assertEquals("widget.record", intent.action)
+            assertFalse(context.packageManager.getActivityInfo(intent.component!!, 0).exported)
             if (wide) {
                 assertTrue(view.findViewById<android.view.View>(R.id.second_action).performClick())
                 assertEquals("files", org.robolectric.Shadows.shadowOf(context.giga).nextStartedActivity.action)
@@ -67,6 +68,68 @@ class BackgroundTest {
         controller.destroy()
     }
 
+    @Test @Config(application = AudioApp::class)
+    fun widgetTapStartsCaptureAndReturnsToLauncher() {
+        val app = context.giga
+        app.ready.value = true
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        val host = org.robolectric.Shadows.shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
+        val id = host.createWidget(RecorderWidget::class.java, R.layout.widget_compact)
+        val view = host.getViewFor(id)
+        assertTrue(view.findViewById<android.view.View>(R.id.primary_action).performClick())
+        val launch = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
+        val activity = org.robolectric.Robolectric.buildActivity(WidgetCaptureActivity::class.java, launch).setup()
+        val capture = org.robolectric.Shadows.shadowOf(app).nextStartedService
+        assertEquals(CaptureService::class.java.name, capture.component!!.className)
+        assertNotNull(app.session.value)
+        val controller = org.robolectric.Robolectric.buildService(CaptureService::class.java).create()
+        controller.get().onStartCommand(capture, 0, 1)
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        main.idleFor(java.time.Duration.ofMillis(510))
+        assertTrue(activity.get().isFinishing)
+        val timer = view.findViewById<android.widget.TextView>(R.id.status)
+        val stop = view.findViewById<android.view.View>(R.id.primary_action)
+        val toggle = view.findViewById<android.view.View>(R.id.second_action)
+        fun refresh() = main.idleFor(java.time.Duration.ofMillis(120))
+        assertEquals("01:05", timer.text.toString())
+        assertEquals(context.getString(R.string.recording_stop_only), stop.contentDescription)
+        assertEquals(android.view.View.VISIBLE, toggle.visibility)
+        assertTrue(toggle.performClick())
+        main.idle()
+        refresh()
+        assertEquals(context.getString(R.string.bg_resume), toggle.contentDescription)
+        assertTrue(toggle.performClick())
+        main.idle()
+        refresh()
+        assertEquals(context.getString(R.string.bg_pause), toggle.contentDescription)
+        // Same callback as the in-app button: resume on the other surface.
+        app.recording.pause(true)
+        refresh()
+        assertEquals(context.getString(R.string.bg_resume), toggle.contentDescription)
+        assertTrue(toggle.performClick())
+        refresh()
+        assertFalse((app.recording.state.value as dev.dubr1k.gigaam.recording.RecordingState.Recording).paused)
+        assertEquals(capture.getStringExtra("session"), app.session.value)
+        assertTrue(stop.performClick())
+        main.idle()
+        assertFalse(app.recording.state.value is dev.dubr1k.gigaam.recording.RecordingState.Recording)
+        controller.destroy()
+    }
+
+    @Test fun dismissingRecorderFailureRestoresWidget() {
+        val app = context.giga
+        val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val host = org.robolectric.Shadows.shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
+        val id = host.createWidget(RecorderWidget::class.java, R.layout.widget_compact)
+        fun label() = host.getViewFor(id).findViewById<android.view.View>(R.id.primary_action).contentDescription
+        app.recording.reportError("microphone")
+        main.idle()
+        app.refreshSurfaces()
+        assertEquals(context.getString(R.string.bg_open), label())
+        app.recording.dismissError()
+        main.idle()
+        assertEquals(context.getString(R.string.bg_record), label())
+    }
     class AudioApp : GigaApplication() {
         override fun recorder() = object : dev.dubr1k.gigaam.audio.Recorder {
             private lateinit var file: java.io.File
@@ -76,8 +139,8 @@ class BackgroundTest {
             }
             override fun stop() = file
             override fun cancel() { file.delete() }
-            override val seconds = 0.1
-            override val level = 0f
+            override val seconds = 65.0
+            override val level = 0.64f
             override val isRecording = true
         }
     }

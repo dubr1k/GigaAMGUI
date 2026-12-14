@@ -55,7 +55,7 @@ internal data class Display(val title: String, val detail: String = "", val perc
 
 internal fun Context.display(): Display {
     val app = giga
-    if (app.session.value == null) return Display(getString(if (app.recovery.value != null) R.string.bg_interrupted else R.string.bg_ready))
+    if (app.session.value == null) return Display(getString(if (app.recovery.value != null) R.string.bg_interrupted else R.string.bg_brand))
     if (app.capturing) {
         val state = app.recording.state.value as? RecordingState.Recording
         return Display(getString(if (state?.paused == true) R.string.bg_paused else R.string.recording_live),
@@ -138,7 +138,7 @@ abstract class WorkService : Service() {
                 if (current != previous) {
                     runCatching { manager.notify(number, notification(current)) }
                     if (previous == null || previous?.title != current.title) giga.refreshSurfaces()
-                    else runCatching { StudioWidget.refresh(this@WorkService) }
+                    else if (!mic) runCatching { StudioWidget.refresh(this@WorkService) }
                     previous = current
                 }
                 delay(1000)
@@ -222,9 +222,29 @@ abstract class WorkService : Service() {
 
 class CaptureService : WorkService() {
     override fun begin() {
+        giga.trace.reset()
         giga.recording.start()
+        // Sample actual peaks at the recorder cadence. Only redraw a visible home screen
+        // at a bounded rate; never stream audio samples or allocate on the audio thread.
+        scope.launch {
+            val power = getSystemService(PowerManager::class.java)!!
+            var lastPause: Boolean? = null
+            var ticks = 0
+            while (isActive) {
+                val state = giga.recording.state.value as? RecordingState.Recording ?: break
+                val transition = lastPause != state.paused
+                if (!state.paused && power.isInteractive) giga.trace.append(state.level)
+                if (transition || (!state.paused && power.isInteractive && ++ticks >= 4)) {
+                    runCatching { StudioWidget.refresh(this@CaptureService) }
+                    ticks = 0
+                }
+                lastPause = state.paused
+                delay(100)
+            }
+        }
         scope.launch {
             giga.recording.state.first { it !is RecordingState.Recording && it !is RecordingState.Stopping }
+            giga.trace.reset()
             finishWork()
         }
     }

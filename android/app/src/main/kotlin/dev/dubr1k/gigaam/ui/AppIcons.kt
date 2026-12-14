@@ -21,6 +21,8 @@ internal object AppIcons {
         )
     }
 
+    val Pause: ImageVector by lazy { icon("Pause", "M6,5h4v14H6zM14,5h4v14h-4z") }
+    val Resume: ImageVector by lazy { icon("Resume", "M7,4L20,12L7,20Z") }
     val Stop: ImageVector by lazy { icon("Stop", "M6,6h12v12H6z") }
 
     val FolderOpen: ImageVector by lazy {

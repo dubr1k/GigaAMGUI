@@ -141,24 +141,28 @@ private fun RecordingContent(
     onCancel: () -> Unit,
     onPauseRecording: (Boolean) -> Unit,
 ) {
-    // Мигающая точка — привычный знак «идёт запись».
-    val pulse by rememberInfiniteTransition(label = "rec-dot").animateFloat(
-        initialValue = 1f,
-        targetValue = 0.25f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 800), RepeatMode.Reverse),
-        label = "rec-dot-alpha",
-    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(
-            Modifier
-                .size(10.dp)
-                .alpha(pulse)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.error),
-        )
+        if (state.paused) {
+            Icon(AppIcons.Pause, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        } else {
+            // Мигающая точка — привычный знак «идёт запись».
+            val pulse by rememberInfiniteTransition(label = "rec-dot").animateFloat(
+                initialValue = 1f,
+                targetValue = 0.25f,
+                animationSpec = infiniteRepeatable(tween(durationMillis = 800), RepeatMode.Reverse),
+                label = "rec-dot-alpha",
+            )
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .alpha(pulse)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error),
+            )
+        }
         Text(
             text = stringResource(if (state.paused) R.string.bg_paused else R.string.recording_live),
             style = MaterialTheme.typography.titleMedium,
@@ -184,11 +188,15 @@ private fun RecordingContent(
         modifier = Modifier.fillMaxWidth(),
     )
     LevelMeter(state.level)
-    OutlinedButton(onClick = { onPauseRecording(!state.paused) }, modifier = Modifier.fillMaxWidth()) {
+    Button(
+        onClick = { onPauseRecording(!state.paused) },
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+    ) {
+        Icon(if (state.paused) AppIcons.Resume else AppIcons.Pause, contentDescription = null)
+        Spacer(Modifier.width(ButtonDefaults.IconSpacing))
         Text(stringResource(if (state.paused) R.string.bg_resume else R.string.bg_pause))
     }
-    Spacer(Modifier.height(8.dp))
-    Button(
+    OutlinedButton(
         onClick = onStop,
         modifier = Modifier
             .fillMaxWidth()

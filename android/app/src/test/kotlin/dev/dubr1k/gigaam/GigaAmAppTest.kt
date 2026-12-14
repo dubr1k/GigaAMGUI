@@ -274,6 +274,7 @@ class GigaAmAppTest {
 
     @Test
     fun recordingScreenShowsTimerAndStopsRecording() {
+        val paused = androidx.compose.runtime.mutableStateOf(false)
         var stopped = 0
         var transcribed = 0
         var cancelled = 0
@@ -289,7 +290,8 @@ class GigaAmAppTest {
                     onExport = {},
                     onCloseRecord = {},
                     onReset = {},
-                    recording = RecordingState.Recording(fileName = "rec.wav", seconds = 67.0, level = 0.5f),
+                    recording = RecordingState.Recording(fileName = "rec.wav", seconds = 67.0, level = 0.5f, paused = paused.value),
+                    onPauseRecording = { paused.value = it },
                     onStopRecording = { stopped += 1 },
                     onStopAndTranscribe = { transcribed += 1 },
                     onCancelRecording = { cancelled += 1 },
@@ -299,6 +301,11 @@ class GigaAmAppTest {
 
         compose.onNodeWithText("1:07").assertIsDisplayed()
         compose.onNodeWithTag(RECORD_LEVEL_TAG).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.bg_pause)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(context.getString(R.string.bg_paused)).assertIsDisplayed()
+        compose.onNodeWithText("1:07").assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.bg_resume)).assertIsDisplayed().performClick()
+        compose.onNodeWithText(context.getString(R.string.recording_live)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.recording_stop_only)).performClick()
         assertEquals(1, stopped)
         assertEquals(0, transcribed)

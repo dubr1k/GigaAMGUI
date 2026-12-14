@@ -53,6 +53,7 @@ open class RecordingViewModel(
     private val store: RecordingStore,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val nameFor: (Long) -> String = { millis -> "${stamp(millis)}.wav" },
+    private val onErrorDismissed: () -> Unit = {},
     private val now: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
@@ -172,7 +173,10 @@ open class RecordingViewModel(
     }
 
     fun dismissError() {
-        if (_state.value is RecordingState.Failed) _state.value = RecordingState.Idle
+        if (_state.value is RecordingState.Failed) {
+            _state.value = RecordingState.Idle
+            onErrorDismissed()
+        }
     }
 
     override fun onCleared() {
