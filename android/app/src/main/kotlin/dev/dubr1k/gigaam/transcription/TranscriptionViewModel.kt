@@ -129,6 +129,73 @@ open class TranscriptionViewModel(
     private val _records = MutableStateFlow<List<HistoryRecord>>(emptyList())
     val records: StateFlow<List<HistoryRecord>> = _records.asStateFlow()
 
+    data class Edit(val original: HistoryRecord, val changes: Map<Int, TranscriptSegment> = emptyMap(),
+        val saving: Boolean = false, val failed: Boolean = false) {
+        fun row(index: Int) = changes[index] ?: original.segments[index]
+        val canSave get() = !saving && changes.isNotEmpty() && changes.values.none { it.text.isBlank() }
+    }
+
+    private val _edit = MutableStateFlow<Edit?>(null)
+    val edit = _edit.asStateFlow()
+
+    fun beginEdit() {
+        if (running || _edit.value != null) return
+        val done = _state.value as? TranscriptionState.Done
+        val record = _opened.value ?: _records.value.firstOrNull {
+            it.id == lastResultId && done != null && !done.journalFailed && it.segments == done.transcript.segments
+        } ?: return
+        if (record.segments.isNotEmpty()) _edit.value = Edit(record)
+    }
+
+    fun changeRow(index: Int, text: String?, speaker: String?) {
+        val draft = _edit.value ?: return
+        if (draft.saving) return
+        val source = draft.original.segments.getOrNull(index) ?: return
+        val current = draft.row(index)
+        val row = when {
+            text == null && speaker == null -> source
+            else -> current.copy(
+                text = text ?: current.text,
+                speaker = if (speaker == null) current.speaker else speaker.lineSequence().joinToString(" ").ifEmpty { null },
+            )
+        }
+        val changes = if (row == source) draft.changes - index else draft.changes + (index to row)
+        _edit.value = draft.copy(changes = changes, failed = false)
+    }
+
+    fun discardEdit() {
+        if (_edit.value?.saving == false) _edit.value = null
+    }
+
+    fun saveEdit() {
+        val draft = _edit.value ?: return
+        val store = history ?: return
+        if (!draft.canSave || running) return
+        val original = draft.original
+        _edit.value = draft.copy(saving = true)
+        viewModelScope.launch {
+            try {
+                val updated = withContext(io) {
+                    check(store.load(original.id) == original)
+                    val rows = original.segments.toMutableList()
+                    for ((i, row) in draft.changes) {
+                        rows[i] = row.copy(text = row.text.trim(), speaker = row.speaker?.trim()?.ifBlank { null })
+                    }
+                    original.copy(segments = rows).also { store.save(it) }
+                }
+                _records.value = _records.value.map { if (it.id == updated.id) updated else it }
+                if (_opened.value?.id == updated.id) _opened.value = updated
+                val done = _state.value as? TranscriptionState.Done
+                if (done != null && lastResultId == updated.id) _state.value = done.copy(transcript = updated.toTranscript())
+                _edit.value = null
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _edit.value = draft.copy(failed = true)
+            }
+        }
+    }
+
     private val _opened = MutableStateFlow<HistoryRecord?>(null)
     val opened: StateFlow<HistoryRecord?> = _opened.asStateFlow()
 

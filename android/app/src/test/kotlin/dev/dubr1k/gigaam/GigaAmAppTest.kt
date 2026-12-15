@@ -1,6 +1,10 @@
 package dev.dubr1k.gigaam
 
 import android.content.Context
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertIsNotEnabled
+import dev.dubr1k.gigaam.transcription.TranscriptionViewModel
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -99,6 +103,40 @@ class GigaAmAppTest {
         compose.onNodeWithText(context.getString(R.string.progress_percent, 25)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.queue_position, 2, 3)).assertIsDisplayed()
         compose.onNodeWithText("реплика").assertIsDisplayed()
+    }
+
+    @Test fun journalHasEditAction() {
+        val record = dev.dubr1k.gigaam.core.history.HistoryRecord("one", "test.m4a", 1, 2.0,
+            listOf(TranscriptSegment(0.0, 2.0, "Неверно", "А")))
+        val path = java.nio.file.Files.createTempDirectory("edit-journal").toFile()
+        val store = dev.dubr1k.gigaam.core.history.HistoryStore(path)
+        store.save(record)
+        val vm = TranscriptionViewModel(history = store, io = kotlinx.coroutines.Dispatchers.Main.immediate,
+            decode = { error("decode") }, jobModel = { error("model") }, transcribe = { _, _, _ -> error("ASR") })
+        vm.openRecord(record.id)
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                val draft = vm.edit.collectAsState().value
+                if (draft != null) dev.dubr1k.gigaam.ui.TranscriptEditor(draft, vm::changeRow, vm::saveEdit, vm::discardEdit)
+                else GigaAmApp(TranscriptionState.Empty, vm.records.collectAsState().value, vm.opened.collectAsState().value,
+                    {}, {}, {}, {}, {}, {}, onEdit = vm::beginEdit)
+            }
+        }
+        compose.onNodeWithTag("edit-transcript").assertIsDisplayed().performClick()
+        val field = compose.onNodeWithTag("edit-text-0")
+        field.performTextReplacement(" ")
+        compose.onNodeWithTag("edit-save").assertIsNotEnabled()
+        compose.onNodeWithText(context.getString(R.string.edit_reset)).performClick()
+        compose.onNodeWithText("Неверно").assertIsDisplayed()
+        field.performTextReplacement("Верно.")
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).performClick()
+        compose.onNodeWithText(context.getString(R.string.edit_continue)).performClick()
+        compose.onNodeWithTag("edit-speaker-0").performTextReplacement("Ирина")
+        compose.onNodeWithTag("edit-save").performClick()
+        compose.onNodeWithText("Верно.").assertIsDisplayed()
+        compose.onNodeWithText("Ирина").assertIsDisplayed()
+        assertEquals(record.copy(segments = listOf(TranscriptSegment(0.0, 2.0, "Верно.", "Ирина"))), store.load("one"))
+        path.deleteRecursively()
     }
 
     @Test fun consecutiveSpeakerUsesOneRow() {

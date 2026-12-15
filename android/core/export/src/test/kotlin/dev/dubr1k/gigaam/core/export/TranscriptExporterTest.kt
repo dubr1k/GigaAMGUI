@@ -11,6 +11,15 @@ import org.junit.Test
  * такой же» SRT с точкой вместо запятой ломается молча.
  */
 class TranscriptExporterTest {
+    @Test fun editedParagraphsStayInOneCue() {
+        val t = Transcript(listOf(TranscriptSegment(0.0, 3.0, "Раз.\r\n  \r\nДва.\n\nТри.", "Иван")), 3.0)
+        for (format in listOf(ExportFormat.SRT, ExportFormat.VTT)) {
+            val cue = TranscriptExporter.render(t, format, "test").substringAfter("-->").trim()
+            assertTrue(cue.endsWith("Раз.\nДва.\nТри."))
+        }
+        assertTrue(TranscriptExporter.render(t, ExportFormat.TXT, "test").contains("\n\nТри."))
+    }
+
     @Test fun consecutiveVoiceIsOneReplyButSubtitlesKeepCues() {
         val t = Transcript(listOf(
             TranscriptSegment(0.0, 1.0, "Один.", "A"),

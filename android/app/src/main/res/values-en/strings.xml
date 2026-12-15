@@ -114,4 +114,16 @@
     <string name="queue_empty">Add at least one file</string>
     <string name="queue_single">Selected file</string>
     <string name="queue_remove">Remove from queue: %1$d. %2$s</string>
+    <string name="edit_transcript">Edit transcript</string>
+    <string name="edit_discard_title">Discard changes?</string>
+    <string name="edit_discard">Discard</string>
+    <string name="edit_continue">Keep editing</string>
+    <string name="edit_save">Save</string>
+    <string name="edit_saving">Saving…</string>
+    <string name="edit_failed">Could not save. Your changes are still in the editor.</string>
+    <string name="edit_hint">Edit the words or speaker in each segment. Timestamps stay unchanged.</string>
+    <string name="edit_reset">Reset</string>
+    <string name="edit_voice">Speaker (optional)</string>
+    <string name="edit_words">Text</string>
+    <string name="edit_blank">Enter text or reset your change.</string>
 </resources>

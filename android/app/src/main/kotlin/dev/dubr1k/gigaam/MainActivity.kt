@@ -180,6 +180,14 @@ class MainActivity : ComponentActivity() {
                             },
                         )
                     }
+                    val editing by transcriptionViewModel.edit.collectAsStateWithLifecycle()
+                    if (editing != null && active == null && recording is RecordingState.Idle) {
+                        dev.dubr1k.gigaam.ui.TranscriptEditor(
+                            checkNotNull(editing), transcriptionViewModel::changeRow,
+                            transcriptionViewModel::saveEdit, transcriptionViewModel::discardEdit,
+                        )
+                        return@Surface
+                    }
                     LaunchedEffect(handoff, active, resumed) {
                         val audio = handoff
                         if (audio != null && active == null && resumed) {
@@ -364,6 +372,7 @@ class MainActivity : ComponentActivity() {
                         },
                         opened = opened,
                         onPickFile = { picker.launch(arrayOf("audio/*", "video/*")) },
+                        onEdit = transcriptionViewModel::beginEdit,
                         onOpenModels = { modelsOpen = true },
                         onBack = {
                             when (val action = backAction(modelsOpen, recording, opened != null, state)) {

@@ -89,6 +89,34 @@ class TranscriptionViewModelTest {
         QueuedFile(Uri.parse("file:///$index"), name)
     }
 
+    @Test fun editFreshResultAndRejectStaleSave() = runTest(dispatcher) {
+        val vm = viewModel(mapOf("file:///0" to clip())) { _, _ -> transcript("Раз", "Два") }
+        vm.start(queue("meeting.wav"))
+        vm.confirmWithoutSpeakers()
+        advanceUntilIdle()
+        val before = history.list().single()
+        vm.beginEdit()
+        vm.changeRow(1, null, "Иван")
+        vm.changeRow(1, "Три", null)
+        assertEquals("Иван", vm.edit.value?.row(1)?.speaker)
+        vm.saveEdit()
+        advanceUntilIdle()
+        val expected = before.copy(segments = listOf(before.segments[0], before.segments[1].copy(text = "Три", speaker = "Иван")))
+        assertEquals(expected, history.list().single())
+        assertEquals(expected.toTranscript(), vm.currentTranscript()?.second)
+        assertEquals(expected, vm.records.value.single())
+        vm.openRecord(before.id)
+        vm.beginEdit()
+        vm.changeRow(0, "Черновик", null)
+        history.save(before)
+        vm.saveEdit()
+        advanceUntilIdle()
+        assertTrue(checkNotNull(vm.edit.value).failed)
+        assertEquals("Черновик", vm.edit.value?.row(0)?.text)
+        vm.discardEdit()
+        assertEquals(before, history.list().single())
+    }
+
     @Test fun tinyChoicesAreScopedToOneQueueAndSurviveRecovery() = runTest(dispatcher) {
         var model = JobModel(ModelCatalog.tinyAsr, "ru")
         val vm = TranscriptionViewModel(jobModel = { model }, decode = { error("unexpected decode") },

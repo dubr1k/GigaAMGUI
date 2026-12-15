@@ -94,6 +94,9 @@ object TranscriptExporter {
         return lines.joinToString("\n")
     }
 
+    // Пустая строка завершает блок SRT/VTT даже внутри отредактированной реплики.
+    private fun cueText(text: String) = text.trim().lineSequence().filterNot { it.isBlank() }.joinToString("\n")
+
     private fun srt(transcript: Transcript): String {
         val lines = mutableListOf<String>()
         var index = 1
@@ -108,7 +111,7 @@ object TranscriptExporter {
                 ""
             }
             currentSpeaker = segment.speaker
-            lines += "$label${segment.text.trim()}"
+            lines += "$label${cueText(segment.text)}"
             lines += ""
             index++
         }
@@ -120,7 +123,7 @@ object TranscriptExporter {
         for (segment in transcript.segments) {
             if (segment.text.isBlank()) continue
             lines += "${subtitleTimestamp(segment.startSeconds, '.')} --> ${subtitleTimestamp(segment.endSeconds, '.')}"
-            val text = segment.text.trim()
+            val text = cueText(segment.text)
             lines += if (segment.speaker != null) "<v ${segment.speaker}>$text" else text
             lines += ""
         }

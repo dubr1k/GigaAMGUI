@@ -114,4 +114,16 @@
     <string name="queue_empty">Добавьте хотя бы один файл</string>
     <string name="queue_single">Выбранный файл</string>
     <string name="queue_remove">Убрать из очереди: %1$d. %2$s</string>
+    <string name="edit_transcript">Изменить расшифровку</string>
+    <string name="edit_discard_title">Выйти без сохранения?</string>
+    <string name="edit_discard">Не сохранять</string>
+    <string name="edit_continue">Продолжить правку</string>
+    <string name="edit_save">Сохранить</string>
+    <string name="edit_saving">Сохраняю…</string>
+    <string name="edit_failed">Не удалось сохранить. Правки остались в редакторе.</string>
+    <string name="edit_hint">Исправьте текст или имя спикера в нужном фрагменте. Таймкоды не изменятся.</string>
+    <string name="edit_reset">Сбросить</string>
+    <string name="edit_voice">Спикер (необязательно)</string>
+    <string name="edit_words">Текст</string>
+    <string name="edit_blank">Введите текст или сбросьте правку.</string>
 </resources>

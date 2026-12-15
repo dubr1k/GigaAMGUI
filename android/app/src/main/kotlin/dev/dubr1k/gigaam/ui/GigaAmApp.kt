@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.CardDefaults
@@ -115,6 +116,7 @@ fun GigaAmApp(
     onDynamicChange: (Boolean) -> Unit = {},
     streaming: Boolean = true,
     onStreamingChange: (Boolean) -> Unit = {},
+    onEdit: () -> Unit = {},
     onOpenModels: () -> Unit = {},
     onRecord: () -> Unit = {},
     onStopRecording: () -> Unit = {},
@@ -238,6 +240,13 @@ fun GigaAmApp(
                 actions = {
                     // Значки вместо надписей: «Модели» и «Aa» занимали полпанели
                     // и на крупном шрифте теснили заголовок.
+                    val editable = opened?.segments?.isNotEmpty() ?: (state is TranscriptionState.Done &&
+                        !state.journalFailed && state.transcript.segments.isNotEmpty())
+                    if (editable && recording is RecordingState.Idle) {
+                        IconButton(onClick = onEdit, modifier = Modifier.testTag("edit-transcript")) {
+                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_transcript))
+                        }
+                    }
                     IconButton(onClick = onOpenModels) {
                         Icon(AppIcons.Memory, contentDescription = stringResource(R.string.action_models))
                     }
@@ -941,7 +950,7 @@ private fun SegmentRow(segment: TranscriptSegment, speakerColor: Color?) {
     }
 }
 
-private fun formatTime(seconds: Double): String {
+internal fun formatTime(seconds: Double): String {
     val total = seconds.toInt().coerceAtLeast(0)
     return "%d:%02d".format(total / 60, total % 60)
 }
