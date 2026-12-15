@@ -215,7 +215,7 @@ private fun RecordCard(
                         R.string.record_meta,
                         formatDate(record.createdAtMillis, locale),
                         formatDuration(record.durationSeconds),
-                        record.segments.count { it.text.isNotBlank() },
+                        androidx.compose.runtime.remember(record) { record.toTranscript().replies().size },
                     ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

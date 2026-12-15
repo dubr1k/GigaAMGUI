@@ -101,6 +101,18 @@ class GigaAmAppTest {
         compose.onNodeWithText("реплика").assertIsDisplayed()
     }
 
+    @Test fun consecutiveSpeakerUsesOneRow() {
+        val transcript = Transcript(listOf(
+            TranscriptSegment(0.0, 1.0, "Раз.", "Спикер 1"),
+            TranscriptSegment(1.0, 2.0, "Два.", "Спикер 1"),
+            TranscriptSegment(5.0, 6.0, "Три.", "Спикер 1"),
+        ), 6.0)
+        setState(TranscriptionState.Done("test.m4a", transcript, "GigaAM"))
+        compose.onNodeWithText("Раз. Два. Три.").assertIsDisplayed()
+        compose.onNodeWithText("Спикер 1").assertIsDisplayed()
+        compose.onNodeWithText("0:00 — 0:06").assertIsDisplayed()
+    }
+
     @Test
     fun doneStateShowsSegmentsWithTimecodes() {
         val transcript = Transcript(

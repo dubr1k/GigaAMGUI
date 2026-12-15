@@ -673,6 +673,7 @@ private fun ResultContent(
     val copiedMessage = stringResource(R.string.copied_to_clipboard)
     var exportMenu by remember { mutableStateOf(false) }
     val speakerColors = speakerColors(transcript)
+    val replies = remember(transcript) { transcript.replies() }
 
     Column(modifier = modifier.fillMaxSize()) {
         // Шапка: имя файла и одна-две строки сведений, затем одна полоса
@@ -693,7 +694,7 @@ private fun ResultContent(
             Text(
                 text = stringResource(
                     R.string.result_summary,
-                    transcript.segments.count { it.text.isNotBlank() },
+                    replies.size,
                     (transcript.durationSeconds / 60).toInt(),
                     transcript.durationSeconds.toInt() % 60,
                 ),
@@ -776,7 +777,7 @@ private fun ResultContent(
         }
         HorizontalDivider()
 
-        if (transcript.segments.isEmpty()) {
+        if (replies.isEmpty()) {
             Text(
                 text = stringResource(R.string.result_empty),
                 style = MaterialTheme.typography.bodyMedium,
@@ -788,7 +789,7 @@ private fun ResultContent(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                items(transcript.segments) { segment ->
+                items(replies) { segment ->
                     SegmentRow(segment, segment.speaker?.let { speakerColors[it] })
                 }
             }

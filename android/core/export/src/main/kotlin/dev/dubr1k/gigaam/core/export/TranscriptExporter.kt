@@ -36,8 +36,9 @@ object TranscriptExporter {
     }
 
     private fun plainText(transcript: Transcript, withTimecodes: Boolean, withSpeakers: Boolean): String {
-        if (!withTimecodes) return paragraphs(transcript.segments, withSpeakers)
-        return transcript.segments.asSequence().filter { it.text.isNotBlank() }.joinToString("\n") { segment ->
+        val rows = if (withSpeakers) transcript.replies() else transcript.segments
+        if (!withTimecodes) return paragraphs(rows, withSpeakers)
+        return rows.asSequence().filter { it.text.isNotBlank() }.joinToString("\n") { segment ->
             val speaker = segment.speaker
             val label = if (withSpeakers && !speaker.isNullOrBlank()) "$speaker: " else ""
             "[${timestamp(segment.startSeconds)} - ${timestamp(segment.endSeconds)}] $label${segment.text}"
@@ -79,15 +80,14 @@ object TranscriptExporter {
             "",
         )
         var currentSpeaker: String? = null
-        for (segment in transcript.segments) {
-            if (segment.text.isBlank()) continue
+        for (segment in transcript.replies()) {
             val speaker = segment.speaker
             if (speaker != null && speaker != currentSpeaker) {
                 lines += ""
                 lines += "### $speaker"
                 lines += ""
-                currentSpeaker = speaker
             }
+            currentSpeaker = speaker
             val time = "`${timestamp(segment.startSeconds)} - ${timestamp(segment.endSeconds)}`"
             lines += "- $time ${segment.text.trim()}"
         }
@@ -103,11 +103,11 @@ object TranscriptExporter {
             lines += index.toString()
             lines += "${subtitleTimestamp(segment.startSeconds, ',')} --> ${subtitleTimestamp(segment.endSeconds, ',')}"
             val label = if (segment.speaker != null && segment.speaker != currentSpeaker) {
-                currentSpeaker = segment.speaker
                 "${segment.speaker}: "
             } else {
                 ""
             }
+            currentSpeaker = segment.speaker
             lines += "$label${segment.text.trim()}"
             lines += ""
             index++

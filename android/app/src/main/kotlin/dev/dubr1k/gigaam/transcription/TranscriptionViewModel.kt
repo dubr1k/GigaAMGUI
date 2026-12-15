@@ -427,7 +427,7 @@ open class TranscriptionViewModel(
     }
 
     /** Сколько фрагментов в записи — для строки журнала. */
-    fun segmentCount(record: HistoryRecord): Int = record.segments.count { it.text.isNotBlank() }
+    fun segmentCount(record: HistoryRecord): Int = record.toTranscript().replies().size
 
     /** Первая строка текста — предпросмотр записи в списке. */
     fun preview(record: HistoryRecord, limit: Int = 90): String {

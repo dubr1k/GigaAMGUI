@@ -11,6 +11,24 @@ import org.junit.Test
  * такой же» SRT с точкой вместо запятой ломается молча.
  */
 class TranscriptExporterTest {
+    @Test fun consecutiveVoiceIsOneReplyButSubtitlesKeepCues() {
+        val t = Transcript(listOf(
+            TranscriptSegment(0.0, 1.0, "Один.", "A"),
+            TranscriptSegment(5.0, 6.0, "Два.", "A"),
+            TranscriptSegment(6.0, 7.0, "Три.", "A"),
+            TranscriptSegment(7.0, 8.0, "Да.", "B"),
+            TranscriptSegment(8.0, 9.0, "Снова.", "A"),
+            TranscriptSegment(9.0, 10.0, "Кто?"),
+            TranscriptSegment(10.0, 11.0, "Я.", "A"),
+        ), 11.0)
+        fun render(format: ExportFormat) = TranscriptExporter.render(t, format, "test")
+        assertEquals("A: Один. Два. Три.\n\nB: Да.\n\nA: Снова.\n\nКто?\n\nA: Я.", render(ExportFormat.TXT_DIARIZE))
+        assertEquals("[00:00 - 00:07] A: Один. Два. Три.", render(ExportFormat.TXT_DIARIZE_TIMECODES).lines().first())
+        assertTrue(render(ExportFormat.MARKDOWN).contains("Один. Два. Три."))
+        for (format in listOf(ExportFormat.SRT, ExportFormat.VTT)) assertEquals(7, render(format).lines().count { "-->" in it })
+        assertTrue(render(ExportFormat.SRT).contains("A: Я."))
+    }
+
 
     private val transcript = Transcript(
         segments = listOf(
