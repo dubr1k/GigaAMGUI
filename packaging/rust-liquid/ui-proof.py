@@ -30,6 +30,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
+WESPEAKER_SHA256 = "3955447b0499dc9e0a4541a895df08b03c69098eba4e56c02b5603e9f7f4fcbb"
 COMMUNITY_ASSETS = (
     ("export.json", "export.json", 2882, "99cf740b8093e4a4c7491fcfdd389887941a470ac651887694384940a2dea7ad"),
     ("plda.json", "plda.json", 983502, "8cadc0a017fce6e9fc9f1802b40b7a2a367889ec6f6e01b31f7b5b5adeead17a"),
@@ -609,6 +610,20 @@ def _require_empty_model_root(data_dir):
     return root
 
 
+def verify_wespeaker_model(models):
+    shared = models / "wespeaker"
+    speaker_model = shared / "wespeaker_resnet34.onnx"
+    if (shared.is_symlink() or (hasattr(shared, "is_junction") and shared.is_junction())
+            or speaker_model.is_symlink() or not speaker_model.is_file()):
+        raise RuntimeError(f"WeSpeaker model was not installed at {speaker_model}")
+    digest = hashlib.sha256()
+    with speaker_model.open("rb") as source:
+        for block in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != WESPEAKER_SHA256:
+        raise RuntimeError("WeSpeaker model SHA-256 mismatch")
+
+
 def verify_community_assets(directory, assets):
     """Check the independently pinned files and reject extra or linked entries."""
     tract = directory / "tract"
@@ -937,15 +952,7 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                 require_numbered_speakers(saved, "Community-1")
             if wespeaker:
                 require_numbered_speakers(saved, "WeSpeaker")
-                speaker_model = community_directory.parent / model / "wespeaker_resnet34.onnx"
-                if speaker_model.is_symlink() or not speaker_model.is_file():
-                    raise RuntimeError(f"WeSpeaker model was not installed at {speaker_model}")
-                digest = hashlib.sha256()
-                with speaker_model.open("rb") as source:
-                    for block in iter(lambda: source.read(1024 * 1024), b""):
-                        digest.update(block)
-                if digest.hexdigest() != "3955447b0499dc9e0a4541a895df08b03c69098eba4e56c02b5603e9f7f4fcbb":
-                    raise RuntimeError("WeSpeaker model SHA-256 mismatch")
+                verify_wespeaker_model(community_directory.parent)
                 if community_directory.exists() or community_directory.is_symlink():
                     raise RuntimeError("WeSpeaker selection unexpectedly installed Community-1")
                 print("Verified WeSpeaker model SHA-256 and two numbered speakers; Community-1 was not installed.", flush=True)

@@ -282,6 +282,28 @@ def scratch_dirs(cache):
     return list(cache.rglob("gigaam-private-*")) if cache.exists() else []
 
 
+def wait_for_cancellation(driver):
+    # A reset after the click must never cause us to send a second click.
+    resets = 0
+
+    def acknowledged():
+        nonlocal resets
+        try:
+            if not driver.state("#start-processing", "enabled"):
+                return False
+            status = driver.text("#progress-status")
+            if "отмен" not in status.lower() or driver.state('[data-page="result"]', "displayed"):
+                raise RuntimeError(f"Cancellation was not acknowledged: {status}")
+            return True
+        except (http.client.RemoteDisconnected, ConnectionResetError) as error:
+            resets += 1
+            if resets > 5:
+                raise RuntimeError("WebDriver connection repeatedly reset after cancellation") from error
+            return False
+
+    UI.wait_for("cancelled job to finish", acknowledged, 120, interval=0.5)
+
+
 def run_proof(app, sources, app_data, diagnostics, timeout):
     UI.check_display()
     if not app.is_file() or not sources.is_file() or not app_data.is_dir():
@@ -384,10 +406,7 @@ def run_proof(app, sources, app_data, diagnostics, timeout):
                 return state["cancel"]
             UI.wait_for("real private scratch and an enabled cancel button", cancellable_scratch, min(timeout, 600), interval=0.5)
             driver.click("#cancel-processing")
-            UI.wait_for("cancelled job to finish", lambda: driver.state("#start-processing", "enabled"), 120)
-            status = driver.text("#progress-status")
-            if "отмен" not in status.lower() or driver.state('[data-page="result"]', "displayed"):
-                raise RuntimeError(f"Cancellation was not acknowledged: {status}")
+            wait_for_cancellation(driver)
             if list(output.iterdir()) or scratch_dirs(cache):
                 raise RuntimeError("Cancellation left output or private scratch behind")
 

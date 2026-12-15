@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib.util
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -15,6 +16,55 @@ if SPEC is None or SPEC.loader is None:
     raise ImportError("Cannot load the long UI proof")
 proof = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(proof)
+
+
+def test_wespeaker_proof_uses_verified_shared_model_not_legacy_copy(tmp_path, monkeypatch):
+    good = b"verified fixture"
+    monkeypatch.setattr(proof.UI, "WESPEAKER_SHA256", hashlib.sha256(good).hexdigest())
+    models = proof.UI._community_bundle_directory(tmp_path).parent
+    legacy = models / "multilingual_v2_rnnt" / "wespeaker_resnet34.onnx"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(good)
+    with pytest.raises(RuntimeError, match="not installed"):
+        proof.UI.verify_wespeaker_model(models)
+    shared = models / "wespeaker" / legacy.name
+    shared.parent.mkdir()
+    shared.write_bytes(good)
+    proof.UI.verify_wespeaker_model(models)
+    shared.write_bytes(b"corrupt")
+    with pytest.raises(RuntimeError, match="SHA-256 mismatch"):
+        proof.UI.verify_wespeaker_model(models)
+
+
+def test_cancel_probe_retries_reads_only(monkeypatch):
+    monkeypatch.setattr(proof.UI.time, "sleep", lambda _: None)
+    driver = Mock()
+    driver.state.side_effect = [proof.http.client.RemoteDisconnected(), False, True, True, False]
+    driver.text.side_effect = [ConnectionResetError(), "Отменено"]
+    proof.wait_for_cancellation(driver)
+    assert driver.state.call_count == 5
+    assert driver.text.call_count == 2
+    driver.click.assert_not_called()
+
+
+def test_cancel_probe_stops_on_repeated_resets(monkeypatch):
+    monkeypatch.setattr(proof.UI.time, "sleep", lambda _: None)
+    driver = Mock()
+    driver.state.side_effect = ConnectionResetError()
+    with pytest.raises(RuntimeError, match="repeatedly reset"):
+        proof.wait_for_cancellation(driver)
+    assert driver.state.call_count == 6
+    driver.click.assert_not_called()
+
+
+@pytest.mark.parametrize("status,shown", [("Готово", False), ("Отменено", True)])
+def test_cancel_probe_requires_acknowledgement_without_result(status, shown):
+    driver = Mock()
+    driver.state.side_effect = [True, shown]
+    driver.text.return_value = status
+    with pytest.raises(RuntimeError, match="not acknowledged"):
+        proof.wait_for_cancellation(driver)
+    driver.click.assert_not_called()
 
 
 def test_community_bundle_proof_stages_only_local_assets(tmp_path):
