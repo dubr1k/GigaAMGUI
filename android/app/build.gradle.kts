@@ -8,24 +8,23 @@ plugins {
 android {
     namespace = "dev.dubr1k.gigaam"
     compileSdk = 36
+    ndkVersion = "27.3.13750724"
+    sourceSets["main"].assets.directories.add("../../licenses")
 
     defaultConfig {
         applicationId = "dev.dubr1k.gigaam"
-        manifestPlaceholders["appLabel"] = "@string/app_name"
-        if (providers.gradleProperty("gigaamPreview").orNull == "true") {
-            applicationIdSuffix = ".preview"
-            manifestPlaceholders["appLabel"] = "GigaAM Preview"
-        }
         minSdk = 28
         targetSdk = 36
-        versionCode = 3070900
-        versionName = "3.7.9"
+        versionCode = 3080000
+        versionName = "3.8.0"
+    }
 
-        // Приложение собирается только под arm64: x86_64-библиотеки ONNX Runtime
-        // весят ещё ~40 МБ и на телефоне не нужны. Для эмулятора добавьте
-        // "x86_64" в список ниже.
-        ndk {
-            abiFilters += listOf("arm64-v8a")
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
         }
     }
 
@@ -49,6 +48,24 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+}
+
+// AGP не считает отсутствующие jniLibs ошибкой. Не выпускаем неполный APK.
+val checkReleaseJni = tasks.register("checkReleaseJni") {
+    val libraries = android.splits.abiFilters.flatMap { abi ->
+        listOf("libtinyasr_jni.so", "libffaudio.so").map { file("src/main/jniLibs/$abi/$it") }
+    }
+    inputs.files(libraries)
+    doLast {
+        val missing = libraries.filterNot { it.isFile && it.length() > 0 }
+        check(missing.isEmpty()) {
+            "Run bash native/build-all.sh. Missing: $missing"
+        }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    it.lifecycleTasks.registerPreBuild(checkReleaseJni)
 }
 
 kotlin {

@@ -11,11 +11,12 @@ import threading
 from collections import deque
 from pathlib import Path
 
+from ...utils.cancellation import CancelCheck, ProcessingCancelled, raise_if_cancelled
 from ...utils.model_cache import hf_hub_cache_dir, hf_repo_is_cached, resolve_model_dir
 from ...utils.runtime_manager import get_selected_variant
 from ..model_preparation import PreparationCancelled, PreparationState
 from .base import SpeakerSegment
-from .community_runtime import ensure_runtime, install_hint, isolated_environment
+from .community_runtime import device_install_hint, ensure_runtime, isolated_environment
 from .mapping import SpeakerMappingMixin
 
 _COMMUNITY_MODEL_ID = "pyannote/speaker-diarization-community-1"
@@ -37,7 +38,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
     ):
         self.hf_token = hf_token or os.environ.get("HF_TOKEN")
         self._requested_device = (
-            "cpu" if device == "auto" and sys.platform == "win32" and get_selected_variant() == "cpu"
+            "cpu" if device == "auto" and sys.platform in ("win32", "linux") and get_selected_variant() == "cpu"
             else device
         )
         self.device: str | None = None
@@ -85,6 +86,11 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
             raise RuntimeError("Community-1 worker отсутствует в приложении; переустановите сборку.")
 
         env = isolated_environment()
+        # Clustering and feature extraction still use CPU even with CUDA.
+        # Limit the worker's default thread pools, not the host or explicit settings.
+        threads = str(min(4, os.cpu_count() or 1))
+        for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+            env.setdefault(name, threads)
         self._stderr.clear()
         try:
             process = subprocess.Popen(
@@ -100,7 +106,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
         except OSError as exc:
-            raise RuntimeError(f"Не удалось запустить Community-1 runtime: {exc}\n{install_hint()}") from exc
+            raise RuntimeError(f"Не удалось запустить Community-1 runtime: {exc}\n{device_install_hint(self._requested_device)}") from exc
         self._process = process
         self._stdout = queue.Queue()
         self._stdout_thread = threading.Thread(
@@ -123,8 +129,16 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
                 raise RuntimeError("Community-1 worker не сообщил фактическое устройство")
             self.device = result["device"]
             detail = f"Community-1: устройство {self.device}"
+            if result.get("torch"):
+                detail += f"; PyTorch {result['torch']}"
             if self._requested_device == "auto" and self.device == "cpu":
                 detail += "; CUDA и MPS недоступны в отдельном runtime"
+                if os.environ.get("GIGAAM_COMMUNITY_PYTHON"):
+                    detail += ". Проверьте окружение из GIGAAM_COMMUNITY_PYTHON"
+                    if str(result.get("torch", "")).endswith("+cpu"):
+                        hint = device_install_hint("auto", cuda_only=True)
+                        if hint:
+                            detail += "\n" + hint
             emit(PreparationState.LOADING, message=detail)
         except BaseException:
             self._stop()
@@ -135,7 +149,9 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
         if process is None or process.stdin is None or process.stdout is None:
             raise RuntimeError("Community-1 worker не запущен")
         try:
-            process.stdin.write(json.dumps(request, ensure_ascii=False, allow_nan=False) + "\n")
+            # A Windows venv may decode stdin with the system code page. Escape
+            # paths in JSON so the request is valid in both that code page and UTF-8.
+            process.stdin.write(json.dumps(request, ensure_ascii=True, allow_nan=False) + "\n")
             process.stdin.flush()
             while True:
                 if cancel_check is not None and cancel_check():
@@ -163,7 +179,8 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
                 if message.get("event") == "error":
                     detail = self._redact(str(message.get("message", "Ошибка Community-1")))
                     if message.get("kind") == "runtime":
-                        detail += f"\nИспользованный интерпретатор: {self._python}\n" + install_hint()
+                        detail += f"\nИспользованный интерпретатор: {self._python}\n"
+                        detail += device_install_hint(self._requested_device)
                     raise RuntimeError(detail)
                 if message.get("event") == "result":
                     return message.get("value")
@@ -191,6 +208,7 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
         min_speakers: int | None = None,
         max_speakers: int | None = None,
         progress_callback=None,
+        cancel_check: CancelCheck | None = None,
     ) -> list[SpeakerSegment]:
         options = {}
         if num_speakers is not None:
@@ -204,15 +222,20 @@ class CommunityDiarizationManager(SpeakerMappingMixin):
                 options["max_speakers"] = maximum
         try:
             with self._lock:
-                self._start()
+                raise_if_cancelled(cancel_check)
+                self._start(cancel_check=cancel_check)
                 result = self._request({
                     "action": "diarize",
                     "audio_path": str(audio_path),
                     "options": options,
-                }, progress_callback=progress_callback)
+                }, progress_callback=progress_callback, cancel_check=cancel_check)
             segments = [SpeakerSegment(float(turn[0]), float(turn[1]), str(turn[2])) for turn in result]
             segments.sort(key=lambda segment: segment.start)
             return self._rename_speakers(segments)
+        except PreparationCancelled as exc:
+            raise ProcessingCancelled() from exc
+        except ProcessingCancelled:
+            raise
         except Exception as exc:
             raise ValueError(f"Ошибка при диаризации Community-1: {self._redact(str(exc))}") from exc
 

@@ -29,6 +29,12 @@ def _send(event: str, **fields) -> None:
 def _load(request: dict):
     try:
         version = importlib.metadata.version("pyannote.audio")
+    except importlib.metadata.PackageNotFoundError as exc:
+        raise RuntimeUnavailable(
+            f"В выбранном окружении нет метаданных pyannote.audio. Community-1 требует версию {_EXPECTED_VERSION}. "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+    try:
         if version != _EXPECTED_VERSION:
             raise RuntimeUnavailable(
                 f"Установлен pyannote.audio {version}; Community-1 требует {_EXPECTED_VERSION} в отдельном окружении."
@@ -36,9 +42,15 @@ def _load(request: dict):
         import soundfile
         import torch
         from pyannote.audio import Pipeline
-    except ImportError as exc:
+    except (ImportError, OSError) as exc:
         raise RuntimeUnavailable(f"Не удалось загрузить зависимости Community-1: {type(exc).__name__}: {exc}") from exc
 
+    device = request.get("device") or "auto"
+    if device.startswith("cuda") and not torch.cuda.is_available():
+        raise RuntimeUnavailable(
+            "CUDA unavailable: в окружении Community-1 нет доступного устройства CUDA. "
+            "Проверьте сборку PyTorch и драйвер NVIDIA."
+        )
     local = request.get("model_dir")
     if local:
         snapshot = Path(local).expanduser()
@@ -57,7 +69,6 @@ def _load(request: dict):
             "Не удалось загрузить Community-1. Проверьте доступ к модели и read-токен Hugging Face: "
             "https://huggingface.co/pyannote/speaker-diarization-community-1"
         )
-    device = request.get("device") or "auto"
     if device == "auto":
         if torch.cuda.is_available():
             device = "cuda"
@@ -106,7 +117,7 @@ def main() -> None:
             if action == "prepare":
                 token = request.get("token") or None
                 runtime = _load(request)
-                _send("result", value={"device": runtime[3]})
+                _send("result", value={"device": runtime[3], "torch": str(getattr(runtime[1], "__version__", ""))})
             elif action == "diarize":
                 _send("result", value=_diarize(runtime, request))
             else:

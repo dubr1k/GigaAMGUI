@@ -44,7 +44,9 @@ def runtime_python() -> Path:
 
 
 def install_hint(cuda_variant: str | None = None) -> str:
-    target = _runtime_root() / f"manual-{cuda_variant}" if cuda_variant else _runtime_root()
+    # The managed root contains versions/ and current.json; it is not an
+    # empty venv target and the installer rightly refuses to overwrite it.
+    target = _runtime_root() / (f"manual-{cuda_variant}" if cuda_variant else "manual")
     args = ["py", "-3.11", str(_INSTALLER)] if sys.platform == "win32" else ["python3", str(_INSTALLER)]
     if cuda_variant:
         args.extend(["--torch-variant", cuda_variant])
@@ -64,11 +66,10 @@ def install_hint(cuda_variant: str | None = None) -> str:
             "GIGAAM_COMMUNITY_PYTHON сейчас не задана в среде приложения; "
             "выбирается автоматически управляемое окружение."
         )
-    if cuda_variant:
-        selection += (
-            f"\nПосле ручной установки задайте GIGAAM_COMMUNITY_PYTHON={_venv_python(target)}; "
-            "прежнее управляемое окружение останется нетронутым."
-        )
+    selection += (
+        f"\nПосле ручной установки задайте GIGAAM_COMMUNITY_PYTHON={_venv_python(target)} "
+        "и перезапустите приложение."
+    )
     return (
         "Установите отдельный Community-1 runtime (Python 3.10–3.13, рекомендуется 3.11):\n"
         f"{command}\n{selection}"
@@ -231,6 +232,14 @@ def _windows_cuda_variant(device: str = "auto") -> str | None:
     )
 
 
+def device_install_hint(device: str, *, cuda_only: bool = False) -> str:
+    """For a manual runtime, recommend the same build as the automatic installer."""
+    variant = _windows_cuda_variant(device)
+    if cuda_only and variant is None:
+        return ""
+    return install_hint(variant)
+
+
 def _managed_cuda_build(python: Path, variant: str) -> bool:
     try:
         result = subprocess.run(
@@ -261,7 +270,7 @@ def ensure_runtime(report, cancel_check, *, device: str = "auto") -> Path:
     if os.environ.get("GIGAAM_COMMUNITY_PYTHON"):
         if python.is_file():
             return python
-        raise RuntimeError(f"Community-1 runtime не найден: {python}\n{install_hint()}")
+        raise RuntimeError(f"Community-1 runtime не найден: {python}\n{device_install_hint(device)}")
     cuda_variant = _windows_cuda_variant(device)
     if _managed_runtime_matches(python, cuda_variant):
         return python
@@ -292,7 +301,7 @@ def ensure_runtime(report, cancel_check, *, device: str = "auto") -> Path:
             return python
         bootstrap = _bootstrap_python(cancel_check)
         if not bootstrap:
-            raise RuntimeError("Не найден Python 3.10–3.13 для установки Community-1.\n" + install_hint())
+            raise RuntimeError("Не найден Python 3.10–3.13 для установки Community-1.\n" + install_hint(cuda_variant))
 
         report(
             PreparationState.DOWNLOADING,
@@ -334,7 +343,13 @@ def ensure_runtime(report, cancel_check, *, device: str = "auto") -> Path:
                 )
             python = _venv_python(target)
             if not python.is_file():
-                raise RuntimeError("Установщик Community-1 не создал интерпретатор.\n" + install_hint())
+                raise RuntimeError("Установщик Community-1 не создал интерпретатор.\n" + install_hint(cuda_variant))
+            if not _managed_runtime_usable(python):
+                raise RuntimeError(
+                    "Проверка установленного окружения Community-1 не пройдена: "
+                    "требуются pyannote.audio 4.0.7 с метаданными, torch и soundfile.\n"
+                    + install_hint(cuda_variant)
+                )
             if cuda_variant and not _managed_cuda_build(python, cuda_variant):
                 raise RuntimeError(
                     f"Установленный runtime Community-1 не содержит PyTorch {cuda_variant}.\n"

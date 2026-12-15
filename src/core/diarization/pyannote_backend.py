@@ -10,6 +10,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
+from ...utils.cancellation import CancelCheck, ProcessingCancelled, raise_if_cancelled
 from ...utils.model_cache import hf_hub_cache_dir, hf_repo_cache_name, hf_repo_is_cached
 from ..devices import best_torch_device
 from ..model_preparation import PreparationCancelled, PreparationState
@@ -101,6 +102,20 @@ class DiarizationManager(SpeakerMappingMixin):
         """
         self.backend = "pyannote-3.1"
         self.hf_token = hf_token or os.getenv("HF_TOKEN")
+        # With ONNX ASR the frozen worker skips GUI setup. Attach the installed
+        # runtime before auto-detection, without downloading or switching Torch.
+        if getattr(sys, "frozen", False):
+            from ...utils import runtime_manager
+
+            if not runtime_manager.torch_is_available():
+                variant = runtime_manager.get_selected_variant() or runtime_manager.DEFAULT_VARIANT
+                if runtime_manager.is_installed(variant):
+                    runtime_manager.activate(variant)
+                    # sys.path alone cannot replace a cached PyInstaller namespace.
+                    # Evict only the placeholder, not a loaded runtime or its users.
+                    spec = getattr(sys.modules.get("torch"), "__spec__", None)
+                    if spec is not None and spec.origin is None and spec.submodule_search_locations is not None:
+                        sys.modules.pop("torch", None)
         self.device = self._resolve_device(device)
         self.min_speakers = min_speakers
         self.max_speakers = max_speakers
@@ -196,15 +211,12 @@ class DiarizationManager(SpeakerMappingMixin):
 
         logger.info("Модель %s загружена успешно", _DIARIZATION_MODEL_ID)
 
-        # Перемещение на устройство
+        # После сбоя .to() часть моделей может остаться на CPU. Не кэшируем
+        # такой pipeline и не сообщаем пользователю о мнимой работе на CUDA.
         try:
-            import torch
-            device = torch.device(self.device)
-            pipeline = pipeline.to(device)
+            return pipeline.to(torch.device(self.device))
         except Exception as e:
-            logger.warning(f"Не удалось переместить pipeline на {self.device}: {e}")
-
-        return pipeline
+            raise RuntimeError(f"Не удалось переместить pyannote 3.1 на {self.device}: {e}") from e
 
     def prepare(self, report=None, cancel_check=None):
         """Скачать недостающие веса и загрузить pyannote до первого файла."""
@@ -231,6 +243,7 @@ class DiarizationManager(SpeakerMappingMixin):
         min_speakers: int | None = None,
         max_speakers: int | None = None,
         progress_callback=None,
+        cancel_check: CancelCheck | None = None,
     ) -> list[SpeakerSegment]:
         """
         Выполнить диаризацию аудио файла.
@@ -244,6 +257,7 @@ class DiarizationManager(SpeakerMappingMixin):
         Returns:
             Список сегментов с информацией о спикерах
         """
+        raise_if_cancelled(cancel_check)
         audio_path = Path(audio_path)
 
         # Использование параметров по умолчанию
@@ -266,7 +280,9 @@ class DiarizationManager(SpeakerMappingMixin):
             # Запуск диаризации
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                diarization = self._run_pipeline(str(audio_path), kwargs, progress_callback=progress_callback)
+                diarization = self._run_pipeline(
+                    str(audio_path), kwargs, progress_callback=progress_callback, cancel_check=cancel_check,
+                )
 
             # Преобразование результатов
             segments = []
@@ -288,6 +304,8 @@ class DiarizationManager(SpeakerMappingMixin):
 
             return segments
 
+        except ProcessingCancelled:
+            raise
         except Exception as e:
             logger.error(f"Ошибка при диаризации: {e}")
             raise ValueError(f"Ошибка при диаризации: {e}") from e
@@ -297,6 +315,7 @@ class DiarizationManager(SpeakerMappingMixin):
         file_path: str,
         kwargs: dict,
         progress_callback=None,
+        cancel_check: CancelCheck | None = None,
     ):
         """Запускает pyannote pipeline с hook-поддержкой если доступна."""
         pipeline = self.pipeline
@@ -310,6 +329,7 @@ class DiarizationManager(SpeakerMappingMixin):
             total=None,
             completed=None,
         ):
+            raise_if_cancelled(cancel_check)
             if progress_callback is None:
                 return
 

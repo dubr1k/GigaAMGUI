@@ -1,65 +1,55 @@
 #!/usr/bin/env bash
-# Собрать JNI-библиотеку TinyASR под Android (arm64) и под хост (для тестов).
-#
-# Распознаватель (dkaraush/tinyasr, GPLv3) не лежит в этом репозитории:
-# скрипт забирает закреплённую ревизию, собирает статическую библиотеку с
-# C-API и линкует её с тонкой C-обёрткой src/tinyasr_jni.c.
-#
-# Почему C, а не Rust: статическая библиотека приносит свой std, и cdylib на
-# Rust падает на дублирующихся __rust_alloc. C-слой своего std не имеет.
-#
-# Требуется: rustup target add aarch64-linux-android, Android NDK 27+.
+# Linux x86_64. TinyASR с многопоточным std и C-обёрткой JNI (GPLv3).
 set -euo pipefail
-
-REV="8ca4715e57fce38e7e48a3fc2558776dd29b1d53"
-HERE="$(cd "$(dirname "$0")" && pwd)"
-WRAPPER="$HERE/tinyasr-jni"
-APP_LIBS="$(cd "$HERE/.." && pwd)/app/src/main/jniLibs/arm64-v8a"
-WORK="${GIGAAM_NATIVE_WORK:-$HERE/.work}"
-NDK="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/opt/toolchains/android-sdk}/ndk/27.3.13750724}"
-TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
-API=28
-
-mkdir -p "$WORK" "$WRAPPER/libs" "$WRAPPER/include" "$APP_LIBS"
-
-if [ ! -d "$WORK/tinyasr/.git" ]; then
-    git clone --quiet https://github.com/dkaraush/tinyasr.git "$WORK/tinyasr"
+root=$(cd "$(dirname "$0")/.." && pwd)
+source "$root/native/targets.sh"
+rev=8ca4715e57fce38e7e48a3fc2558776dd29b1d53
+work=${GIGAAM_NATIVE_WORK:-"$root/build/tinyasr"}
+mkdir -p "$work"
+cd "$work"
+# Не скачиваем сотни мегабайт моделей. Сохраняем точные исходники для выпуска.
+if [[ ! -d upstream.git ]]; then
+    git init --quiet --bare upstream.git
+    git -C upstream.git remote add origin https://github.com/dkaraush/tinyasr.git
 fi
-git -C "$WORK/tinyasr" checkout --quiet "$REV"
-cp "$WORK/tinyasr/include/tinyasr.h" "$WRAPPER/include/tinyasr.h"
+if ! git -C upstream.git cat-file -e "$rev^{commit}" 2>/dev/null; then
+    git -C upstream.git fetch --quiet --depth=1 --filter=blob:none origin "$rev"
+fi
+# git archive скачал бы и веса при частичном клонировании. Ограничиваем restore.
+src=$PWD/tinyasr-$rev
+mkdir -p "$src"
+files=(src include Cargo.toml LICENSE README.md)
+git --git-dir=upstream.git --work-tree="$src" restore --source="$rev" --worktree -- "${files[@]}"
+tar -czf tinyasr-source.tar.gz --sort=name --mtime=@0 --owner=0 --group=0 --mode='u=rwX,go=rX' \
+    --transform="s,^,tinyasr-$rev/," -C "$src" "${files[@]}"
+if [[ $mode == host ]]; then
+    rust_target=x86_64-unknown-linux-gnu
+    cc=gcc
+    out=$PWD/host
+    link=(-I"${JAVA_HOME:?}/include" -I"$JAVA_HOME/include/linux" -lpthread)
+else
+    # На Android pthread входит в libc, Rust std также использует dl и log.
+    link=(-ldl -llog '-Wl,-z,max-page-size=16384')
+fi
+# Без сторонних крейтов. Не переносим флаги CPU хоста на устройства.
+unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+cargo build --offline --release --lib --features c-api --target "$rust_target" \
+    --manifest-path "$src/Cargo.toml" --target-dir "$PWD/target" -j "${JOBS:-2}"
+mkdir -p "$out"
+# C-слой не вносит второй аллокатор Rust. Неразрешённые символы — ошибка сборки.
+"$cc" -shared -fPIC -O2 -Wall -Werror -I"$src/include" \
+    -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,defs -Wl,-soname,libtinyasr_jni.so \
+    "$root/native/tinyasr-jni/src/tinyasr_jni.c" "target/$rust_target/release/libtinyasr.a" \
+    -lm "${link[@]}" -o "$out/libtinyasr_jni.so"
+echo "==> $out/libtinyasr_jni.so"
 
-# Сборка со std: она даёт многопоточность (tinyasr_set_threads реально
-# запускает потоки). С C-слоем дублей __rust_alloc не возникает — они были
-# только при линковке cdylib на Rust, у которого свой std.
-build_static() {
-    local target="$1"
-    echo "==> tinyasr под $target"
-    ( cd "$WORK/tinyasr" && cargo build --release --target "$target" --features c-api )
-    cp "$WORK/tinyasr/target/$target/release/libtinyasr.a" "$WRAPPER/libs/libtinyasr-$target.a"
-}
-
-# $4 — дополнительные каталоги с заголовками: для хоста это JDK, у NDK jni.h уже внутри.
-link_so() {
-    local target="$1" compiler="$2" output="$3" extra="${4:-}" libs="${5:--lm}"
-    echo "==> $output"
-    "$compiler" -shared -fPIC -O2 -Wl,--gc-sections -Wl,-z,max-page-size=16384 \
-        -I "$WRAPPER/include" $extra -o "$output" "$WRAPPER/src/tinyasr_jni.c" \
-        "$WRAPPER/libs/libtinyasr-$target.a" $libs
-}
-
-build_static aarch64-linux-android
-# На Android pthread входит в libc: отдельная -lpthread там не существует.
-link_so aarch64-linux-android "$TC/bin/aarch64-linux-android${API}-clang" \
-    "$APP_LIBS/libtinyasr_jni.so" "" "-lm"
-
-build_static x86_64-unknown-linux-gnu
-# На хосте jni.h берётся из JDK: у NDK он свой и с системным gcc не совместим.
-JDK="${JAVA_HOME:-/opt/toolchains/jdk-21}"
-link_so x86_64-unknown-linux-gnu gcc "$WRAPPER/libs/libtinyasr_jni-x86_64.so" \
-    "-I$JDK/include -I$JDK/include/linux" "-lm -lpthread"
-
-echo "готово:"
-ls -lh "$APP_LIBS/libtinyasr_jni.so" "$WRAPPER/libs/libtinyasr_jni-x86_64.so"
-echo
-echo "Для тестов на хосте:"
-echo "  GIGAAM_TINYASR_LIB=$WRAPPER/libs/libtinyasr_jni-x86_64.so"
+# Только для тестов на Linux. Веса не кладём в дерево исходников или в APK.
+if [[ $mode == host && ${TINYASR_TEST_MODELS:-0} == 1 ]]; then
+    for model in en-ru-uk.tzf silero_vad.onnx; do
+        git --git-dir=upstream.git show "$rev:models/$model.gz" | gzip -dc > "$out/$model"
+    done
+    cd "$out"
+    printf '%s  %s\n' \
+        78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69 en-ru-uk.tzf \
+        f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31 silero_vad.onnx | sha256sum -c -
+fi

@@ -493,6 +493,37 @@ def wait_for(predicate, timeout=10):
         time.sleep(0.05)
 
 
+@pytest.mark.parametrize("explicit", [True, False])
+def test_headless_data_dir_survives_worker_chdir(tmp_path, monkeypatch, explicit):
+    binary = os.environ.get("GIGAAM_TUI_TEST_BINARY")
+    if not binary:
+        pytest.skip("set GIGAAM_TUI_TEST_BINARY to the built TUI")
+    monkeypatch.setenv("GIGAAM_TUI_TEST_BINARY", str(Path(os.environ["GIGAAM_TUI_TEST_BINARY"]).resolve()))
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / "probe.py").write_text(
+        "import json, os, sys\n"
+        f"sys.path.insert(0, {str(Path(__file__).resolve().parents[1])!r})\n"
+        "from src import config\n"
+        "with open('paths.json', 'w') as f:\n"
+        "    json.dump([os.environ[k] for k in ('GIGAAM_DATA_DIR', 'HF_HUB_CACHE', 'PYANNOTE_CACHE')], f)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    sample = tmp_path / "sample.wav"
+    sample.touch()
+    old = str(tmp_path / "override")
+    root = tmp_path / "new cache"
+    args = ["--data-dir", root.name] if explicit else []
+    proc = headless(tmp_path, *args, "transcribe", str(sample), "--json",
+                    GIGAAM_PROJECT_ROOT=str(project), GIGAAM_TUI_WORKER="probe",
+                    GIGAAM_DATA_DIR=str(root), HF_HUB_CACHE=old, PYANNOTE_CACHE=old)
+    proc.communicate(timeout=20)  # probe exits before the worker handshake
+    hub = str(root / "models" / "huggingface" / "hub") if explicit else old
+    assert json.loads((project / "paths.json").read_text()) == [str(root), hub, hub]
+    assert not (project / root.name).exists()
+
+
 def test_headless_signal_stops_the_worker_tree(tmp_path):
     """Headless spawned the worker without a process group and stopped it with
     child.kill(): the worker's CLI children survived every exit path, and a

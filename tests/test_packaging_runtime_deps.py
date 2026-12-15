@@ -197,6 +197,20 @@ def test_portable_build_installs_live_capture_runtime_on_every_platform():
     assert "requirements-live-macos.txt" in workflow[full_app_at:]
 
 
+def test_portaudio_collector_supports_isolated_linux_builds(monkeypatch, tmp_path):
+    import os
+    import runpy
+
+    import pytest
+
+    pytest.importorskip("PyInstaller")
+    spec = runpy.run_path(str(COMMON_SPEC))
+    lib = tmp_path / "libportaudio.so.2"
+    lib.touch()
+    monkeypatch.setenv("LD_LIBRARY_PATH", os.pathsep.join(("", "relative", str(tmp_path))))
+    assert spec["collect_linux_portaudio"]() == [(str(lib), "_portaudio")]
+
+
 def test_linux_portable_build_bundles_portaudio_for_sounddevice():
     """Linux-колесо sounddevice не содержит PortAudio: библиотеку вшиваем сами (issue #47)."""
     workflow = Path(".github/workflows/build.yml").read_text(encoding="utf-8")

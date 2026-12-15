@@ -17,6 +17,7 @@ mod ffmpeg;
 mod identity;
 #[path = "asr_long_models.rs"]
 mod models;
+pub(super) use models::ensure_speaker_model;
 #[path = "asr_long_pipeline.rs"]
 mod pipeline;
 #[path = "asr_long_private_temp.rs"]
@@ -436,11 +437,12 @@ fn diarize(
             .map_err(|error| super::check_cancelled(cancelled).err()
                 .unwrap_or_else(|| format!("Не удалось выполнить диаризацию {input}: {error}")))?;
     } else {
-        super::emit_progress(app, job_id, "downloading_speaker_model", None, Some(input), Some("Подготовка модели сегментации"));
-        let segmentation = tauri::async_runtime::block_on(models::ensure_segmentation_model(Path::new(model_dir), cancelled))?;
+        let segmentation = tauri::async_runtime::block_on(models::ensure_segmentation_model(Path::new(model_dir), cancelled, || {
+            super::emit_progress(app, job_id, "downloading_speaker_model", None, Some(input), Some("Загрузка модели сегментации"));
+        }))?;
         super::check_cancelled(cancelled)?;
         super::emit_progress(app, job_id, "diarizing", None, Some(input), Some("Определение говорящих в длинной записи"));
-        let speaker_model = Path::new(model_dir).join(model::SPEAKER_MODEL_FILE);
+        let speaker_model = segmentation.with_file_name(model::SPEAKER_MODEL_FILE);
         let pipeline = Pipeline::load(&segmentation, &speaker_model, cancelled)
             .map_err(|error| super::check_cancelled(cancelled).err()
                 .unwrap_or_else(|| format!("Не удалось загрузить модели диаризации: {error}")))?;

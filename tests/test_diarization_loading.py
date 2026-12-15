@@ -334,3 +334,94 @@ def test_lazy_community_diarization_logs_the_workers_device_before_inference(mon
     assert result.applied
     assert any("устройство cpu" in message for message in logs)
     assert not any("устройство auto" in message for message in logs)
+
+
+@pytest.mark.parametrize(
+    "frozen,available,selected,installed,requested,expected",
+    [
+        (True, False, None, True, "auto", ["default-runtime", "detect"]),
+        (True, False, "cu128", True, "auto", ["cu128", "detect"]),
+        (True, False, "cpu", True, "cpu", ["cpu"]),
+        (True, True, "cu128", True, "auto", ["detect"]),
+        (True, False, "cu128", False, "auto", ["detect"]),
+        (False, False, "cpu", True, "auto", ["detect"]),
+    ],
+)
+def test_pyannote_31_uses_installed_runtime_before_detection(
+    monkeypatch, frozen, available, selected, installed, requested, expected,
+):
+    from src.utils import runtime_manager
+
+    events = []
+    monkeypatch.setattr(sys, "frozen", frozen, raising=False)
+    monkeypatch.setattr(runtime_manager, "DEFAULT_VARIANT", "default-runtime")
+    monkeypatch.setattr(runtime_manager, "torch_is_available", lambda: available)
+    monkeypatch.setattr(runtime_manager, "get_selected_variant", lambda: selected)
+    monkeypatch.setattr(runtime_manager, "is_installed", lambda v: installed or v != selected)
+    monkeypatch.setattr(runtime_manager, "activate", events.append)
+    monkeypatch.setattr(pyannote_backend, "best_torch_device", lambda: events.append("detect") or "cpu")
+
+    manager = pyannote_backend.DiarizationManager(device=requested)
+    assert events == expected
+    assert manager.device == "cpu"
+
+
+def test_pyannote_31_replaces_cached_torch_namespace_before_detection(monkeypatch, tmp_path):
+    import importlib.util
+    from importlib.machinery import PathFinder
+
+    from src.utils import runtime_manager
+
+    # A namespace cached before activation wins over a regular package on sys.path.
+    (tmp_path / "stub" / "torch").mkdir(parents=True)
+    stub = PathFinder.find_spec("torch", [str(tmp_path / "stub")])
+    monkeypatch.setitem(sys.modules, "torch", importlib.util.module_from_spec(stub))
+    assert not runtime_manager.torch_is_available()
+    runtime = tmp_path / "runtime"
+    package = runtime / "torch" / "__init__.py"
+    package.parent.mkdir(parents=True)
+    package.touch()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(runtime_manager, "get_selected_variant", lambda: "cpu")
+    monkeypatch.setattr(runtime_manager, "is_installed", lambda variant: variant == "cpu")
+    monkeypatch.setattr(runtime_manager, "activate", lambda variant: monkeypatch.syspath_prepend(str(runtime)))
+
+    def detect():
+        assert importlib.util.find_spec("torch").origin == str(package)
+        return "cpu"
+
+    monkeypatch.setattr(pyannote_backend, "best_torch_device", detect)
+    assert pyannote_backend.DiarizationManager().device == "cpu"
+
+
+def test_pyannote_31_does_not_claim_cuda_after_failed_transfer(monkeypatch):
+    class Pipeline:
+        @classmethod
+        def from_pretrained(cls, model, use_auth_token=None):
+            return cls()
+
+        def to(self, device):
+            raise RuntimeError("CUDA unavailable")
+
+    monkeypatch.setenv("HF_TOKEN", "test")
+    _install_pipeline_dependencies(monkeypatch, Pipeline)
+    manager = pyannote_backend.DiarizationManager(device="cuda")
+    with pytest.raises(RuntimeError, match="CUDA unavailable"):
+        manager.prepare()
+    assert manager._pipeline is None
+
+
+def test_pyannote_31_checks_cancellation_in_pipeline_hook(tmp_path):
+    from src.utils.cancellation import ProcessingCancelled
+
+    class Pipeline:
+        def __call__(self, path, hook=None):
+            assert hook is not None
+            hook("segmentation", None, total=100, completed=1)
+            pytest.fail("cancelled pyannote pipeline continued")
+
+    manager = pyannote_backend.DiarizationManager(device="cpu")
+    manager._pipeline = Pipeline()
+    checks = iter([False, True])
+    with pytest.raises(ProcessingCancelled):
+        manager.diarize(tmp_path / "sample.wav", cancel_check=lambda: next(checks, True))

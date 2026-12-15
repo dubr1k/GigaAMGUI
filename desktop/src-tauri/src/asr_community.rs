@@ -467,7 +467,13 @@ impl Pipeline {
                     let mut best = None;
                     let mut highest = 0;
                     for (k, &votes) in activations.iter().enumerate() {
-                        if votes > highest { highest = votes; best = Some(k); }
+                        // Equal support is not evidence for a new speaker. Only
+                        // break a positive tie within continuous solo speech.
+                        let continues = matches!(previous, Some(RegionKind::Speaker(id)) if id as usize == k);
+                        if votes > highest || (votes != 0 && votes == highest && continues) {
+                            highest = votes;
+                            best = Some(k);
+                        }
                     }
                     match best {
                         Some(k) => Some(RegionKind::Speaker(u32::try_from(k).map_err(|_| "Слишком много говорящих")?)),
@@ -535,6 +541,43 @@ mod tests {
             RegionKind::Speaker(0), RegionKind::Speaker(1), RegionKind::Speaker(0),
             RegionKind::Overlap, RegionKind::Speaker(0),
         ]);
+    }
+
+    #[test]
+    fn tied_votes_keep_previous_speaker_but_not_across_silence_or_overlap() {
+        // Two sliding windows disagree briefly inside an utterance. Choosing
+        // the lowest cluster number would insert an unsupported speaker change.
+        for (prior, other) in [(1, 0), (0, 1)] {
+            let mut first = vec![0; FRAMES];
+            first[100..280].fill(1);
+            let mut second = vec![0; FRAMES];
+            second[0..180].fill(1);
+            second[20..24].fill(2); // Tie; the previous speaker is still supported.
+            second[50..55].fill(2);
+            first[150..155].fill(2); // A genuine short change, both windows agree.
+            for frames in [&mut first[100..280], &mut second[..180]] {
+                frames[70..80].fill(0);
+                frames[120..130].fill(3);
+            }
+            second[80..85].fill(2);
+            second[130..135].fill(2);
+            let chunks = [first, second].map(|frames| Chunk {
+                frames, fragment_ends: vec![FRAMES], embeddings: Vec::new(),
+            });
+            let labels = [[Some(prior), Some(other), None]; 2];
+            let mut out = Vec::new();
+            Pipeline::reconstruct(&chunks, &labels, &[0, 1], WINDOW as u64, 0.01, 0.06,
+                &AtomicBool::new(false), &mut |region| { out.push(region.kind); Ok(()) }).unwrap();
+            let a = RegionKind::Speaker(prior as u32);
+            let b = RegionKind::Speaker(other as u32);
+            let mut expected = vec![a, b, a];
+            for barrier in [None, Some(RegionKind::Overlap)] {
+                expected.extend(barrier);
+                expected.push(RegionKind::Speaker(0));
+                if prior != 0 { expected.push(a); }
+            }
+            assert_eq!(out, expected);
+        }
     }
 
     #[test]

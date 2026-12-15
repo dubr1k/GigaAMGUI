@@ -679,7 +679,18 @@ def test_live_folder_picker_updates_reused_folder_display(window, tmp_path, monk
     window._select_live_output_folder()
 
     assert window.live_output_dir.text() == str(tmp_path)
-    assert str(tmp_path) in window.lbl_live_output_folder.text()
+    # The label abbreviates the home folder and can elide long paths.
+    label = window.lbl_live_output_folder
+    assert label.toolTip().splitlines()[0] == str(tmp_path)
+    assert label.text().endswith(tmp_path.name)
+
+
+def test_live_folder_in_home_is_abbreviated_without_losing_full_path(window, monkeypatch, tmp_path):
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    target = tmp_path / "Live"
+    window._update_live_output_folder_label(str(target))
+    assert window.lbl_live_output_folder.text() == os.path.join("~", "Live")
+    assert window.lbl_live_output_folder.toolTip().splitlines()[0] == str(target)
 
 
 def test_live_formats_match_processing_fields_and_order(window):

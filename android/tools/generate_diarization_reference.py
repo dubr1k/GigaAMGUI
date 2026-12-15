@@ -151,7 +151,6 @@ def cluster(vectors: np.ndarray, valid: np.ndarray) -> np.ndarray:
     count = rows.size
     sums = vectors[rows].copy()
     centroids = sums / np.maximum(np.linalg.norm(sums, axis=1, keepdims=True), np.finfo(np.float32).eps)
-    windows = np.repeat(np.arange(count), 1)
     window_of_row = rows // LOCAL_SPEAKERS
 
     distances = (1.0 - centroids @ centroids.T).astype(np.float32)

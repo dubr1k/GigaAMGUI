@@ -29,7 +29,7 @@ def diagnose_hf_access(token: str | None) -> str:
             RepositoryNotFoundError,
         )
     except Exception as e:  # noqa: BLE001
-        return f"Не удалось выполнить диагностику доступа (huggingface_hub): {e}"
+        return f"Не удалось выполнить диагностику доступа (huggingface_hub): {type(e).__name__}"
 
     api = HfApi()
     lines: list[str] = []
@@ -41,41 +41,44 @@ def diagnose_hf_access(token: str | None) -> str:
         lines.append(f"Токен валиден (пользователь: {name or '?'}).")
     except Exception as e:  # noqa: BLE001
         code = getattr(getattr(e, "response", None), "status_code", None)
-        details = f"{type(e).__name__}: {e}"
-        if code is not None:
-            details = f"HTTP {code}; {details}"
+        if code == 401:
+            return "Hugging Face отклонил токен (HTTP 401). Проверьте его в https://huggingface.co/settings/tokens"
+        if code == 403:
+            return "Hugging Face запретил проверку токена (HTTP 403). Проверьте права доступа."
+        # A local dependency error can trigger this diagnostic while offline.
+        # Network failures do not establish that the credential needs replacing.
+        details = type(e).__name__ if code is None else f"HTTP {code}, {type(e).__name__}"
         return (
-            f"Токен НЕвалиден или не даёт доступа (whoami: {details}). "
-            "Создайте новый read-токен: https://huggingface.co/settings/tokens"
+            f"Не удалось проверить токен Hugging Face ({details}). "
+            "Проверьте подключение и режим офлайн. Причина ошибки загрузки указана выше."
         )
 
     # 2) Доступ к каждому нужному репозиторию.
     for repo in _DIARIZATION_REQUIRED_REPOS:
         try:
-            api.model_info(repo, token=token)
+            # Hub exposes model_info even when downloading the weights is forbidden.
+            api.auth_check(repo, token=token)
             lines.append(f"  OK  {repo}")
         except GatedRepoError:
             lines.append(
-                f"  НЕТ {repo}: не приняты условия — откройте "
-                f"https://huggingface.co/{repo} и нажмите 'Agree and access repository'."
+                f"  НЕТ {repo}: проверьте условия доступа на "
+                f"https://huggingface.co/{repo} и права токена."
             )
         except RepositoryNotFoundError:
             lines.append(
-                f"  НЕТ {repo}: репозиторий не виден токену. Если токен fine-grained, "
-                "включите 'Read access to contents of all public gated repos you can access'."
+                f"  НЕТ {repo}: репозиторий не виден токену. Проверьте адрес и право чтения этого репозитория."
             )
         except HfHubHTTPError as e:
             code = getattr(getattr(e, "response", None), "status_code", None)
-            if code == 403:
+            if code in (401, 403):
                 lines.append(
-                    f"  НЕТ {repo}: 403 — примите условия и/или дайте токену доступ к "
-                    "gated-репозиториям (fine-grained токен: 'Read access to public gated repos')."
+                    f"  НЕТ {repo}: HTTP {code}. Проверьте условия доступа на "
+                    f"https://huggingface.co/{repo} и право чтения этого репозитория."
                 )
-            elif code == 401:
-                lines.append(f"  НЕТ {repo}: 401 — токен недействителен.")
             else:
-                lines.append(f"  НЕТ {repo}: HTTP {code}: {e}")
+                reason = f"HTTP {code}" if code is not None else type(e).__name__
+                lines.append(f"  Не удалось проверить {repo}: {reason}.")
         except Exception as e:  # noqa: BLE001
-            lines.append(f"  НЕТ {repo}: {type(e).__name__}: {e}")
+            lines.append(f"  Не удалось проверить {repo}: {type(e).__name__}.")
 
     return "\n".join(lines)

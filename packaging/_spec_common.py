@@ -28,9 +28,9 @@ from PyInstaller.utils.hooks import (
 
 #: Тег релиза показывается в About; macOS требует числовой маркетинговый
 #: номер и не более трёх компонентов в CFBundleVersion.
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.3.0"
 APP_MARKETING_VERSION = APP_VERSION.split("-", 1)[0]
-APP_BUILD_VERSION = "3.2.0"
+APP_BUILD_VERSION = "3.3.0"
 
 def collect_community_runtime_files(project_root, destination="src/core/diarization"):
     """Collect the standalone Community-1 worker, installer, and requirements."""
@@ -92,7 +92,13 @@ def collect_linux_portaudio():
     из бандла подставляет sounddevice этот путь (issue #47).
     """
     soname = Path(BUNDLED_PORTAUDIO_RELPATH).name
-    candidates = []
+    # Respect the build process's library search path (e.g. extracted packages
+    # on an isolated runner), never an empty entry or the working directory.
+    candidates = [
+        str(Path(directory) / soname)
+        for directory in os.environ.get("LD_LIBRARY_PATH", "").split(os.pathsep)
+        if Path(directory).is_absolute()
+    ]
 
     for ldconfig in ("/sbin/ldconfig", "/usr/sbin/ldconfig", "ldconfig"):
         try:

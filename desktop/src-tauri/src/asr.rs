@@ -527,10 +527,14 @@ pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: Job
     };
     if request.diarization && !request.diarization_model.is_community() {
         check_cancelled(&cancelled)?;
-        if !Path::new(&model_dir).join(model::SPEAKER_MODEL_FILE).is_file() {
-            emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Загрузка модели распознавания говорящих"));
-        }
-        let download = model::ensure_speaker_model(&model_dir);
+        let on_download = || emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Загрузка модели распознавания говорящих"));
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let download = long_diarization::ensure_speaker_model(Path::new(&model_dir), &cancelled, on_download);
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let download = {
+            if !Path::new(&model_dir).join(model::SPEAKER_MODEL_FILE).is_file() { on_download(); }
+            model::ensure_speaker_model(&model_dir)
+        };
         tokio::pin!(download);
         loop {
             tokio::select! {

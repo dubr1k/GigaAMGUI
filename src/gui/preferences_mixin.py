@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core.asr.models import ASR_MODELS, TINYASR_MODEL
+from ..utils.model_cache import hf_hub_cache_dir
 
 
 class _WrappingPathLabel(QLabel):
@@ -177,6 +178,12 @@ class PreferencesMixin:
         choose_data.clicked.connect(self._select_data_directory)
         data_row.addWidget(choose_data)
         self._form_row(form, ("Данные и модели", "Data and models"), data_row)
+        self.settings_hf_cache_value = _WrappingPathLabel()
+        self.settings_hf_cache_value.setObjectName("settings_path_value")
+        self.settings_hf_cache_value.setTextFormat(Qt.TextFormat.PlainText)
+        self.settings_hf_cache_value.setWordWrap(True)
+        self.settings_hf_cache_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._form_row(form, ("Кэш Hugging Face сейчас", "Current Hugging Face cache"), self.settings_hf_cache_value)
 
         output_row = QHBoxLayout()
         output_row.setContentsMargins(0, 0, 0, 0)
@@ -521,6 +528,12 @@ class PreferencesMixin:
             else:
                 data_dir = os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default"))
             self.settings_data_dir_value.setText(data_dir)
+            hub = str(hf_hub_cache_dir())
+            self.settings_hf_cache_value.setText(hub)
+            self.settings_hf_cache_value.setToolTip(self._t(
+                f"{hub}\nПри выборе папки можно заменить пути из HF_HUB_CACHE, HUGGINGFACE_HUB_CACHE и HF_HOME.",
+                f"{hub}\nWhen selecting a folder, you can override HF_HUB_CACHE, HUGGINGFACE_HUB_CACHE and HF_HOME.",
+            ))
         if hasattr(self, "settings_output_dir_value"):
             self.settings_output_dir_value.setText(
                 self.output_dir or self._t("Рядом с исходным файлом", "Next to the source file")

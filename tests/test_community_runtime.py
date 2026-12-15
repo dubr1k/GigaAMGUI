@@ -446,3 +446,43 @@ def test_installer_requests_matching_cuda_torch_before_pyannote_requirements(
     assert f"https://download.pytorch.org/whl/{variant}" in calls[0]
     assert "-r" in calls[1]
     assert "torch.version.cuda" in calls[2][-1]
+
+
+def test_success_without_metadata_does_not_replace_published_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+    monkeypatch.setattr(community_runtime, "_bootstrap_python", lambda _cancel: "test-bootstrap")
+    root = tmp_path / "community-1"
+    root.mkdir()
+    marker = root / "current.json"
+    marker.write_text(json.dumps({"directory": "install-old"}))
+    installed = []
+    original_popen = subprocess.Popen
+
+    def without_packages(command, *args, **kwargs):
+        if command[0] != "test-bootstrap":
+            return original_popen(command, *args, **kwargs)
+        installed.append(Path(command[-1]))
+        venv.create(installed[0], with_pip=False)
+        return SimpleNamespace(wait=lambda timeout=None: 0, poll=lambda: 0)
+
+    monkeypatch.setattr(community_runtime.subprocess, "Popen", without_packages)
+    with pytest.raises(RuntimeError, match="pyannote.audio"):
+        community_runtime.ensure_runtime(lambda *_args, **_kwargs: None, lambda: False, device="cpu")
+    assert json.loads(marker.read_text()) == {"directory": "install-old"}
+    assert not installed[0].exists()
+
+
+@pytest.mark.parametrize("override", [True, False])
+def test_manual_install_hint_targets_a_separate_venv_even_without_cuda(tmp_path, monkeypatch, override):
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.delenv("GIGAAM_COMMUNITY_PYTHON", raising=False)
+    root = tmp_path / "community-1"
+    (root / "versions").mkdir(parents=True)
+    if override:
+        monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(community_runtime._venv_python(root)))
+    hint = community_runtime.install_hint()
+    target = root / "manual"
+    assert str(target) in hint.splitlines()[1]
+    assert f"GIGAAM_COMMUNITY_PYTHON={community_runtime._venv_python(target)}" in hint
+    assert not target.exists()

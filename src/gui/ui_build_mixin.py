@@ -490,7 +490,8 @@ class UiBuildMixin:
         layout.addLayout(row1)
 
         row2 = QHBoxLayout()
-        row2.setSpacing(self._px(20))
+        # Reserve space for the subtitle controls at the minimum window width.
+        row2.setSpacing(self._px(10))
         for fmt in ('md', 'srt', 'vtt'):
             cb = QCheckBox(OUTPUT_FORMATS[fmt])
             cb.setChecked(False)

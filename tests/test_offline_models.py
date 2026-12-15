@@ -546,7 +546,7 @@ def test_offline_bundle_switches_default_backends_to_onnx(tmp_path, monkeypatch)
     from src import data_paths
 
     monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
-    monkeypatch.setattr(data_paths, "load_data_dir_selection", lambda **kwargs: None)
+    monkeypatch.setattr(data_paths, "_read_selection", lambda **kwargs: None)
     monkeypatch.delenv("ASR_BACKEND", raising=False)
     monkeypatch.delenv("DIARIZATION_BACKEND", raising=False)
     cache = _make_cache(tmp_path)

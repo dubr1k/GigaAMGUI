@@ -32,7 +32,7 @@ jobs:
             exit 1
           }
 
-      # Use the dispatching default-branch commit for the gate and notes.
+      # Run only the trusted default-branch validation and publishing scripts.
       - name: Checkout
         uses: actions/checkout@v5
         with:
@@ -40,6 +40,7 @@ jobs:
           persist-credentials: false
 
       - name: Validate the tagged source build and require Rust proof run IDs
+        id: source
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -55,6 +56,17 @@ jobs:
           python3 scripts/rust_liquid_release_gate.py check-source \
             --tag "$TAG" --source-build-run-id "$SOURCE_BUILD_RUN_ID"
 
+      - name: Read version and notes from the verified tag commit
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.source.outputs.tag_sha }}
+          path: tag-source
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /android/app/build.gradle.kts
+            /docs/RELEASE_NOTES_*.md
+
       - name: Download release artifacts
         uses: actions/download-artifact@v8
         with:
@@ -64,17 +76,35 @@ jobs:
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
 
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install Android verification tools
+        run: sdkmanager "build-tools;36.0.0"
+      - name: Check signed Android release before publication
+        env:
+          GIGAAM_ANDROID_CERT_SHA256: ${{ vars.GIGAAM_ANDROID_CERT_SHA256 }}
+        run: >-
+          python3 -I android/tools/release_apks.py verify release-assets
+          --gradle-file tag-source/android/app/build.gradle.kts
+
       - name: Verify Rust installed UI attestations and stage packages
         id: rust
         shell: bash
         env:
+          SOURCE_SHA: ${{ steps.source.outputs.tag_sha }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           SOURCE_BUILD_RUN_ID: ${{ inputs.run_id }}
           CANDIDATE_RUN_ID: ${{ vars.RUST_RELEASE_BUILD_RUN_ID }}
           UI_RUN_ID: ${{ vars.RUST_RELEASE_UI_RUN_ID }}
         run: |
-          python3 scripts/rust_liquid_release_gate.py stage \
+          python3 scripts/rust_liquid_release_gate.py stage --expected-tag-sha "$SOURCE_SHA" \
             --tag "$TAG" --source-build-run-id "$SOURCE_BUILD_RUN_ID" \
             --candidate-run-id "$CANDIDATE_RUN_ID" --ui-run-id "$UI_RUN_ID" \
             --output-dir release-assets
@@ -90,4 +120,4 @@ jobs:
           python3 scripts/rust_liquid_release_gate.py check-tag \
             --tag "$TAG" --expected-tag-sha "$VERIFIED_TAG_SHA"
           VERSION="${TAG#v}"
-          bash scripts/publish_release_assets.sh "$TAG" release-assets "docs/RELEASE_NOTES_${VERSION}.md"
+          bash scripts/publish_release_assets.sh "$TAG" release-assets "tag-source/docs/RELEASE_NOTES_${VERSION}.md"

@@ -467,7 +467,7 @@ jobs:
           ROOT="$(mktemp -d "$RUNNER_TEMP/gigaam-source.XXXXXX")"
           mkdir -p "$ROOT/GigaAMGUI/corresponding-source" out
           cp build/tinyasr/native/{tinyasr,tinylid}-source.tar.gz "$ROOT/GigaAMGUI/corresponding-source/"
-          (cd "$ROOT/GigaAMGUI/corresponding-source" && shasum -a 256 *-source.tar.gz > SHA256SUMS)
+          (cd "$ROOT/GigaAMGUI/corresponding-source" && shasum -a 256 tinyasr-source.tar.gz tinylid-source.tar.gz > SHA256SUMS)
           git archive --format=tar --prefix=GigaAMGUI/ HEAD > "$ROOT/source.tar"
           tar -rf "$ROOT/source.tar" -C "$ROOT" GigaAMGUI/corresponding-source
           ARCHIVE="out/GigaAMGUI-source-${SAFE_REF_NAME}.tar.gz"
@@ -514,9 +514,11 @@ jobs:
             echo "Архив слишком велик для GitHub Release: $ARCHIVE_BYTES байт"
             exit 1
           }
-          echo "path=$ARCHIVE" >> "$GITHUB_OUTPUT"
-          echo "name=$(basename "$ARCHIVE")" >> "$GITHUB_OUTPUT"
-          echo "size_bytes=$ARCHIVE_BYTES" >> "$GITHUB_OUTPUT"
+          {
+            echo "path=$ARCHIVE"
+            echo "name=$(basename "$ARCHIVE")"
+            echo "size_bytes=$ARCHIVE_BYTES"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload full app artifact
         uses: actions/upload-artifact@v7
@@ -1090,10 +1092,81 @@ jobs:
         working-directory: tui
         run: cargo test --locked
 
+  build-android:
+    name: Android release build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Install SDK and NDK
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.3.13750724"
+      - name: Build native libraries and all unsigned APKs
+        working-directory: android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          bash native/build-all.sh
+          ./gradlew --no-daemon --no-parallel --max-workers=2 \
+            -Dorg.gradle.jvmargs=-Xmx1500m -Pkotlin.compiler.execution.strategy=in-process \
+            :app:lintRelease :app:assembleRelease
+          bash native/verify-apks.sh
+          mkdir ../unsigned
+          cp app/build/outputs/apk/release/*.apk ../unsigned/
+          cp build/ffaudio/ffmpeg-9.1.tar.xz ../unsigned/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-android
+          path: unsigned/
+          if-no-files-found: error
+          retention-days: 1
+
+  sign-android:
+    name: Android signed APKs
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build-android
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-android
+          path: unsigned
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install Android verification tools
+        run: sdkmanager "build-tools;36.0.0"
+      - name: Sign and verify Android release
+        env:
+          GIGAAM_ANDROID_KEYSTORE_B64: ${{ secrets.GIGAAM_ANDROID_KEYSTORE_B64 }}
+          GIGAAM_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.GIGAAM_ANDROID_KEYSTORE_PASSWORD }}
+          GIGAAM_ANDROID_CERT_SHA256: ${{ vars.GIGAAM_ANDROID_CERT_SHA256 }}
+        run: python3 -I android/tools/release_apks.py sign signed --inputs unsigned
+      - uses: actions/upload-artifact@v7
+        with:
+          name: GigaAM-Android
+          path: signed/
+          if-no-files-found: error
+
   publish-release:
     name: Publish release after all artifacts complete
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, build-macos-full, build-macos-intel, build-macos-swift, test-tui]
+    needs: [build, build-macos-full, build-macos-intel, build-macos-swift, test-tui, sign-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1134,6 +1207,21 @@ jobs:
           path: release-assets
           pattern: GigaAM*
           merge-multiple: true
+
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - name: Install Android verification tools
+        run: sdkmanager "build-tools;36.0.0"
+      - name: Check signed Android release before publication
+        env:
+          GIGAAM_ANDROID_CERT_SHA256: ${{ vars.GIGAAM_ANDROID_CERT_SHA256 }}
+        run: python3 -I android/tools/release_apks.py verify release-assets
 
       - name: Verify Rust installed UI attestations and stage packages
         id: rust

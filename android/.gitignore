@@ -6,5 +6,5 @@ local.properties
 .idea/
 captures/
 .cxx/
-/app/src/main/jniLibs/arm64-v8a/libffaudio.so
+/app/src/main/jniLibs/*/*.so
 !/app/src/main/assets/ffaudio/NOTICE.txt

@@ -332,6 +332,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
                     utterances or [],
                     requested=enable_diarization,
                     num_speakers=num_speakers,
+                    cancel_check=cancel_check,
                 )
                 result['diarization']['applied'] = diarization.applied
                 result['diarization']['error'] = diarization.error

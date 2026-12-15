@@ -12,7 +12,9 @@ import logging
 import os
 from typing import TYPE_CHECKING
 
-from .processing_support import DiarizationOutcome, DiarizationSetupError
+from ..utils.cancellation import CancelCheck, ProcessingCancelled
+from .model_preparation import PreparationCancelled
+from .processing_support import DiarizationOutcome, DiarizationSetupError, _accepts_keyword
 
 if TYPE_CHECKING:
     from .diarization.base import DiarizationBackend
@@ -76,6 +78,7 @@ class DiarizationStageMixin:
         *,
         requested: bool,
         num_speakers: int | None,
+        cancel_check: CancelCheck | None = None,
     ) -> DiarizationOutcome:
         """Диаризация с понятной причиной отказа; транскрипт не теряется никогда."""
         if not requested:
@@ -94,7 +97,10 @@ class DiarizationStageMixin:
                 and callable(prepare)
             ):
                 # The separate worker, not the host process, selects the device.
-                prepare()
+                if cancel_check is not None and _accepts_keyword(prepare, "cancel_check"):
+                    prepare(cancel_check=cancel_check)
+                else:
+                    prepare()
             runtime_details = []
             if manager is not None:
                 device = getattr(manager, "device", None)
@@ -115,6 +121,7 @@ class DiarizationStageMixin:
                 manager=manager,
                 num_speakers=num_speakers,
                 progress_callback=self._stage_reporter("diarization"),
+                cancel_check=cancel_check,
             )
             self._update_progress("diarization", 1.0)
             fallback_reason = getattr(manager, "last_fallback_reason", None)
@@ -126,6 +133,10 @@ class DiarizationStageMixin:
                 manager.last_fallback_reason = None
             self.logger(f"Говорящих найдено: {len(set(u.get('speaker', 'Неизвестный спикер') for u in mapped))}")
             return DiarizationOutcome(mapped, applied=True, attempted=True)
+        except PreparationCancelled as exc:
+            raise ProcessingCancelled() from exc
+        except ProcessingCancelled:
+            raise
         except Exception as e:
             # Диаризация не удалась — сохраняем транскрипт БЕЗ фиктивной
             # разметки «Спикер №1» и даём пользователю реальную причину.
@@ -140,6 +151,7 @@ class DiarizationStageMixin:
         num_speakers: int | None = None,
         progress_callback=None,
         manager=None,
+        cancel_check: CancelCheck | None = None,
     ) -> list:
         """
         Применяет диаризацию к сегментам транскрипции.
@@ -170,6 +182,9 @@ class DiarizationStageMixin:
             if num_speakers is not None:
                 kwargs['num_speakers'] = num_speakers
 
+            if cancel_check is not None and _accepts_keyword(manager.diarize, "cancel_check"):
+                kwargs["cancel_check"] = cancel_check
+
             speaker_segments = manager.diarize(
                 audio_path,
                 **kwargs,
@@ -186,6 +201,8 @@ class DiarizationStageMixin:
                 speaker_segments
             )
 
+        except (ProcessingCancelled, PreparationCancelled):
+            raise
         except Exception as e:
             # НЕ маскируем сбой фиктивным «Спикер №1» — пробрасываем наверх,
             # чтобы process_file показал настоящую причину (иначе пользователь

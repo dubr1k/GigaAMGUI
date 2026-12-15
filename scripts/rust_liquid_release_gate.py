@@ -226,7 +226,7 @@ class ReleaseGate:
         require(run.get("head_branch") == tag, "Build run was not triggered by the release tag")
         self.jobs(run_id, sha, {name: () for name in (
             "TUI tests", "Windows x64", "macOS arm64", "Linux x64",
-            "macOS arm64 full app bundle", "macOS x86_64 (Intel) ONNX app bundle", "Native Swift macOS arm64 app",
+            "macOS arm64 full app bundle", "macOS x86_64 (Intel) ONNX app bundle", "Native Swift macOS arm64 app", "Android signed APKs",
         )})
 
     def artifact(self, run_id, sha, name, limit):

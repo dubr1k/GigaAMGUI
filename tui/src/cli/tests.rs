@@ -99,10 +99,15 @@ fn headless_transcribe_args_override_settings() {
 
 #[test]
 fn headless_accepts_multilingual_v2_and_passes_it_to_worker() {
-    let args = ["transcribe", "/tmp/a.wav", "--model", "multilingual_v2_rnnt"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect::<Vec<_>>();
+    let args = [
+        "transcribe",
+        "/tmp/a.wav",
+        "--model",
+        "multilingual_v2_rnnt",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect::<Vec<_>>();
     let HeadlessCommand::Transcribe(parsed) = parse_headless_args(&args).unwrap() else {
         panic!("transcribe")
     };

@@ -2,13 +2,16 @@ name: Android
 
 on:
   push:
-    branches: [main, 'feature/**']
+    branches: [main]
     paths:
       - 'android/**'
+      - 'licenses/**'
       - '.github/workflows/android.yml'
   pull_request:
+    branches: [main]
     paths:
       - 'android/**'
+      - 'licenses/**'
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
@@ -23,10 +26,14 @@ jobs:
   build:
     name: Сборка и проверки
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     defaults:
       run:
+        shell: bash
         working-directory: android
+    env:
+      JOBS: '2'
+      JAVA_TOOL_OPTIONS: '-XX:ActiveProcessorCount=2'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -43,23 +50,50 @@ jobs:
       - name: Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Gradle wrapper permissions
-        run: chmod +x ./gradlew
-
-      - name: FFmpeg для локальных аудио- и видеофайлов
+      - name: SDK 36, NDK и Gradle
         run: |
-          sdkmanager --install 'ndk;27.3.13750724'
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
-          bash native/build-ffaudio.sh android
-          test -s app/src/main/jniLibs/arm64-v8a/libffaudio.so
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.3.13750724'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+          ./gradlew --version
+          homes=("${GRADLE_USER_HOME:-$HOME/.gradle}"/wrapper/dists/gradle-9.9.3-bin/*/gradle-9.9.3)
+          test -d "${homes[0]}/lib"
+          echo "GRADLE_HOME=${homes[0]}" >> "$GITHUB_ENV"
+
+      - name: TinyASR и FFmpeg для четырёх ABI
+        run: bash native/build-all.sh
+
+      - name: Проверка JNI на Linux
+        run: |
+          # Исполняемый файл только для тестовых аудио, не для APK.
+          if ! command -v ffmpeg >/dev/null; then
+            curl -fLSs --retry 3 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-N-127021-ge0c94b2d1c-linux64-gpl.tar.xz' -o build/ffmpeg.tar.xz
+            echo '3a2a94e704752287833604501a79505c2319ad1d8b2f5577c63f2b1b7a6f2b66  build/ffmpeg.tar.xz' | sha256sum --check
+            tar -xf build/ffmpeg.tar.xz -C build --strip-components=2 --wildcards '*/bin/ffmpeg'
+            export PATH="$PWD/build:$PATH"
+          fi
+          bash native/build-ffaudio.sh host
+          bash native/test-ffaudio.sh
+          export RUSTUP_HOME=$PWD/build/rustup CARGO_HOME=$PWD/build/cargo
+          TINYASR_TEST_MODELS=1 bash native/build-tinyasr.sh host
+          {
+            echo "GIGAAM_TINYASR_LIB=$PWD/build/tinyasr/host/libtinyasr_jni.so"
+            echo "GIGAAM_TINYASR_WEIGHTS=$PWD/build/tinyasr/host/en-ru-uk.tzf"
+            echo "GIGAAM_TINYASR_VAD=$PWD/build/tinyasr/host/silero_vad.onnx"
+          } >> "$GITHUB_ENV"
 
       - name: Модульные тесты и линтер
-        run: ./gradlew --no-daemon --stacktrace :core:features:test :core:media:test :core:asr:test :core:diarization:test :core:export:test :core:history:test :app:testDebugUnitTest :app:lintDebug
-
-      - name: Отладочный APK
         run: |
-          ./gradlew --no-daemon --stacktrace :app:assembleDebug
-          unzip -t app/build/outputs/apk/debug/app-debug.apk lib/arm64-v8a/libffaudio.so
+          ./gradlew --no-daemon --no-parallel --max-workers=2 --stacktrace \
+            -Dorg.gradle.jvmargs=-Xmx1500m -Pkotlin.compiler.execution.strategy=in-process \
+            :core:features:test :core:media:test :core:asr:test :core:diarization:test \
+            :core:export:test :core:history:test :core:models:test :core:tinyasr:test \
+            :app:testDebugUnitTest :app:lintDebug
+
+      - name: Пять неподписанных APK и проверка выравнивания 16 КиБ
+        run: |
+          ./gradlew --no-daemon --no-parallel --max-workers=2 --stacktrace \
+            -Dorg.gradle.jvmargs=-Xmx1500m -Pkotlin.compiler.execution.strategy=in-process :app:assembleRelease
+          bash native/verify-apks.sh
 
       - name: Отчёты
         if: always()
@@ -69,11 +103,26 @@ jobs:
           path: |
             android/app/build/reports/**
             android/app/build/test-results/**
+            android/core/*/build/test-results/**
           if-no-files-found: ignore
 
-      - name: APK
+      - name: Неподписанные APK
         uses: actions/upload-artifact@v7
         with:
-          name: gigaam-android-debug
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: gigaam-android-release-unsigned
+          path: android/app/build/outputs/apk/release/*-release-unsigned.apk
+          if-no-files-found: error
+
+      - name: Исходники JNI и лицензии
+        uses: actions/upload-artifact@v7
+        with:
+          name: gigaam-android-native-sources
+          path: |
+            android/build/ffaudio/ffmpeg-9.1.tar.xz
+            android/build/tinyasr/tinyasr-source.tar.gz
+            android/native/*.sh
+            android/native/*.c
+            android/native/tinyasr-jni/src/*.c
+            android/app/src/main/assets/ffaudio/**
+            licenses/**
           if-no-files-found: error

@@ -37,8 +37,28 @@ class SettingsMixin:
         )
         if not selected:
             return
+        button = QMessageBox.StandardButton
+        policy = QMessageBox.question(
+            self,
+            self._t("Папка данных и моделей", "Data and models folder"),
+            self._t(
+                "Использовать эту папку и для моделей, кэшей и сред выполнения, если для них "
+                "заданы отдельные пути (HF_HOME, HF_HUB_CACHE, ONNX_MODEL_DIR и другие)?\n\n"
+                "Да — использовать новую папку. Нет — сохранить отдельные пути. "
+                "Переменные в системе не изменятся. Параметры --data-dir и GIGAAM_DATA_DIR "
+                "остаются важнее сохранённого выбора.",
+                "Use this folder for models, caches and runtimes even if separate paths are set "
+                "(HF_HOME, HF_HUB_CACHE, ONNX_MODEL_DIR and others)?\n\n"
+                "Yes uses the new folder. No keeps separate paths. System variables will not change. "
+                "--data-dir and GIGAAM_DATA_DIR still override this saved selection.",
+            ),
+            button.Yes | button.No | button.Cancel,
+            button.Yes,
+        )
+        if policy not in (button.Yes, button.No):
+            return
         try:
-            save_data_dir_selection(selected)
+            save_data_dir_selection(selected, force_specialized=policy == button.Yes)
         except (OSError, ValueError) as exc:
             QMessageBox.warning(
                 self,

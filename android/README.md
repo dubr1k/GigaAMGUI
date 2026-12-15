@@ -1,8 +1,8 @@
 # GigaAM GUI для Android
 
-Android-клиент для транскрибации и диаризации русской речи на устройстве.
-Считает локально на модели GigaAM v3 через ONNX Runtime; сеть нужна только
-для первой загрузки весов. План архитектуры — [ARCHITECTURE.md](ARCHITECTURE.md).
+GigaAM GUI расшифровывает записи и разделяет голоса на самом устройстве.
+Для первой загрузки выбранной модели нужна сеть. [Выбор APK и переход со старой
+версии](RELEASE.md) · [Архитектура](ARCHITECTURE.md).
 
 ## Состояние
 
@@ -60,7 +60,9 @@ Android-клиент для транскрибации и диаризации �
 
 ## Релиз и платформенные ограничения
 
-Текущая версия — **3.7.9** (versionCode `3070900`).
+Версия Android — **3.8.0** (`versionCode` `3080000`), пакет `dev.dubr1k.gigaam`.
+Версия APK не зависит от версии настольного клиента. Для обновления нужны
+тот же пакет и совместимая подпись.
 
 При импорте приложение сразу переводит звук в моно 16 кГц и пишет его
 блоками во временный файл в закрытом каталоге приложения. Для 16 минут
@@ -114,9 +116,9 @@ M4A нужен произвольный доступ: если облачный 
 
 Первый публичный релиз — [RELEASE_NOTES_ANDROID_3.5.0.md](../docs/RELEASE_NOTES_ANDROID_3.5.0.md).
 
-- Собирается только под **`arm64-v8a`**: на 32-битном ARM и в x86_64-эмуляторах
-  APK не установится и не запустится. Отладочная подпись, распространение файлом
-  вне Google Play.
+- Скачайте один подписанный APK под архитектуру устройства: `arm64-v8a`,
+  `armeabi-v7a` (с NEON), `x86_64` или `x86`. Если не знаете архитектуру,
+  выберите `universal`: в нём есть библиотеки для всех четырёх вариантов.
 - **Android 9 (API 28) и новее**, targetSdk 36.
 - Весов в APK нет: модели скачиваются из приложения. Сборка содержит TinyASR
   (GPLv3), поэтому распространяется под GPLv3 — см.
@@ -211,62 +213,61 @@ TinyASR можно выбрать другой язык или «Авто» дл
 готовности реплик: у GigaAM это каждое обработанное окно, у TinyASR — каждая
 порция слов из его собственного рантайма.
 
-Дальше: ручное переименование спикеров.
-
 ## Что нужно для сборки
 
-- JDK 21 (проверено на Temurin 21.0.13).
-- Android SDK: `platforms;android-36`, `build-tools;36.0.0`, `platform-tools`.
-- Переменная `ANDROID_HOME`, указывающая на каталог SDK.
-
-Gradle 9.9.3 скачивается обёрткой `./gradlew` сам, отдельная установка не
-нужна. Версия AndroidX подобрана под `compileSdk 36`: платформа 37 в
-SDK-индексе пока недоступна, а свежие Compose и Core требуют именно её.
+- Linux x86_64, Bash, GCC, Make, Git, curl, GNU tar, gzip, xz, unzip и rustup.
+- JDK 21 и переменная `JAVA_HOME`.
+- Android SDK в `ANDROID_HOME`: `platforms;android-36`, `build-tools;36.0.0`,
+  `platform-tools`, `ndk;27.3.13750724`.
 
 ## Сборка и проверки
 
-Команды выполняются из каталога `android/`.
-
-Для FFmpeg нужен Linux x86_64, Android NDK 27.3.13750724, GCC, Make, curl и tar с xz.
-Скрипт проверяет SHA-256 исходного архива и собирает `libffaudio.so` для arm64.
-Без этой библиотеки доступен только системный декодер. Библиотека отделена от
-кода приложения и пересобирается из [исходников FFmpeg](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz)
-и [JNI-обёртки](native/ffaudio.c). Условия LGPL 2.1 или новее и сведения о сборке
-лежат в `app/src/main/assets/ffaudio/`. При распространении APK приложите
-точный архив исходников FFmpeg, обёртку и [скрипт сборки](native/build-ffaudio.sh).
+Из каталога `android/` выполните:
 
 ```bash
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
-bash native/build-ffaudio.sh android
-./gradlew :app:assembleDebug
+bash native/build-all.sh
+./gradlew :app:assembleRelease
+bash native/verify-apks.sh
 ```
 
-Для обновления 3.5.1 Preview тем же ключом добавьте `-PgigaamPreview=true`
-к команде Gradle. Этот вариант использует отдельный пакет `dev.dubr1k.gigaam.preview`.
+[Скрипт сборки](native/build-all.sh) устанавливает Rust 1.97.1 и четыре цели
+в `build/rustup/`. Он собирает `libtinyasr_jni.so` и `libffaudio.so` для каждого
+ABI в `app/src/main/jniLibs/`. Gradle 9.9.3 загружается через `./gradlew`.
+Если не хватает хотя бы одной JNI-библиотеки, сборка релиза остановится.
 
-Проверка JNI на Linux требует `JAVA_HOME`, `GRADLE_HOME` (Gradle 9.9.3)
-и установленного `ffmpeg` для подготовки тестовых файлов:
+В `app/build/outputs/apk/release/` появятся пять файлов
+`app-<ABI>-release-unsigned.apk`, включая `app-universal-release-unsigned.apk`.
+Проверка сверяет пакет и версию, набор архитектур, символы JNI и выравнивание
+всех библиотек на границу 16 КиБ в ELF и ZIP. **До подписи эти APK нельзя
+установить.** Для выпуска используйте ключ приложения, а не отладочный ключ.
+
+При распространении приложите исходники той же версии проекта, включая
+[обёртки и скрипты](native/), и архивы `build/tinyasr/tinyasr-source.tar.gz`
+и `build/ffaudio/ffmpeg-9.1.tar.xz`. Сборка сверяет SHA-256
+[архива FFmpeg](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz).
+Условия LGPL 2.1 или новее и сведения о сборке лежат в `app/src/main/assets/ffaudio/`.
+
+### Тесты на Linux
+
+Для проверки JNI и тестов приложения после сборки нужны `ffmpeg` для подготовки
+аудио и `GRADLE_HOME` с Gradle 9.9.3. Команда с `TINYASR_TEST_MODELS=1`
+скачает и проверит веса TinyASR в `build/tinyasr/host/`, отдельно от APK.
 
 ```bash
 bash native/build-ffaudio.sh host
 bash native/test-ffaudio.sh
+RUSTUP_HOME="$PWD/build/rustup" CARGO_HOME="$PWD/build/cargo" \
+  TINYASR_TEST_MODELS=1 bash native/build-tinyasr.sh host
+export GIGAAM_TINYASR_LIB="$PWD/build/tinyasr/host/libtinyasr_jni.so"
+export GIGAAM_TINYASR_WEIGHTS="$PWD/build/tinyasr/host/en-ru-uk.tzf"
+export GIGAAM_TINYASR_VAD="$PWD/build/tinyasr/host/silero_vad.onnx"
+./gradlew :core:features:test :core:media:test :core:asr:test :core:diarization:test \
+  :core:export:test :core:history:test :core:models:test :core:tinyasr:test \
+  :app:testDebugUnitTest :app:lintDebug
 ```
 
-Файл появится в `app/build/outputs/apk/debug/app-debug.apk`. Установить на
-подключённый телефон:
-
-```
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-Прогнать тесты, линтер и сборку:
-
-```
-./gradlew :core:features:test :core:media:test :core:asr:test \
-  :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
-```
-
-Отчёты: тесты — `*/build/reports/tests/`, находки линтера —
+Отчёты: `core/*/build/reports/tests/`, `app/build/reports/tests/`,
 `app/build/reports/lint-results-debug.html`.
 
 ## Тесты и эталоны
@@ -331,7 +332,7 @@ android/
   core/history/             журнал расшифровок (JSON-файл на запись), чистый JVM
   core/diarization/         сегментация, эмбеддинги и кластеризация спикеров
   core/tinyasr/             JNI-мост и сборка расшифровки из слов TinyASR
-  native/                   C-обёртка TinyASR и скрипт сборки под Android
+  native/                   JNI-обёртки TinyASR и FFmpeg, сборка и проверки APK
   tools/                    генераторы эталонов
   gradle/libs.versions.toml  единственное место с версиями зависимостей
 ```
@@ -344,9 +345,8 @@ android/
 
 ## Ограничения текущей сборки
 
-- Только `arm64-v8a`; для эмулятора добавьте `x86_64` в `abiFilters`
-  (`app/build.gradle.kts`), иначе ONNX Runtime не загрузится.
-- Отладочный APK — около 78 МБ, из них 36 МБ занимает `libonnxruntime.so`.
+- На 32-битных устройствах адресное пространство процесса ограничено.
+  Для больших моделей и длинных записей предпочтительна 64-битная система.
 - Минимальная версия Android — 9 (API 28).
 - Вёрстка проверена геометрическим тестом (`LayoutBoundsTest`): элементы не
   перекрываются и не выходят за экран при масштабе шрифта 1,0 / 1,5 / 2,0.
@@ -356,9 +356,8 @@ android/
   закреплённой ревизии и проверяются по SHA-256 уже после распаковки.
 - TinyASR работает на собственном рантайме: `libtinyasr_jni.so` собирается
   скриптом `native/build-tinyasr.sh` (нужны Rust и Android NDK 27) и в
-  репозитории не хранится. Сборка идёт со `std` — она даёт многопоточность:
-  на 17 секундах речи четыре потока против одного дают 1,8× (1853 мс против
-  3418 мс), текст при этом совпадает побайтно.
+  репозитории не хранится. Сборка со `std` поддерживает многопоточность.
+  Тест сравнивает текст одной записи при распознавании в один и четыре потока.
 - Качество диаризации на реальном двухголосом материале не измерялось: в
   репозитории нет такого аудио. Паритет с Python-эталоном проверен численно
   (сегментация 1,2e-7, эмбеддинги — косинус 0,9999999999996).

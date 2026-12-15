@@ -1,7 +1,7 @@
 //! Command-line arguments: UTF-8 conversion, `--data-dir`, and the headless
 //! `transcribe`/`llm` subcommands with their validation.
 
-use std::{io, path::PathBuf};
+use std::io;
 
 use crate::{
     commands::{normalize_path, prepare_output_dir},
@@ -62,7 +62,12 @@ pub(crate) fn apply_data_dir_argument(args: &[String]) -> io::Result<()> {
     else {
         return Ok(());
     };
-    let root = PathBuf::from(root);
+    let path = crate::commands::user_path(&root)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error.message(Lang::En)))?;
+    let root = std::path::absolute(path)?;
+    crate::worker::EXPLICIT_DATA_DIR
+        .set(root.clone())
+        .map_err(|_| io::Error::other("--data-dir is already set"))?;
     std::env::set_var("GIGAAM_DATA_DIR", &root);
 
     if std::env::var_os("GIGAAM_RUNTIME_DIR").is_none() {

@@ -18,6 +18,7 @@ _MANAGED_ENV = (
     "PYTORCH_PRETRAINED_BERT_CACHE",
     "HF_MODULES_CACHE",
     "TORCH_HOME",
+    "PYANNOTE_CACHE",
     "NEMO_HOME",
     "ONNX_MODEL_DIR",
     "GIGAAM_DEEPFILTER_DIR",
@@ -125,6 +126,9 @@ def test_command_line_data_dir_has_priority_over_environment_and_saved_choice(tm
     locator = tmp_path / "locator.json"
     locator.write_text(json.dumps({"data_dir": str(saved)}), encoding="utf-8")
     monkeypatch.setenv("GIGAAM_DATA_DIR", str(env))
+    monkeypatch.setenv("HF_HUB_CACHE", str(env / "old-hub"))
+    monkeypatch.setenv("PYANNOTE_CACHE", str(env / "old-torch"))
+    monkeypatch.setenv("ONNX_MODEL_DIR", str(env / "onnx"))
 
     layout = data_paths.bootstrap_data_dir(
         ["program", "--data-dir", str(command_line)],
@@ -133,6 +137,9 @@ def test_command_line_data_dir_has_priority_over_environment_and_saved_choice(tm
 
     assert layout is not None
     assert layout.root == command_line.resolve()
+    assert os.environ["PYANNOTE_CACHE"] == str(layout.huggingface_dir / "hub")
+    assert os.environ["HF_HUB_CACHE"] == str(layout.huggingface_dir / "hub")
+    assert os.environ["ONNX_MODEL_DIR"] == str(layout.onnx_model_dir)
 
 
 def test_saved_choice_is_loaded_without_command_line_or_environment(tmp_path):
@@ -144,6 +151,33 @@ def test_saved_choice_is_loaded_without_command_line_or_environment(tmp_path):
 
     assert layout is not None
     assert layout.root == selected.resolve()
+
+
+@pytest.mark.parametrize("force", [True, False])
+def test_gui_choice_can_override_stale_model_paths_after_restart(tmp_path, monkeypatch, force):
+    locator = tmp_path / "locator.json"
+    selected = tmp_path / "large-disk"
+    old = tmp_path / "old-disk"
+    for key in ("HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "ONNX_MODEL_DIR", "PYANNOTE_CACHE"):
+        monkeypatch.setenv(key, str(old))
+    data_paths.save_data_dir_selection(selected, locator_path=locator, force_specialized=force)
+    assert data_paths.load_data_dir_selection(locator_path=locator) == str(selected)
+    assert os.environ["HF_HUB_CACHE"] == str(old)
+    data_paths.bootstrap_data_dir(["program"], locator_path=locator)
+    new_hub = selected / "models" / "huggingface" / "hub"
+    assert os.environ["HF_HUB_CACHE"] == str(new_hub if force else old)
+    assert os.environ["PYANNOTE_CACHE"] == str(new_hub if force else old)
+    assert os.environ["ONNX_MODEL_DIR"] == str(selected / "models" / "onnx" if force else old)
+    assert not old.exists()
+
+
+def test_old_locator_or_string_flag_does_not_override_explicit_settings(tmp_path, monkeypatch):
+    locator = tmp_path / "locator.json"
+    explicit = str(tmp_path / "custom")
+    monkeypatch.setenv("HF_HUB_CACHE", explicit)
+    locator.write_text(json.dumps({"data_dir": str(tmp_path / "new"), "force_specialized": "false"}))
+    data_paths.bootstrap_data_dir(["program"], locator_path=locator)
+    assert os.environ["HF_HUB_CACHE"] == explicit
 
 
 def test_default_choice_is_persisted_without_forcing_a_custom_directory(tmp_path):

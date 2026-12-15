@@ -231,6 +231,7 @@ def isolated_community_python(tmp_path):
     (site / "torch.py").write_text(
         "import os\n"
         "from types import SimpleNamespace\n"
+        "__version__ = '2.8.0+cu128' if os.getenv('TEST_CUDA') == '1' else '2.8.0+cpu'\n"
         "cuda = SimpleNamespace(is_available=lambda: os.getenv('TEST_CUDA') == '1')\n"
         "backends = SimpleNamespace(mps=SimpleNamespace(is_available=lambda: os.getenv('TEST_MPS') == '1'))\n"
         "def device(name): return name\n"
@@ -300,6 +301,22 @@ def test_real_worker_reports_its_selected_device_and_uses_selected_cache(
         manager.unload()
 
 
+def test_torch_dll_failure_identifies_the_selected_python(isolated_community_python, monkeypatch):
+    root = isolated_community_python.parent.parent
+    torch = next(root.rglob("torch.py"))
+    torch.write_text('raise OSError("DLL load failed")', encoding="utf-8")
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(isolated_community_python))
+    monkeypatch.setattr(community_backend, "hf_repo_is_cached", lambda _repo: True)
+    manager = create_diarization_backend("pyannote-community", device="cpu")
+    try:
+        with pytest.raises(RuntimeError, match="DLL load failed") as error:
+            manager.prepare()
+        assert f"Использованный интерпретатор: {isolated_community_python}" in str(error.value)
+        assert "install_community_runtime.py" in str(error.value)
+    finally:
+        manager.unload()
+
+
 def test_explicit_cuda_failure_is_not_reported_as_gpu_or_silently_run_on_cpu(
     isolated_community_python, tmp_path, monkeypatch,
 ):
@@ -327,3 +344,179 @@ def test_community_real_model_offline_smoke(monkeypatch):
         manager.unload()
     assert segments
     assert all(0 <= segment.start < segment.end for segment in segments)
+
+
+def test_linux_auto_honors_saved_cpu_even_with_cuda_worker(isolated_community_python, tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(community_backend, "sys", SimpleNamespace(platform="linux"))
+    monkeypatch.setattr(community_backend, "get_selected_variant", lambda: "cpu")
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(isolated_community_python))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("TEST_CUDA", "1")
+    manager = create_diarization_backend("pyannote-community")
+    try:
+        manager.prepare()
+        assert manager.device == "cpu"
+    finally:
+        manager.unload()
+
+
+@pytest.mark.parametrize("phase", ["prepare", "diarize"])
+def test_processor_cancels_silent_community_worker_without_export(tmp_path, monkeypatch, phase):
+    from src.core.processor import TranscriptionProcessor
+
+    # No progress events: cancellation must be polled while waiting for the worker.
+    script = tmp_path / "busy.py"
+    busy = tmp_path / "busy"
+    script.write_text(
+        "import json, sys, time, pathlib\n"
+        "for line in sys.stdin:\n"
+        "    action = json.loads(line)['action']\n"
+        f"    if action == {phase!r}:\n"
+        f"        pathlib.Path({str(busy)!r}).touch()\n"
+        "        time.sleep(2)\n"
+        "        break\n"
+        "    print(json.dumps({'event':'result', 'value':{'device':'cpu'}}), flush=True)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", sys.executable)
+    monkeypatch.setattr(community_backend, "_WORKER", script)
+    monkeypatch.setattr(community_backend, "hf_repo_is_cached", lambda _repo: True)
+    monkeypatch.setattr("src.core.processor.AudioConverter.get_media_duration", lambda _path: 1.0)
+
+    class Loader:
+        def transcribe_longform(self, *_args, **_kwargs):
+            return [{"transcription": "тест", "boundaries": (0.0, 1.0)}]
+
+    manager = create_diarization_backend("pyannote-community", device="cpu")
+    logs = []
+    processor = TranscriptionProcessor(Loader(), object(), logger=logs.append, diarization_manager=manager)
+    source = tmp_path / "input.wav"
+    source.touch()
+    monkeypatch.setattr(processor.audio_converter, "convert_to_wav", lambda *_args, **_kwargs: str(source))
+    observed = []
+
+    def cancelled():
+        if busy.exists() and manager._process is not None:
+            observed.append(manager._process)
+            return True
+        return False
+
+    result = processor.process_file(
+        str(source), str(tmp_path), 0, 1, enable_diarization=True,
+        diarization_backend="pyannote-community", cancel_check=cancelled, output_formats=["txt"],
+    )
+    assert result["cancelled"] and not result["success"]
+    assert observed and observed[0].poll() is not None
+    assert manager.device is None and manager._process is None
+    assert not result["saved_files"] and result["diarization"]["error"] is None
+    assert not any("текст сохранён" in line for line in logs)
+
+
+def test_worker_reports_missing_pyannote_metadata_as_environment_not_hub_error(tmp_path, monkeypatch):
+    root = tmp_path / "empty"
+    venv.create(root, with_pip=False)
+    python = root / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(python))
+    manager = create_diarization_backend("pyannote-community", device="cpu")
+    with pytest.raises(RuntimeError) as raised:
+        manager.prepare()
+    error = str(raised.value)
+    assert "PackageNotFoundError" in error and "pyannote.audio" in error
+    assert "4.0.7" in error and "метаданн" in error
+    assert str(python) in error and "HF_TOKEN" not in error
+    assert manager._process is None
+
+
+def test_explicit_cuda_preflight_precedes_model_download(isolated_community_python, tmp_path, monkeypatch):
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(isolated_community_python))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("TEST_CUDA", "0")
+    manager = create_diarization_backend("pyannote-community", device="cuda:0")
+    try:
+        with pytest.raises(RuntimeError, match="CUDA unavailable"):
+            manager.prepare()
+        assert not (tmp_path / "hub" / "synthetic-community-model").exists()
+    finally:
+        manager.unload()
+
+
+def test_worker_limits_default_thread_pools_and_preserves_explicit_limits(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", sys.executable)
+    monkeypatch.setattr(community_backend.os, "cpu_count", lambda: 32)
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.delenv("OPENBLAS_NUM_THREADS", raising=False)
+    monkeypatch.setenv("MKL_NUM_THREADS", "2")
+    script = tmp_path / "pools.py"
+    script.write_text(
+        "import json, os, sys\n"
+        "sys.stdin.readline()\n"
+        "counts = [os.getenv(k) for k in ('OMP_NUM_THREADS','OPENBLAS_NUM_THREADS','MKL_NUM_THREADS')]\n"
+        f"with open({str(tmp_path / 'pools.json')!r}, 'w') as f: json.dump(counts,f)\n"
+        "print(json.dumps({'event':'result', 'value':{'device':'cpu'}}), flush=True)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(community_backend, "_WORKER", script)
+    manager = create_diarization_backend("pyannote-community", device="cpu")
+    try:
+        manager.prepare()
+        assert (tmp_path / "pools.json").read_text() == '["4", "4", "2"]'
+        assert "OMP_NUM_THREADS" not in os.environ
+    finally:
+        manager.unload()
+
+
+def test_community_paths_survive_non_utf8_worker_stdin(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", sys.executable)
+    script = tmp_path / "locale_worker.py"
+    script.write_text(
+        "import json, sys\n"
+        "sys.stdin.reconfigure(encoding='cp1251', errors='strict')\n"
+        "for line in sys.stdin:\n"
+        "    request = json.loads(line)\n"
+        "    if request['action'] == 'prepare': value = {'device': 'cpu'}\n"
+        "    else: value = [[0, 1, 'A']] if request['audio_path'] == 'речь.wav' else []\n"
+        "    print(json.dumps({'event': 'result', 'value': value}), flush=True)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(community_backend, "_WORKER", script)
+    manager = create_diarization_backend("pyannote-community", device="cpu")
+    try:
+        assert manager.diarize("речь.wav")
+    finally:
+        manager.unload()
+
+
+@pytest.mark.parametrize("recommended", ["cu128", "cpu"])
+def test_manual_windows_cpu_wheel_reports_build_and_cuda_repair(
+    tmp_path, monkeypatch, isolated_community_python, recommended,
+):
+    from types import SimpleNamespace
+
+    from src.core.diarization import community_runtime
+
+    monkeypatch.setenv("GIGAAM_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setenv("GIGAAM_COMMUNITY_PYTHON", str(isolated_community_python))
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("TEST_CUDA", "0")
+    monkeypatch.setenv("TEST_MPS", "0")
+    monkeypatch.setattr(community_runtime, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(community_backend, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(community_runtime.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(community_runtime, "get_selected_variant", lambda: None)
+    monkeypatch.setattr(community_runtime, "detect_recommended_variant", lambda: recommended)
+    monkeypatch.setattr(community_backend, "get_selected_variant", lambda: None)
+    manager = create_diarization_backend("pyannote-community", device="auto")
+    events = []
+    try:
+        manager.prepare(report=lambda state, **kwargs: events.append(kwargs["message"]))
+        assert manager.device == "cpu"
+        assert "2.8.0+cpu" in events[-1] and "GIGAAM_COMMUNITY_PYTHON" in events[-1]
+        if recommended == "cu128":
+            assert "--torch-variant cu128" in events[-1]
+        else:
+            assert "install_community_runtime.py" not in events[-1]
+    finally:
+        manager.unload()

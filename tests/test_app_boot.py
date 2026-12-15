@@ -261,7 +261,7 @@ def test_first_portable_directory_choice_respects_explicit_hf_settings(tmp_path,
         "HF_HOME", "HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE", "TRANSFORMERS_CACHE",
         "PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE", "HF_MODULES_CACHE",
         "GIGAAM_DATA_DIR", "GIGAAM_RUNTIME_DIR", "GIGAAM_PYTORCH_MODEL_DIR",
-        "TORCH_HOME", "NEMO_HOME", "GIGAAM_DEEPFILTER_DIR", "ONNX_MODEL_DIR",
+        "TORCH_HOME", "NEMO_HOME", "GIGAAM_DEEPFILTER_DIR", "ONNX_MODEL_DIR", "PYANNOTE_CACHE",
         app.DATA_DIR_RECOVERY_ENV,
     ):
         monkeypatch.setenv(key, "test-previous-value")
@@ -303,6 +303,7 @@ def test_first_portable_directory_choice_respects_explicit_hf_settings(tmp_path,
     else:
         expected_hub = selected / "models" / "huggingface" / "hub"
     assert hf_hub_cache_dir() == expected_hub
+    assert os.environ["PYANNOTE_CACHE"] == str(expected_hub)
     if explicit != "TRANSFORMERS_CACHE":
         expected_transformers = (
             override if explicit in ("PYTORCH_TRANSFORMERS_CACHE", "PYTORCH_PRETRAINED_BERT_CACHE")

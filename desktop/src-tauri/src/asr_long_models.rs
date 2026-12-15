@@ -72,17 +72,116 @@ fn check_cancelled(cancelled: &AtomicBool) -> Result<(), InstallError> {
     }
 }
 
-/// Return the verified model path, downloading the official artifact if needed.
-/// A valid cache works without network access. The caller must use an
-/// application-controlled directory and must not substitute a different file
-/// after this function returns.
+// gigastt-core 2.22.0 downloads this exact file. The embedder independently
+// checks the same digest when opening it for inference.
+const SPEAKER: ModelSpec<'static> = ModelSpec {
+    url: "https://huggingface.co/onnx-community/wespeaker-voxceleb-resnet34-LM/resolve/main/onnx/model.onnx",
+    size: 26_535_549,
+    sha256: super::embedder::MODEL_SHA256,
+    #[cfg(test)]
+    partial_written: None,
+};
+
+fn directory(path: &Path) -> bool {
+    let Ok(meta) = path.symlink_metadata() else { return false };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 { return false; } // reparse point
+    }
+    meta.is_dir()
+}
+
+// A legacy file must remain intact. Never hard-link mutable cache entries.
+// Verify the actual temporary file before publishing; a concurrent writer can
+// win only if its copy is also valid.
+fn copy_verified(source: &Path, dest: &Path, spec: ModelSpec<'_>, cancel: &AtomicBool) -> Result<(), String> {
+    let parent = dest.parent().filter(|dir| directory(dir)).ok_or("Недоступен каталог модели")?;
+    let mut tmp = NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    let mut input = File::open(source).map_err(|e| e.to_string())?.take(spec.size + 1);
+    std::io::copy(&mut input, &mut tmp).map_err(|e| e.to_string())?;
+    tmp.rewind().map_err(|e| e.to_string())?;
+    if !verify_contents(&mut tmp, spec, cancel).map_err(|e| e.to_string())? {
+        return Err("Не совпадает SHA-256 копии модели диаризации".into());
+    }
+    tmp.as_file().sync_all().map_err(|e| e.to_string())?;
+    super::super::check_cancelled(cancel)?;
+    if let Err(error) = tmp.persist_noclobber(dest) {
+        if !cached_model_is_valid(dest, spec, cancel).map_err(|e| e.to_string())? {
+            return Err(format!("Не удалось сохранить модель {}: {}", dest.display(), error.error));
+        }
+    }
+    Ok(())
+}
+
+// The ASR directory may not exist (TinyASR has a separate data root).
+// Search only known sibling directories, never arbitrary user paths.
+fn shared_path(asr: &Path, name: &str, spec: ModelSpec<'_>, cancel: &AtomicBool) -> Result<PathBuf, String> {
+    super::super::check_cancelled(cancel)?;
+    let root = asr.parent().ok_or("Нет каталога моделей")?;
+    let shared = root.join("wespeaker");
+    fs::create_dir_all(&shared).map_err(|e| e.to_string())?;
+    if !directory(&shared) { return Err("Недопустимый каталог WeSpeaker".into()); }
+    let dest = shared.join(name);
+    if cached_model_is_valid(&dest, spec, cancel).map_err(|e| e.to_string())? {
+        return Ok(dest);
+    }
+    if dest.exists() {
+        // A concurrent process may have just published its verified copy.
+        if cached_model_is_valid(&dest, spec, cancel).map_err(|e| e.to_string())? {
+            return Ok(dest);
+        }
+        return Err(format!("Повреждён файл {}. Переместите его и повторите загрузку", dest.display()));
+    }
+    for id in super::super::MODELS.iter().map(|m| m.0)
+        .chain(["v4_rnnt", "multilingual_v2_rnnt", super::super::TINYASR_ID])
+    {
+        super::super::check_cancelled(cancel)?;
+        let old = root.join(id);
+        let file = old.join(name);
+        if directory(&old) && matches!(cached_model_is_valid(&file, spec, cancel), Ok(true)) {
+            copy_verified(&file, &dest, spec, cancel)?;
+            break;
+        }
+    }
+    super::super::check_cancelled(cancel)?;
+    Ok(dest)
+}
+
+pub(crate) async fn ensure_speaker_model(
+    asr: &Path, cancel: &AtomicBool, on_download: impl FnOnce(),
+) -> Result<(), String> {
+    use gigastt_core::model::{self, SPEAKER_MODEL_FILE};
+    let path = shared_path(asr, SPEAKER_MODEL_FILE, SPEAKER, cancel)?;
+    if !path.is_file() {
+        on_download();
+        // Keep the shared destination private until a no-clobber publication.
+        let shared = path.parent().ok_or("Нет каталога WeSpeaker")?;
+        let staging = tempfile::tempdir_in(shared).map_err(|e| e.to_string())?;
+        let dir = staging.path().to_str().ok_or("Недопустимый путь к модели WeSpeaker")?;
+        model::ensure_speaker_model(dir).await.map_err(|e| format!("Не удалось загрузить WeSpeaker: {e:#}"))?;
+        copy_verified(&staging.path().join(SPEAKER_MODEL_FILE), &path, SPEAKER, cancel)?;
+    }
+    // Only the short-form core engine requires an adjacent speaker file.
+    if super::super::MODELS.iter().any(|m| asr.ends_with(m.0)) {
+        let adjacent = asr.join(SPEAKER_MODEL_FILE);
+        if !cached_model_is_valid(&adjacent, SPEAKER, cancel).map_err(|e| e.to_string())? {
+            copy_verified(&path, &adjacent, SPEAKER, cancel)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) async fn ensure_segmentation_model(
-    model_dir: &Path,
-    cancelled: &AtomicBool,
+    asr: &Path, cancelled: &AtomicBool, on_download: impl FnOnce(),
 ) -> Result<PathBuf, String> {
-    ensure_model(model_dir, cancelled, OFFICIAL_MODEL, official_client)
-        .await
-        .map_err(|error| error.to_string())
+    let path = shared_path(asr, MODEL_NAME, OFFICIAL_MODEL, cancelled)?;
+    if path.is_file() { return Ok(path); }
+    let shared = path.parent().ok_or("Нет каталога сегментации")?;
+    ensure_model(shared, cancelled, OFFICIAL_MODEL, || {
+        on_download();
+        official_client()
+    }).await.map_err(|error| error.to_string())
 }
 
 fn official_client() -> Result<Client, InstallError> {
@@ -410,6 +509,69 @@ mod tests {
         // until the writer closes its handle.
         assert_eq!(fs::read(entry.path()).unwrap(), b"a");
         assert!(entries.next().is_none(), "unexpected extra file");
+    }
+
+    #[test]
+    fn reuse_checks_bytes_and_preserves_legacy_files() {
+        let root = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let spec = fixture_spec("unused");
+        let old = root.path().join("v4_rnnt");
+        let selected = root.path().join("multilingual_v2_rnnt");
+        fs::create_dir(&old).unwrap();
+        fs::write(old.join(MODEL_NAME), b"bad").unwrap();
+        let shared = shared_path(&selected, MODEL_NAME, spec, &cancel).unwrap();
+        assert!(!shared.exists());
+        fs::write(old.join(MODEL_NAME), FIXTURE).unwrap();
+        assert_eq!(shared_path(&selected, MODEL_NAME, spec, &cancel).unwrap(), shared);
+        assert_eq!(fs::read(&shared).unwrap(), FIXTURE);
+        // An older copy must never replace a user file that appeared mid-copy.
+        let occupied = selected.with_file_name("occupied");
+        fs::write(&occupied, b"user data").unwrap();
+        assert!(copy_verified(&shared, &occupied, spec, &cancel).is_err());
+        assert_eq!(fs::read(&occupied).unwrap(), b"user data");
+        assert_eq!(fs::read(old.join(MODEL_NAME)).unwrap(), FIXTURE);
+        fs::remove_dir_all(&old).unwrap();
+        assert_eq!(shared_path(&old, MODEL_NAME, spec, &cancel).unwrap(), shared);
+        assert!(shared_path(&old, MODEL_NAME, spec, &AtomicBool::new(true)).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shared_cache_never_writes_through_directory_symlinks() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(outside.path(), root.path().join("wespeaker")).unwrap();
+        let selected = root.path().join("v4_rnnt");
+        assert!(shared_path(&selected, MODEL_NAME, fixture_spec("unused"), &AtomicBool::new(false)).is_err());
+        assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires pinned WESPEAKER_MODEL and POWERSET_MODEL; run offline"]
+    async fn switching_recognizers_reuses_both_legacy_models_offline() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("v4_rnnt");
+        let second = root.path().join("multilingual_v2_rnnt");
+        let shared = root.path().join("wespeaker");
+        let speaker = gigastt_core::model::SPEAKER_MODEL_FILE;
+        let cancel = AtomicBool::new(false);
+        fs::create_dir(&first).unwrap();
+        fs::copy(std::env::var_os("POWERSET_MODEL").unwrap(), first.join(MODEL_NAME)).unwrap();
+        fs::copy(std::env::var_os("WESPEAKER_MODEL").unwrap(), first.join(speaker)).unwrap();
+        for dir in [&second, &first] {
+            let offline = || panic!("a model switch must not start a download");
+            assert_eq!(ensure_segmentation_model(dir, &cancel, offline).await.unwrap(), shared.join(MODEL_NAME));
+            ensure_speaker_model(dir, &cancel, offline).await.unwrap();
+            assert_eq!(fs::read(shared.join(speaker)).unwrap(), fs::read(first.join(speaker)).unwrap());
+        }
+        assert!(first.join(MODEL_NAME).is_file() && first.join(speaker).is_file());
+        assert!(!second.join(MODEL_NAME).exists() && !second.join(speaker).exists());
+        fs::remove_dir_all(&first).unwrap();
+        let core = root.path().join("v3_e2e_rnnt");
+        fs::create_dir(&core).unwrap();
+        ensure_speaker_model(&core, &cancel, || panic!("network")).await.unwrap();
+        assert_eq!(fs::read(core.join(speaker)).unwrap(), fs::read(shared.join(speaker)).unwrap());
     }
 
     #[tokio::test]

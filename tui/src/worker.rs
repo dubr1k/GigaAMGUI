@@ -111,6 +111,10 @@ fn bundled_worker() -> Option<PathBuf> {
     worker.is_file().then_some(worker)
 }
 
+// Only a command-line selection may override the worker's specialised caches.
+// The worker runs from the project directory, not necessarily the caller's cwd.
+pub(crate) static EXPLICIT_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 /// Shared executable/environment selection; transports own their pipe policy.
 pub(crate) fn worker_command() -> Command {
     let module = std::env::var("GIGAAM_TUI_WORKER").unwrap_or_else(|_| "src.tui_worker".into());
@@ -130,6 +134,9 @@ pub(crate) fn worker_command() -> Command {
         command.args(["-m", &module]);
         command
     };
+    if let Some(directory) = EXPLICIT_DATA_DIR.get() {
+        command.arg("--data-dir").arg(directory);
+    }
     command.current_dir(project_root);
     // The protocol is UTF-8. Without these a piped Python stdout on Windows uses
     // the ANSI code page: Cyrillic paths arrive as bytes `from_slice` rejects, or

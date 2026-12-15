@@ -108,7 +108,7 @@ class FakeGitHub(gate.GitHub):
             ],
             BUILD: [job(BUILD, name) for name in (
                 "TUI tests", "Windows x64", "macOS arm64", "Linux x64", "macOS arm64 full app bundle",
-                "macOS x86_64 (Intel) ONNX app bundle", "Native Swift macOS arm64 app",
+                "macOS x86_64 (Intel) ONNX app bundle", "Native Swift macOS arm64 app", "Android signed APKs",
             )],
         }
         self.artifacts = {}
@@ -273,6 +273,11 @@ class ReleaseGateTests(unittest.TestCase):
             self.stage()
         self.assertEqual([existing], list(self.output.iterdir()))
         self.assertEqual(b"original", existing.read_bytes())
+
+    def test_unsigned_android_build_blocks_fallback_publish(self):
+        self.github.jobs[BUILD] = [j for j in self.github.jobs[BUILD] if j["name"] != "Android signed APKs"]
+        with self.assertRaises(gate.GateError):
+            self.gate.source_build(TAG, SHA, BUILD)
 
     def test_failed_release_job_is_acceptable_only_if_source_build_jobs_succeeded(self):
         self.github.runs[BUILD]["conclusion"] = "failure"

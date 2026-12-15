@@ -20,7 +20,7 @@ def test_config_env_defaults(monkeypatch):
         from src import data_paths
 
         env.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
-        env.setattr(data_paths, "load_data_dir_selection", lambda **kwargs: None)
+        env.setattr(data_paths, "_read_selection", lambda **kwargs: None)
         env.delenv("GIGAAM_DATA_DIR", raising=False)
         env.delenv("GIGAAM_PYTORCH_MODEL_DIR", raising=False)
         env.delenv("ASR_BACKEND", raising=False)
@@ -128,7 +128,7 @@ def test_frozen_macos_x86_64_defaults_to_onnx_backends(monkeypatch):
         from src import data_paths
 
         env.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
-        env.setattr(data_paths, "load_data_dir_selection", lambda **kwargs: None)
+        env.setattr(data_paths, "_read_selection", lambda **kwargs: None)
         env.delenv("ASR_BACKEND", raising=False)
         env.delenv("DIARIZATION_BACKEND", raising=False)
         env.setattr(sys, "frozen", True, raising=False)
@@ -151,7 +151,7 @@ def test_unfrozen_checkout_keeps_auto_backend_defaults(monkeypatch):
         from src import data_paths
 
         env.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
-        env.setattr(data_paths, "load_data_dir_selection", lambda **kwargs: None)
+        env.setattr(data_paths, "_read_selection", lambda **kwargs: None)
         env.delenv("ASR_BACKEND", raising=False)
         env.delenv("DIARIZATION_BACKEND", raising=False)
         monkeypatch.delattr(sys, "frozen", raising=False)
@@ -183,7 +183,7 @@ def test_diarization_default_and_legacy_environment_setting(monkeypatch, platfor
         from src import data_paths
 
         env.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
-        env.setattr(data_paths, "load_data_dir_selection", lambda **kwargs: None)
+        env.setattr(data_paths, "_read_selection", lambda **kwargs: None)
         env.delattr(sys, "frozen", raising=False)
         env.setattr(sys, "platform", platform_name)
         env.setattr(platform_module, "machine", lambda: machine)

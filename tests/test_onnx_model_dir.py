@@ -151,6 +151,7 @@ def test_asr_downloads_into_its_own_subdirectory_of_empty_root(hub, tmp_path):
 @pytest.mark.parametrize("first_packaged", [True, False], ids=["gui-to-tui", "tui-to-gui"])
 def test_packaged_gui_and_tui_reuse_downloaded_model(hub, tmp_path, monkeypatch, first_packaged):
     import os
+
     from src.data_paths import apply_data_dir
     from src.utils import runtime_manager
 

@@ -98,7 +98,7 @@ def apply_data_dir(
     """Направить все крупные кэши и runtime под единый root.
 
     Специализированные переменные окружения сохраняют приоритет, если вызывающий
-    код не запросил принудительное переключение (GUI использует force при выборе).
+    код не запросил переключение через --data-dir или подтверждение в настройках.
     """
     layout = layout_for(path)
     if create:
@@ -129,6 +129,10 @@ def apply_data_dir(
             os.environ[key] = str(hf_hub)
     if "HUGGINGFACE_HUB_CACHE" not in os.environ:
         os.environ["HUGGINGFACE_HUB_CACHE"] = str(hf_hub)
+    # pyannote.audio 3.1 reads PYANNOTE_CACHE once, on import. Use the same
+    # Hub as the offline checks and the Windows symlink probe, not ~/.cache.
+    if force_specialized or "PYANNOTE_CACHE" not in os.environ:
+        os.environ["PYANNOTE_CACHE"] = os.environ.get("HF_HUB_CACHE", os.environ["HUGGINGFACE_HUB_CACHE"])
     if "TRANSFORMERS_CACHE" not in os.environ:
         os.environ["TRANSFORMERS_CACHE"] = os.environ.get(
             "PYTORCH_TRANSFORMERS_CACHE",
@@ -168,7 +172,13 @@ def has_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = None
     return _locator(locator_path).is_file()
 
 
-def load_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = None) -> str | None:
+@dataclass(frozen=True)
+class _Selection:
+    path: str
+    force_specialized: bool
+
+
+def _read_selection(*, locator_path: str | os.PathLike[str] | None) -> _Selection | None:
     target = _locator(locator_path)
     try:
         payload = json.loads(target.read_text(encoding="utf-8"))
@@ -177,15 +187,23 @@ def load_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = Non
     if not isinstance(payload, dict):
         return None
     value = payload.get("data_dir")
-    return str(value) if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return _Selection(value, payload.get("force_specialized") is True)
 
 
-def _save_locator(value: str | None, target: Path) -> Path:
+def load_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = None) -> str | None:
+    saved = _read_selection(locator_path=locator_path)
+    return saved.path if saved else None
+
+
+def _save_locator(value: str | None, target: Path, *, force_specialized: bool = False) -> Path:
     from .utils.atomic_json import write_text_atomic
 
     write_text_atomic(
         target,
-        json.dumps({"schema": 1, "data_dir": value}, ensure_ascii=False, indent=2) + "\n",
+        json.dumps({"schema": 1, "data_dir": value, "force_specialized": force_specialized},
+                   ensure_ascii=False, indent=2) + "\n",
     )
     os.environ.pop(DATA_DIR_RECOVERY_ENV, None)
     return target
@@ -195,10 +213,11 @@ def save_data_dir_selection(
     path: str | os.PathLike[str],
     *,
     locator_path: str | os.PathLike[str] | None = None,
+    force_specialized: bool = False,
 ) -> Path:
     layout = layout_for(path)
     ensure_data_layout(layout)
-    return _save_locator(str(layout.root), _locator(locator_path))
+    return _save_locator(str(layout.root), _locator(locator_path), force_specialized=force_specialized)
 
 
 def save_default_data_dir_selection(
@@ -218,14 +237,14 @@ def bootstrap_data_dir(
     command_line = data_dir_from_argv(argv)
     selected = command_line or os.environ.get(DATA_DIR_ENV)
     if selected:
-        return apply_data_dir(selected)
+        return apply_data_dir(selected, force_specialized=command_line is not None)
 
-    saved = load_data_dir_selection(locator_path=locator_path)
+    saved = _read_selection(locator_path=locator_path)
     if not saved:
         return None
     try:
-        return apply_data_dir(saved)
-    except OSError:
+        return apply_data_dir(saved.path, force_specialized=saved.force_specialized)
+    except (OSError, ValueError):
         # Съёмный диск может быть отключён. Запускаемся на legacy-default,
         # чтобы пользователь мог выбрать доступный каталог через GUI.
         os.environ[DATA_DIR_RECOVERY_ENV] = "1"
