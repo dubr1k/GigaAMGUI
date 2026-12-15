@@ -20,4 +20,7 @@
     <string name="bg_notice">Allow notifications to use controls in the notification shade.</string>
     <string name="bg_loading">Preparing…</string>
     <string name="bg_cancelling">Stopping…</string>
+    <string name="bg_pocket">GigaAM · Pocket</string>
+    <string name="bg_ribbon">GigaAM · Ribbon</string>
+    <string name="bg_tower">GigaAM · Tower</string>
 </resources>

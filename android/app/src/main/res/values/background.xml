@@ -22,4 +22,7 @@
     <string name="bg_notice">Без разрешения на уведомления управление из шторки недоступно.</string>
     <string name="bg_loading">Подготовка…</string>
     <string name="bg_cancelling">Останавливаю обработку…</string>
+    <string name="bg_pocket">GigaAM · Карманный</string>
+    <string name="bg_ribbon">GigaAM · Лента</string>
+    <string name="bg_tower">GigaAM · Башня</string>
 </resources>

@@ -23,20 +23,33 @@ class BackgroundTest {
         assertTrue("android.permission.WAKE_LOCK" in info.requestedPermissions.orEmpty())
     }
 
+    @Test fun fiveHomeWidgetProviders() {
+        val intent = android.content.Intent(android.appwidget.AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+            .setPackage(context.packageName)
+        val providers = context.packageManager.queryBroadcastReceivers(intent, android.content.pm.PackageManager.GET_META_DATA)
+            .map { it.activityInfo }
+        assertEquals(setOf("RecorderWidget", "StudioWidget", "PocketWidget", "RibbonWidget", "TowerWidget"),
+            providers.map { it.name.substringAfterLast('.') }.toSet())
+        providers.forEach {
+            assertFalse(it.exported)
+            assertNotEquals(0, it.metaData.getInt(android.appwidget.AppWidgetManager.META_DATA_APPWIDGET_PROVIDER))
+        }
+    }
+
     @Test fun widgetLayoutsAndPrivateCommands() {
         val parent = android.widget.FrameLayout(context)
-        for (wide in listOf(false, true)) {
-            val view = StudioWidget.render(context, wide).apply(context, parent)
+        for (layout in listOf(R.layout.widget_compact, R.layout.widget_studio, R.layout.widget_pocket, R.layout.widget_ribbon, R.layout.widget_tower)) {
+            val view = StudioWidget.render(context, layout).apply(context, parent)
             assertTrue(view.findViewById<android.view.View>(R.id.primary_action) is android.widget.ImageView)
             val record = view.findViewById<android.view.View>(R.id.primary_action)
             record.contentDescription = context.getString(R.string.recording_stop_only)
-            StudioWidget.render(context, wide).reapply(context, view)
+            StudioWidget.render(context, layout).reapply(context, view)
             assertEquals(context.getString(R.string.bg_record), record.contentDescription.toString())
             assertTrue(record.performClick())
             val intent = org.robolectric.Shadows.shadowOf(context.giga).nextStartedActivity
             assertEquals("widget.record", intent.action)
             assertFalse(context.packageManager.getActivityInfo(intent.component!!, 0).exported)
-            if (wide) {
+            if (layout != R.layout.widget_compact && layout != R.layout.widget_pocket) {
                 assertTrue(view.findViewById<android.view.View>(R.id.second_action).performClick())
                 assertEquals("files", org.robolectric.Shadows.shadowOf(context.giga).nextStartedActivity.action)
             }
@@ -69,12 +82,20 @@ class BackgroundTest {
     }
 
     @Test @Config(application = AudioApp::class)
-    fun widgetTapStartsCaptureAndReturnsToLauncher() {
+    fun widgetTapStartsCaptureAndReturnsToLauncher() = checkCapture(false)
+
+    @Test @Config(application = AudioApp::class)
+    fun ribbonAndPocketControlSharedCapture() = checkCapture(true)
+
+    private fun checkCapture(useRibbon: Boolean) {
         val app = context.giga
         app.ready.value = true
         org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
         val host = org.robolectric.Shadows.shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
-        val id = host.createWidget(RecorderWidget::class.java, R.layout.widget_compact)
+        val pocket = host.createWidget(PocketWidget::class.java, R.layout.widget_pocket)
+        val tower = host.createWidget(TowerWidget::class.java, R.layout.widget_tower)
+        val id = if (useRibbon) host.createWidget(RibbonWidget::class.java, R.layout.widget_ribbon)
+            else host.createWidget(RecorderWidget::class.java, R.layout.widget_compact)
         val view = host.getViewFor(id)
         assertTrue(view.findViewById<android.view.View>(R.id.primary_action).performClick())
         val launch = org.robolectric.Shadows.shadowOf(app).nextStartedActivity
@@ -94,7 +115,9 @@ class BackgroundTest {
         assertEquals("01:05", timer.text.toString())
         assertEquals(context.getString(R.string.recording_stop_only), stop.contentDescription)
         assertEquals(android.view.View.VISIBLE, toggle.visibility)
-        assertTrue(toggle.performClick())
+        assertEquals("01:05", host.getViewFor(tower).findViewById<android.widget.TextView>(R.id.status).text.toString())
+        val pause = if (useRibbon) host.getViewFor(pocket).findViewById<android.view.View>(R.id.time_action) else toggle
+        assertTrue(pause.performClick())
         main.idle()
         refresh()
         assertEquals(context.getString(R.string.bg_resume), toggle.contentDescription)

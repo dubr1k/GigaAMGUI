@@ -41,29 +41,42 @@ internal class MicTrace {
 }
 
 class RecorderWidget : StudioWidget()
+class PocketWidget : StudioWidget()
+class RibbonWidget : StudioWidget()
+class TowerWidget : StudioWidget()
 
 open class StudioWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        manager.updateAppWidget(ids, render(context, this !is RecorderWidget))
+        manager.updateAppWidget(ids, render(context, layouts.getValue(javaClass)))
     }
 
     companion object {
+        private val layouts = mapOf(
+            RecorderWidget::class.java to R.layout.widget_compact,
+            StudioWidget::class.java to R.layout.widget_studio,
+            PocketWidget::class.java to R.layout.widget_pocket,
+            RibbonWidget::class.java to R.layout.widget_ribbon,
+            TowerWidget::class.java to R.layout.widget_tower,
+        )
+
         internal fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            for (provider in listOf(RecorderWidget::class.java, StudioWidget::class.java)) {
+            for ((provider, layout) in layouts) {
                 val ids = manager.getAppWidgetIds(ComponentName(context, provider))
-                if (ids.isNotEmpty()) manager.updateAppWidget(ids, render(context, provider == StudioWidget::class.java))
+                if (ids.isNotEmpty()) manager.updateAppWidget(ids, render(context, layout))
             }
         }
 
-        internal fun render(context: Context, wide: Boolean): RemoteViews = with(context) {
+        internal fun render(context: Context, layout: Int): RemoteViews = with(context) {
+            val pocket = layout == R.layout.widget_pocket
+            val files = !pocket && layout != R.layout.widget_compact
+            val branded = layout == R.layout.widget_studio || layout == R.layout.widget_tower
             val display = display()
             val state = giga.recording.state.value
             val recording = state as? RecordingState.Recording
             val busy = giga.session.value != null
             val processing = busy && !giga.capturing
             val blocked = busy || giga.recovery.value != null || state !is RecordingState.Idle
-            val layout = if (wide) R.layout.widget_studio else R.layout.widget_compact
             RemoteViews(packageName, layout).apply {
                 setOnClickPendingIntent(R.id.panel, openApp())
                 fun visible(id: Int, show: Boolean) = setViewVisibility(id,
@@ -81,7 +94,7 @@ open class StudioWidget : AppWidgetProvider() {
                     state is RecordingState.Failed -> getString(R.string.bg_open)
                     busy -> getString(R.string.bg_loading)
                     blocked -> display.title
-                    wide -> android.text.format.DateUtils.formatElapsedTime(0L)
+                    files -> android.text.format.DateUtils.formatElapsedTime(0L)
                     else -> getString(R.string.bg_brand)
                 }
                 setTextViewText(R.id.status, caption)
@@ -90,27 +103,39 @@ open class StudioWidget : AppWidgetProvider() {
                     recording != null -> 0xFFFF7888.toInt()
                     else -> 0xFFF9F8FF.toInt()
                 })
-                if (wide) setTextViewText(R.id.brand, when {
+                if (branded) setTextViewText(R.id.brand, when {
                     recording != null || processing && display.percent != null -> display.title
-                    else -> getString(R.string.bg_studio)
+                    else -> getString(if (layout == R.layout.widget_tower) R.string.bg_tower else R.string.bg_studio)
                 })
-                visible(R.id.waveform, !processing)
+                visible(R.id.waveform, !processing && !(pocket && recording != null))
                 visible(R.id.meter, processing)
                 if (processing) setProgressBar(R.id.meter, 100, display.percent ?: 0, display.percent == null)
-                visible(R.id.second_action, recording != null || wide && (!blocked || processing))
+                visible(R.id.second_action, recording != null || files && (!blocked || processing))
                 setInt(R.id.primary_action, "setBackgroundResource",
                     if (blocked && recording == null) R.drawable.bg_secondary else R.drawable.bg_action)
                 if (recording != null) {
-                    setImageViewBitmap(R.id.waveform, giga.trace.draw(pause))
+                    if (!pocket) setImageViewBitmap(R.id.waveform, giga.trace.draw(pause))
                     button(R.id.primary_action, R.drawable.deck_stop, R.string.recording_stop_only, control("stop"))
-                    if (pause) button(R.id.second_action, R.drawable.deck_resume, R.string.bg_resume, control("resume"))
-                    else button(R.id.second_action, R.drawable.deck_pause, R.string.bg_pause, control("pause"))
+                    val toggle = control(if (pause) "resume" else "pause")
+                    val label = if (pause) R.string.bg_resume else R.string.bg_pause
+                    val icon = if (pause) R.drawable.deck_resume else R.drawable.deck_pause
+                    if (pocket) {
+                        setImageViewResource(R.id.second_action, icon)
+                        setOnClickPendingIntent(R.id.time_action, toggle)
+                        setContentDescription(R.id.time_action, "$caption · ${getString(label)}")
+                    } else button(R.id.second_action, icon, label, toggle)
                 } else {
+                    if (pocket) {
+                        setOnClickPendingIntent(R.id.time_action, openApp())
+                        setContentDescription(R.id.time_action, "$caption · ${getString(R.string.bg_open)}")
+                    }
                     setImageViewResource(R.id.waveform, R.drawable.deck_trace)
                     if (blocked) button(R.id.primary_action, R.drawable.deck_open, R.string.bg_open, openApp())
                     else button(R.id.primary_action, R.drawable.deck_record, R.string.bg_record, widgetCapture())
-                    if (processing) button(R.id.second_action, R.drawable.deck_cancel, R.string.action_cancel, control("cancel"))
-                    else button(R.id.second_action, R.drawable.deck_files, R.string.bg_files, openApp("files"))
+                    if (!pocket) {
+                        if (processing) button(R.id.second_action, R.drawable.deck_cancel, R.string.action_cancel, control("cancel"))
+                        else button(R.id.second_action, R.drawable.deck_files, R.string.bg_files, openApp("files"))
+                    }
                 }
             }
         }

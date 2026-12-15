@@ -1,0 +1,24 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panel" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:baselineAligned="false" android:orientation="horizontal" android:gravity="center" android:background="@drawable/bg_panel"
+    android:paddingHorizontal="10dp" android:paddingVertical="4dp">
+    <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center">
+        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="2"
+            android:gravity="center" android:text="@string/deck_zero" android:textColor="#F9F8FF" android:textStyle="bold"
+            android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="21sp"
+            android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" />
+        <ImageView android:id="@+id/waveform" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1.5"
+            android:contentDescription="@null" android:scaleType="fitXY" android:src="@drawable/deck_trace" />
+        <ProgressBar android:id="@+id/meter" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent"
+            android:layout_height="10dp" android:progressTint="#9AEED8" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="wrap_content" android:layout_height="48dp" android:gravity="center"
+        android:layout_marginStart="12dp">
+        <ImageView android:id="@+id/second_action" android:layout_width="48dp" android:layout_height="48dp"
+            android:src="@drawable/deck_files" android:background="@drawable/bg_secondary" android:scaleType="fitCenter"
+            android:contentDescription="@string/bg_files" android:foreground="?android:attr/selectableItemBackgroundBorderless" android:layout_marginEnd="6dp" />
+        <ImageView android:id="@+id/primary_action" android:layout_width="48dp" android:layout_height="48dp"
+            android:src="@drawable/deck_record" android:background="@drawable/bg_action" android:scaleType="fitCenter"
+            android:contentDescription="@string/bg_record" android:foreground="?android:attr/selectableItemBackgroundBorderless" />
+    </LinearLayout>
+</LinearLayout>

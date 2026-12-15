@@ -34,10 +34,18 @@ class DeckTest {
         val parent = FrameLayout(app)
         fun exact(dp: Int) = View.MeasureSpec.makeMeasureSpec(dp * 2, View.MeasureSpec.EXACTLY)
         fun checkDeck(mode: String) {
-            for (wide in listOf(false, true)) {
-                val view = StudioWidget.render(app, wide).apply(app, parent)
-                for (width in if (wide) listOf(250, 332) else listOf(130, 156)) {
-                    view.measure(exact(width), exact(if (width == 250 || width == 130) 110 else 148))
+            val decks = mapOf(
+                "compact" to Triple(R.layout.widget_compact, 130, 110),
+                "studio" to Triple(R.layout.widget_studio, 250, 110),
+                "pocket" to Triple(R.layout.widget_pocket, 130, 56),
+                "ribbon" to Triple(R.layout.widget_ribbon, 250, 56),
+                "tower" to Triple(R.layout.widget_tower, 130, 180),
+            )
+            for ((name, deck) in decks) {
+                val (layout, minWidth, minHeight) = deck
+                val view = StudioWidget.render(app, layout).apply(app, parent)
+                for (width in listOf(minWidth, if (minWidth == 130) 156 else 332)) {
+                    view.measure(exact(width), exact(if (width == minWidth) minHeight else minHeight * 4 / 3))
                     view.layout(0, 0, view.measuredWidth, view.measuredHeight)
                     val button = view.findViewById<View>(R.id.primary_action)
                     val second = view.findViewById<View>(R.id.second_action)
@@ -48,12 +56,15 @@ class DeckTest {
                         assertTrue(android.graphics.Rect(0, 0, view.width, view.height).contains(bounds))
                     }
                     assertTrue(button.width >= 96 && button.height >= 96)
-                    if (second.visibility == View.VISIBLE) assertTrue(second.right <= button.left)
+                    if (layout == R.layout.widget_pocket) {
+                        val timer = view.findViewById<View>(R.id.time_action)
+                        assertTrue(timer.width >= 96 && timer.height >= 96)
+                    } else if (second.visibility == View.VISIBLE) assertTrue(second.right <= button.left)
                     val status = view.findViewById<android.widget.TextView>(R.id.status)
                     assertEquals(0, status.layout.getEllipsisCount(0))
                     val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                     view.draw(Canvas(bitmap))
-                    java.io.File("build/widget-$width-$mode.png").outputStream().use {
+                    java.io.File("build/widget-$name-$width-$mode.png").outputStream().use {
                         bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
                     }
                 }
