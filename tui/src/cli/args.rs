@@ -97,6 +97,9 @@ pub(crate) const HEADLESS_USAGE: &str = "Usage:
   --theme NAME                 interactive UI only: colour scheme for this run (`/theme` lists the names)
   gigaam transcribe FILE... [options]
   gigaam llm FILE... --mode MODE [--mode MODE ...] [options]
+  gigaam --check-update | --download-update | --update [--ref vX.Y.Z]
+  gigaam --update-mode manual|notify|install
+  gigaam --models | --model-dir PATH | --download-model ID
 
 transcribe options (defaults come from the saved settings):
   --output DIR                 write results into DIR (default: next to each input)

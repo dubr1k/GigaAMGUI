@@ -34,6 +34,7 @@ pub(crate) struct App {
     pub(crate) scroll: HashMap<AreaId, u16>,
     /// The `?` overlay is drawn over the current page and swallows other keys.
     pub(crate) help_open: bool,
+    pub(crate) update_requested: bool,
     pub(crate) show_path: bool,
     /// The highlighted row of the Settings page.
     pub(crate) settings_cursor: usize,
@@ -134,6 +135,7 @@ impl Default for App {
             mouse_enabled: true,
             scroll: HashMap::new(),
             help_open: false,
+            update_requested: false,
             show_path: false,
             settings_cursor: 0,
             log_follow: true,

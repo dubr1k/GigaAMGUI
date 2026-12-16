@@ -36,6 +36,7 @@ mod test_support;
 mod theme;
 mod theme_catalog;
 mod ui;
+mod updates;
 mod worker;
 mod worker_session;
 
@@ -63,6 +64,9 @@ fn main() -> io::Result<()> {
     let (argv, theme_override) =
         strip_theme(argv).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
     match argv.first().map(String::as_str) {
+        Some(flag) if updates::is_command(flag) => {
+            std::process::exit(updates::run(argv)?);
+        }
         Some("--version" | "-V") => {
             println!("gigaam-tui {}", env!("CARGO_PKG_VERSION"));
             return Ok(());
@@ -99,6 +103,7 @@ fn run_interactive(
         app.theme = theme; // this run only; a later save keeps it, like --lang
     }
     let mut worker = WorkerRuntime::new(&mut app);
+    let mut updates = updates::Checker::on_launch();
     terminal_guard::install_panic_hook();
     let mut terminal_guard = terminal_guard::TerminalGuard::enter(app.mouse_enabled)?;
     let mut mouse_captured = app.mouse_enabled;
@@ -117,6 +122,7 @@ fn run_interactive(
     let mut input_changed_at: Option<Instant> = None;
     while !app.exit_requested && !signals::requested() {
         worker.tick(&mut app);
+        updates.tick(&mut app);
         // `/mouse on|off` flips the flag; capture follows it here so that the
         // command needs no handle to the terminal.
         if app.mouse_enabled != mouse_captured {
