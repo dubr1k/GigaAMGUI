@@ -16,6 +16,10 @@ struct PythonRuntime {
         frozenCompanion ? ["--native-worker"] : ["-m", "src.tui_worker"]
     }
 
+    var maintenanceArguments: [String] {
+        frozenCompanion ? ["--maintenance"] : ["-m", "src.maintenance"]
+    }
+
     func mediaDownloadArguments(url: URL, target: URL) -> [String] {
         let arguments = ["--media-download-smoke", url.absoluteString, target.path]
         return frozenCompanion ? arguments : [root.appendingPathComponent("app.py").path] + arguments

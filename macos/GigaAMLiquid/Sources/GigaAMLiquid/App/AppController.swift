@@ -104,6 +104,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     var mediaDownloadJob: MediaDownloadJob?
     var mediaImportAlert: NSAlert?
     weak var mediaImportButton: NSButton?
+    let updates = UpdatesPanel()
     var isClosing = false
     var isTerminating = false
     var searchField: NSSearchField?
@@ -151,6 +152,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         show(page: .processing)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        startUpdateChecks()
     }
 
     // Single-window utility app: closing the window is quitting.
@@ -178,6 +180,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         main.addItem(submenu(appName, [
             item("О приложении " + appName, #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("Проверить обновления…", #selector(checkUpdates(_:)), target: self),
             .separator(),
             item("Скрыть " + appName, #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             item("Скрыть остальные", #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h", modifiers: [.command, .option]),
@@ -551,12 +554,14 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if prepareUpdateOnQuit() { return .terminateCancel }
         window?.makeFirstResponder(nil)  // commit a secret still being typed
         // A Live session is stopped and saved, not killed — and only if the user agrees.
         if liveJob != nil, !liveExitConfirmed {
             guard confirmStoppingLive() else { return .terminateCancel }
             liveExitConfirmed = true
         }
+        stopMaintenance()
         isClosing = true
         guard mediaDownloadJob != nil || transcriptionJob != nil || llmJob != nil || liveJob != nil else { return .terminateNow }
         isTerminating = true
@@ -694,6 +699,7 @@ extension AppController: NSWindowDelegate {
     /// Closing the window quits the app; with a Live session running, ask first
     /// and close only once the session has been stopped and saved.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if prepareUpdateOnQuit() { return false }
         guard liveJob != nil else { return true }
         guard liveExitConfirmed || confirmStoppingLive() else { return false }
         liveExitConfirmed = true
@@ -706,6 +712,7 @@ extension AppController: NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         window.makeFirstResponder(nil)  // commit a secret still being typed
         isClosing = true
+        stopMaintenance()
         mediaImportAlert = nil
         mediaDownloadJob?.cancel()
         transcriptionJob?.cancel()

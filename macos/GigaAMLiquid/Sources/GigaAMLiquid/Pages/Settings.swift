@@ -5,7 +5,7 @@ import GigaAMLiquidCore
 extension AppController {
     func buildSettings(into content: NSStackView) {
         settingsCategoryButtons.removeAll()
-        let names = ["Общие", "Модели", "Обработка", "Диаризация", "Аудио", "LLM", "API", "Пути", "О приложении"]
+        let names = ["Общие", "Модели", "Обработка", "Диаризация", "Аудио", "LLM", "API", "Пути", "Обновления", "О приложении"]
         let stored = defaults.string(forKey: "settings.category") ?? "Общие"
         let selected = names.contains(stored) ? stored : "Общие"
         let categories = GlassView(radius: 18)
@@ -125,6 +125,8 @@ extension AppController {
             body.addArrangedSubview(divider())
             body.addArrangedSubview(settingsField("Папка результатов", control: editableText(outputPathText, key: "output.path", placeholder: "Рядом с исходным файлом")))
             body.addArrangedSubview(toggleRow("Liquid Glass", key: "settings.liquidGlass", defaultValue: true))
+        case "Обновления":
+            buildUpdates(into: body)
         case "О приложении":
             body.spacing = 18
             let releaseVersion = (Bundle.main.object(forInfoDictionaryKey: "GigaAMReleaseVersion") as? String)
@@ -144,7 +146,10 @@ extension AppController {
             }
             body.addArrangedSubview(horizontal(developers + [flexibleSpace()], spacing: 12))
             body.addArrangedSubview(settingsField("Модель распознавания", control: label("SaluteDevices / GigaAM", size: 15, color: Palette.ink)))
-            body.addArrangedSubview(centered(button("Проект на GitHub", action: #selector(openProject(_:)))))
+            body.addArrangedSubview(horizontal([
+                button("Проверить обновления…", action: #selector(checkUpdates(_:))),
+                button("Проект на GitHub", action: #selector(openProject(_:))), flexibleSpace()
+            ], spacing: 10))
         default: break
         }
         // The panel is as tall as the window allows; a body taller than that (the LLM
