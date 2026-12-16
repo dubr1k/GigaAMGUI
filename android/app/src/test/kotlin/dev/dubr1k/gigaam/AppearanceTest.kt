@@ -176,6 +176,7 @@ class AppearanceTest {
 
     @Test
     fun versionIsShownInSheet() {
+        var updatesOpened = false
         compose.setContent {
             GigaAmTheme(darkTheme = true, dynamicColor = false, accent = AccentPalette.Default) {
                 GigaAmApp(
@@ -192,6 +193,7 @@ class AppearanceTest {
                     dynamicColor = false,
                     dynamicAvailable = true,
                     versionName = "9.9.9",
+                    onUpdates = { updatesOpened = true },
                 )
             }
         }
@@ -203,5 +205,7 @@ class AppearanceTest {
         compose.onNodeWithText(context.getString(R.string.version_label, "9.9.9"))
             .performScrollTo()
             .assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.updates_title)).performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(updatesOpened) }
     }
 }

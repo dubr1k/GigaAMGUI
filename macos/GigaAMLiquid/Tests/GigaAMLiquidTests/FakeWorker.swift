@@ -20,7 +20,7 @@ final class FakeWorker {
         dir="$(cd "$(dirname "$0")" && pwd)"
         while IFS= read -r line; do
           printf '%s\\n' "$line" >> "$dir/received.jsonl"
-          type=$(printf '%s' "$line" | grep -o '"type":"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
+          type=$(printf '%s' "$line" | grep -Eo '"(type|command)":"[a-z_]*"' | head -n 1 | cut -d '"' -f 4)
           if [ -f "$dir/reply-$type.jsonl" ]; then cat "$dir/reply-$type.jsonl"; fi
           if [ -f "$dir/exit-$type" ]; then exit 0; fi
         done

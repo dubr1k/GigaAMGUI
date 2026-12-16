@@ -445,6 +445,11 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
         "open the Settings tab",
     ),
     ("cmd.help", "показать клавиши и команды", "show the keys and commands"),
+    ("cmd.update", "проверить обновления на GitHub", "check GitHub for updates"),
+    ("status.update_check", "Проверяем GitHub…", "Checking GitHub…"),
+    ("status.update_current", "Установлена версия {current}. Новых версий нет.", "Version {current} is up to date."),
+    ("status.update_available", "Доступна версия {latest}. После выхода выполните {command}", "Version {latest} is available. After quitting run {command}"),
+    ("status.update_error", "Проверка не удалась. Подробности — gigaam --check-update", "Check failed. Run gigaam --check-update for details."),
     (
         "cmd.pets",
         "показать или скрыть анимированного единорога",

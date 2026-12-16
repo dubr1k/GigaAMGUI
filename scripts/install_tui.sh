@@ -16,7 +16,7 @@ Required tools: git, cargo, Python 3.10–3.12, ffmpeg, and a C/C++ build toolch
   --no-path  do not touch shell rc files to add ~/.local/bin to PATH
   --no-skill do not copy the agent skills (gigaam, gigaam-mcp) into ~/.claude/skills, ~/.codex/skills, ~/.agents/skills
   --no-mlx   skip requirements-macos-mlx.txt on Apple Silicon (the TUI's "mlx" backend will be unavailable)
-  --fresh    wipe the repo checkout and rebuild the venv from scratch
+  --fresh    rebuild the worker venv from scratch
 EOF
 }
 
@@ -31,7 +31,7 @@ while (($#)); do
   case "$1" in
     --prefix) PREFIX="$2"; shift ;;
     --ref) REF="$2"; shift ;;
-    --model) MODEL="$2"; MODEL_EXPLICIT=true; shift ;;
+    --model) MODEL="$2"; MODEL_EXPLICIT=true; WRITE_MODEL=true; shift ;;
     --no-path) ADD_PATH=false ;;
     --no-skill) INSTALL_SKILL=false ;;
     --no-mlx) INSTALL_MLX=false ;;
@@ -177,7 +177,7 @@ if [[ "${GIGAAM_INSTALL_STAGE:-}" == "path-only" ]]; then ensure_path_in_shell; 
      export PATH="$HOME/.cargo/bin:$PATH"
    }
 
-   install_prerequisites
+   if [[ -z "${GIGAAM_VERIFIED_COMMIT:-}" ]]; then install_prerequisites; fi
 
    for command in git cargo ffmpeg; do
      command -v "$command" >/dev/null 2>&1 || {
@@ -206,24 +206,24 @@ VENV="$REPO_DIR/.venv"
 # tmpfs, so keep pip's temporary files beside the installation on the disk.
 export TMPDIR="$PREFIX/tmp"
 mkdir -p "$PREFIX" "$BIN_DIR" "$TMPDIR"
-if [[ -d "$REPO_DIR/.git" ]]; then
-  git -C "$REPO_DIR" fetch --depth 1 origin "$REF"
-  git -C "$REPO_DIR" checkout --force FETCH_HEAD
-  # User preferences live in ~/.config/GigaAMTranscriber and are untouched.
-  if [[ "$FRESH" == true ]]; then
-    git -C "$REPO_DIR" clean -ffdx          # включая .venv и tui/target
-  else
-    # Держим venv и cargo-кэш: обновление не должно заново качать PyTorch.
-    git -C "$REPO_DIR" clean -ffdx -e .venv -e tui/target -e build/tinyasr
+if [[ -n "${GIGAAM_VERIFIED_COMMIT:-}" ]]; then
+  # Проверка подписи и переключение уже выполнены клиентом src.services.updates.source.
+  [[ "$(git -C "$REPO_DIR" rev-parse HEAD)" == "$GIGAAM_VERIFIED_COMMIT" ]] || exit 1
+elif [[ -d "$REPO_DIR/.git" ]]; then
+  if [[ -n "$(git -C "$REPO_DIR" status --porcelain --untracked-files=normal)" ]]; then
+    echo "Local changes in $REPO_DIR. Commit them before updating." >&2
+    exit 1
   fi
+  git -C "$REPO_DIR" fetch --depth 1 "${GIGAAM_REPOSITORY:-origin}" "$REF"
+  git -C "$REPO_DIR" checkout --no-overwrite-ignore --detach FETCH_HEAD
 else
   git clone --depth 1 --branch "$REF" "$REPOSITORY" "$REPO_DIR"
 fi
-# A depth-1 fetch of a branch brings no tags, so `gigaam --version` would only
-# ever show a commit hash. Tags are tiny; fetch them so the release tag shows.
-git -C "$REPO_DIR" fetch --depth 1 --tags origin >/dev/null 2>&1 || true
+# A branch fetched at depth one normally has no tags.
+if [[ -z "${GIGAAM_VERIFIED_COMMIT:-}" && -z "${GIGAAM_REPOSITORY:-}" ]]; then
+  git -C "$REPO_DIR" fetch --depth 1 --tags origin >/dev/null 2>&1 || true
+fi
 
-cargo build --release --locked --manifest-path "$REPO_DIR/tui/Cargo.toml"
 if [[ "$FRESH" == true || ! -x "$VENV/bin/python" ]]; then
   rm -rf "$VENV"
   "$PYTHON" -m venv "$VENV"
@@ -246,7 +246,11 @@ fi
 # Check the advertised MCP entry point without loading models or starting a server.
 (cd "$REPO_DIR" && "$VENV/bin/python" -m src.mcp_server --help >/dev/null)
 
+# Меняем бинарник только после успешной проверки окружения.
+cargo build --release --locked --manifest-path "$REPO_DIR/tui/Cargo.toml"
+
 mkdir -p "$SETTINGS_DIR"
+if [[ ! -f "$SETTINGS_FILE" || "${WRITE_MODEL:-false}" == true || -n "${GIGAAM_MODEL:-}" ]]; then
 "$VENV/bin/python" - "$SETTINGS_FILE" "$MODEL" <<'PY'
 import json, sys
 from pathlib import Path
@@ -258,6 +262,7 @@ except (OSError, json.JSONDecodeError):
 settings["model"] = sys.argv[2]
 path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
+fi
 
 echo "Selected model: $MODEL (weights download on first transcription)."
 if [[ -f "$DESKTOP_SETTINGS_FILE" ]]; then

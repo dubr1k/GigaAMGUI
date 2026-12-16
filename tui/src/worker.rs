@@ -116,16 +116,30 @@ fn bundled_worker() -> Option<PathBuf> {
 pub(crate) static EXPLICIT_DATA_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 /// Shared executable/environment selection; transports own their pipe policy.
-pub(crate) fn worker_command() -> Command {
-    let module = std::env::var("GIGAAM_TUI_WORKER").unwrap_or_else(|_| "src.tui_worker".into());
-    let project_root = std::env::var("GIGAAM_PROJECT_ROOT")
+fn project_root() -> PathBuf {
+    std::env::var("GIGAAM_PROJECT_ROOT")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|_| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .parent()
                 .expect("tui has a project root")
                 .to_path_buf()
-        });
+        })
+}
+
+pub(crate) fn maintenance_command() -> Command {
+    let root = project_root();
+    let mut command = Command::new(find_python(&root));
+    command
+        .args(["-m", "src.services.updates.source"])
+        .env("PYTHONUTF8", "1")
+        .current_dir(root);
+    command
+}
+
+pub(crate) fn worker_command() -> Command {
+    let module = std::env::var("GIGAAM_TUI_WORKER").unwrap_or_else(|_| "src.tui_worker".into());
+    let project_root = project_root();
     let mut command = if let Some(worker) = bundled_worker() {
         Command::new(worker)
     } else {

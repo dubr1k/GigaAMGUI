@@ -15,7 +15,13 @@ Usage: gigaam [--data-dir PATH]        launch the terminal UI
                                        (claude mcp add gigaam -- gigaam mcp),
                                        --http serves /mcp on 127.0.0.1:8765
        gigaam --help                   full option list of transcribe / llm
-       gigaam --update [--ref REF]     update the TUI, worker environment and PATH
+       gigaam --check-update           check GitHub Releases
+       gigaam --update [--ref vX.Y.Z]  install a signed release in this TUI
+       gigaam --update-mode MODE       manual, notify, or install on interactive launch
+       gigaam --download-update        save the verified source archive
+       gigaam --models                 list local weights and available models
+       gigaam --model-dir PATH         select the shared model directory
+       gigaam --download-model ID      fetch a model listed by --models
        gigaam --install-skill          (re)install the agent skills (gigaam, gigaam-mcp) into
                                        ~/.claude, ~/.codex, ~/.agents
        gigaam --version                show the TUI version and installed revision
@@ -44,7 +50,8 @@ if [[ -z "$PREFIX" ]]; then
 fi
 REPO_DIR="$PREFIX/repo"
 VENV="$REPO_DIR/.venv"
-RAW_BASE="${GIGAAM_REPOSITORY_RAW:-https://raw.githubusercontent.com/dubr1k/GigaAMGUI/main}"
+export GIGAAM_SOURCE_MANAGER=shell
+export PYTHONUTF8=1
 
 case "${1:-}" in
   --version)
@@ -63,23 +70,16 @@ case "${1:-}" in
       echo "gigaam-tui $revision ($REPO_DIR)"
     fi
     exit 0 ;;
-  --update)
-    shift
-    installer="${GIGAAM_INSTALLER:-}"
-    if [[ -z "$installer" ]]; then
-      installer="$(mktemp "${TMPDIR:-/tmp}/install_tui.XXXXXX")"
-      trap 'rm -f "$installer"' EXIT
-      if ! curl -fsSL "$RAW_BASE/scripts/install_tui.sh" -o "$installer"; then
-        echo "Cannot download the installer; using the local copy." >&2
-        cp "$REPO_DIR/scripts/install_tui.sh" "$installer"
-      fi
+  --update|--check-update|--download-update|--update-mode|--models|--model-dir|--download-model)
+    if [[ "$1" == "--update" && -n "${GIGAAM_INSTALLER:-}" ]]; then
+      shift
+      exec bash "$GIGAAM_INSTALLER" --prefix "$PREFIX" "$@"
     fi
-    # Not `exec`: a plain mktemp'd installer must be removed by the EXIT trap
-    # above once it has run, so its exit status is captured and re-raised
-    # instead of replacing this process (which would skip the trap).
-    status=0
-    bash "$installer" --prefix "$PREFIX" "$@" || status=$?
-    exit "$status" ;;
+    if [[ "$1" == "--model-dir" && $# -ge 2 && "$2" != /* ]]; then
+      set -- --model-dir "$PWD/$2" "${@:3}"
+    fi
+    cd "$REPO_DIR"
+    exec "$VENV/bin/python" -m src.services.updates.source "$@" ;;
   --install-skill)
     # Two skills: `gigaam` teaches the headless CLI, `gigaam-mcp` the MCP server
     # (also useful on machines without a local install). Only into skill
@@ -108,6 +108,10 @@ case "${1:-}" in
     exec "$VENV/bin/python" -m src.mcp_server "$@" ;;
 esac
 
+# Не проверяем сеть при обработке файлов, запуске MCP, помощи и скриптов.
+if [[ $# -eq 0 && -t 0 && -t 1 ]]; then
+  (cd "$REPO_DIR" && "$VENV/bin/python" -m src.services.updates.source --startup --startup-mode install) || true
+fi
 export GIGAAM_PROJECT_ROOT="$REPO_DIR"
 export GIGAAM_PYTHON="$VENV/bin/python"
 exec "$REPO_DIR/tui/target/release/gigaam-tui" "$@"

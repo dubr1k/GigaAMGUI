@@ -54,16 +54,18 @@ class ProductionTranscriptionViewModel(
                 val preferences = dev.dubr1k.gigaam.models.AsrModelPreferences(application)
                 val appearance = dev.dubr1k.gigaam.ui.theme.AppearanceStore(application)
                 val diarization = dev.dubr1k.gigaam.models.DiarizationPreferences(application)
-                val modelsRoot = File(application.filesDir, "models")
-                val segmentation = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationSegmentation.name)
-                val embedding = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationEmbedding.name)
+                val storage = dev.dubr1k.gigaam.models.ModelStorage(application)
 
                 @Suppress("UNCHECKED_CAST")
                 return ProductionTranscriptionViewModel(
                     engine = TranscriptionEngine(
                         context = application,
-                        root = modelsRoot,
+                        root = storage.selected(),
+                        currentRoot = storage::selected,
                         diarizationPaths = {
+                            val modelsRoot = storage.selected()
+                            val segmentation = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationSegmentation.name)
+                            val embedding = File(modelsRoot, dev.dubr1k.gigaam.core.models.ModelCatalog.diarizationEmbedding.name)
                             if (segmentation.isFile && embedding.isFile) {
                                 segmentation.absolutePath to embedding.absolutePath
                             } else {

@@ -11,7 +11,7 @@ use crate::{
 pub(crate) const BACK_MENU_OPTION: &str = "← Back";
 pub(crate) const ENTER_MANUALLY_OPTION: &str = "Enter manually";
 
-pub(crate) const COMMANDS: [(&str, &str); 40] = [
+pub(crate) const COMMANDS: [(&str, &str); 41] = [
     (
         "/reconnect",
         "reconnect the worker without repeating processing",
@@ -46,6 +46,7 @@ pub(crate) const COMMANDS: [(&str, &str); 40] = [
     ),
     ("/settings", "open the Settings tab"),
     ("/help", "show the keys and commands"),
+    ("/update", "check GitHub for updates"),
     ("/pets", "toggle the animated unicorn companion"),
     ("/llm-mode", "summary, tasks, terms, or custom"),
     ("/llm-prompt", "set a custom LLM prompt"),

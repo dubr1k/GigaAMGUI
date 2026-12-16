@@ -754,3 +754,14 @@ fn audio_mode_is_selectable_persisted_and_sent_to_the_worker() {
     .unwrap();
     assert_eq!(restored.audio_preprocessing_mode, "light");
 }
+
+#[test]
+fn update_requests_a_check_without_replacing_a_running_binary() {
+    let mut app = crate::test_support::ready_app();
+    app.input.open(InputMode::Command, "/update".into());
+    run_command(&mut app);
+    assert!(app.update_requested);
+    assert!(!app.exit_requested);
+    assert!(app.outbox.is_empty());
+    assert_eq!(app.status, t(app.lang, "status.update_check"));
+}

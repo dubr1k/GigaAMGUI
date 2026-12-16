@@ -76,6 +76,10 @@ class MenuActionsMixin:
         self._bilingual(self._act_asr_model.setStatusTip, "Выбрать модель GigaAM для следующей обработки", "Choose the GigaAM model for the next run")
         self._act_asr_model.triggered.connect(self._select_asr_model)
         settings_menu.addAction(self._act_asr_model)
+        self._act_model_downloads = QAction(self)
+        self._bilingual(self._act_model_downloads.setText, "Загрузка моделей…", "Download Models…")
+        self._act_model_downloads.triggered.connect(lambda: self._show_maintenance(models=True))
+        settings_menu.addAction(self._act_model_downloads)
 
         self._act_asr_backend = QAction("Движок распознавания…", self)
         act_asr_backend = self._act_asr_backend
@@ -105,6 +109,10 @@ class MenuActionsMixin:
 
         self._menu_help = menubar.addMenu("Справка")
         help_menu = self._menu_help
+        self._act_check_updates = QAction(self)
+        self._bilingual(self._act_check_updates.setText, "Проверить обновления…", "Check for Updates…")
+        self._act_check_updates.triggered.connect(lambda: self._show_maintenance())
+        help_menu.addAction(self._act_check_updates)
         self._act_about = QAction("О программе", self)
         act_about = self._act_about
         act_about.triggered.connect(self._show_about)

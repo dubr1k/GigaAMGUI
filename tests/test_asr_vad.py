@@ -38,6 +38,40 @@ def test_merge_speech_regions_preserves_vad_outer_boundaries():
     assert boundaries == [(3.11909375, 19.65659375)]
 
 
+@pytest.mark.parametrize("engine", ["onnx", "mlx"])
+@pytest.mark.parametrize("model", ["multilingual_v2_rnnt", "v4_rnnt", "v3_e2e_rnnt"])
+def test_multilingual_decodes_utterances_separately_after_long_pauses(engine, model, tmp_path, monkeypatch):
+    """Три фразы на разных языках укладываются в одно обычное окно ASR."""
+    regions = [(0.5, 2.0), (1.5, 1.75), (2.25, 4.0), (5.5, 8.0), (11.0, 14.0)]
+    if engine == "onnx":
+        import numpy as np
+        import soundfile as sf
+
+        from src.core.asr.onnx_backend import OnnxBackend
+
+        audio = tmp_path / "phrases.wav"
+        sf.write(audio, np.zeros(15 * 16000, dtype=np.float32), 16000)
+        detected = [(int(start * 16000), int(end * 16000)) for start, end in regions]
+        segmenter = OnnxBackend(model=model)._ensure_vad_segmenter()
+        detector = SimpleNamespace(segment_batch=lambda *_: [detected])
+        monkeypatch.setattr(segmenter, "_ensure_vad", lambda: detector)
+        actual = segmenter.segment_file(str(audio), audio_duration=15)
+    else:
+        from src.core.asr.mlx_backend import MLXBackend
+
+        detected = [SimpleNamespace(start=start, end=end) for start, end in regions]
+        timeline = SimpleNamespace(support=lambda: detected)
+        annotation = SimpleNamespace(get_timeline=lambda: timeline)
+        monkeypatch.setattr(vad, "load_pyannote_vad_pipeline", lambda **_: lambda _: annotation)
+        actual = MLXBackend(model=model)._vad_cache.segment(
+            "test", "phrases.wav", audio_duration=15, token=None, device="cpu",
+        )
+    if model == "multilingual_v2_rnnt":
+        assert actual == [(0.5, 4.0), (5.5, 8.0), (11.0, 14.0)]
+    else:
+        assert actual == [(0.5, 14.0)]
+
+
 def test_merge_speech_regions_starts_new_chunk_after_completed_long_region():
     boundaries = merge_speech_regions(
         [(0.0, 10.0), (10.1, 16.0), (16.5, 25.0)],

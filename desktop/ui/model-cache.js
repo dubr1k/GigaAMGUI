@@ -47,6 +47,7 @@ export function setupModelSelectors({ document, invoke, showToast }) {
         if (models.some(({ id }) => id === selected)) select.value = selected;
       }
       renderStatus();
+      return models;
     } catch (error) {
       if (id !== refreshId) return;
       models = null;

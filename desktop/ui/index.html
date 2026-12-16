@@ -209,12 +209,44 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
           <section class="page" data-page="settings" aria-labelledby="settings-title" hidden>
             <div class="page-heading"><h1 id="settings-title">Настройки</h1><p>Параметры приложения, обработки, моделей и путей хранения.</p></div>
             <div class="settings-layout">
-              <aside class="card settings-nav" aria-label="Разделы настроек"><button class="active" type="button" data-settings-section="general">Общие</button><button type="button" data-settings-section="models">Модели</button><button type="button" data-settings-section="processing">Обработка</button><button type="button" data-settings-section="diarization">Диаризация</button><button type="button" data-settings-section="audio">Аудио</button><button type="button" data-settings-section="llm">LLM</button><button type="button" data-settings-section="api">API</button><button type="button" data-settings-section="paths">Пути</button><button type="button" data-settings-section="interface">Интерфейс</button><button type="button" data-settings-section="experimental">Экспериментальные</button></aside>
+              <aside class="card settings-nav" aria-label="Разделы настроек"><button class="active" type="button" data-settings-section="general">Общие</button><button type="button" data-settings-section="models">Модели</button><button type="button" data-settings-section="updates">Обновления</button><button type="button" data-settings-section="processing">Обработка</button><button type="button" data-settings-section="diarization">Диаризация</button><button type="button" data-settings-section="audio">Аудио</button><button type="button" data-settings-section="llm">LLM</button><button type="button" data-settings-section="api">API</button><button type="button" data-settings-section="paths">Пути</button><button type="button" data-settings-section="interface">Интерфейс</button><button type="button" data-settings-section="experimental">Экспериментальные</button></aside>
               <div class="settings-content">
-                <div class="settings-tabs" role="tablist"><button class="active" type="button" data-settings-section="general">Общие</button><button type="button" data-settings-section="models">Модели</button><button type="button" data-settings-section="audio">Аудио</button><button type="button" data-settings-section="interface">Интерфейс</button><button type="button" data-settings-section="paths">Пути</button></div>
+                <div class="settings-tabs" role="tablist"><button class="active" type="button" data-settings-section="general">Общие</button><button type="button" data-settings-section="models">Модели</button><button type="button" data-settings-section="updates">Обновления</button><button type="button" data-settings-section="audio">Аудио</button><button type="button" data-settings-section="interface">Интерфейс</button><button type="button" data-settings-section="paths">Пути</button></div>
                 <p id="settings-status" class="save-status" aria-live="polite">Изменения сохраняются на этом устройстве.</p>
                 <div class="settings-cards">
+                  <article class="card maintenance-card" data-settings-panel="general updates">
+                    <div class="card-title-row"><h2>Обновления приложения</h2><span class="muted" id="update-version"></span></div>
+                    <label class="field"><span>Автообновление через GitHub Releases</span>
+                      <select id="update-mode">
+                        <option value="manual">Только вручную</option>
+                        <option value="notify">Проверять раз в сутки и сообщать</option>
+                        <option value="download">Проверять и скачивать</option>
+                        <option value="install">Скачивать и устанавливать при выходе</option>
+                      </select>
+                    </label>
+                    <p class="muted" id="update-status" role="status"></p>
+                    <details hidden id="update-details"><summary>Что изменилось</summary><p id="update-notes"></p></details>
+                    <div class="action-row">
+                      <button type="button" class="button" id="update-check">Проверить обновления</button>
+                      <button type="button" class="button button-dark" id="update-action" hidden>Скачать</button>
+                      <button type="button" class="button" id="update-cancel" hidden>Отменить</button>
+                      <button type="button" class="button" id="update-skip" hidden>Пропустить</button>
+                    </div>
+                  </article>
                   <article class="card" data-settings-panel="general interface"><h2>Оформление</h2><label class="field"><span>Тема</span><select data-setting="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label class="switch-row"><input data-setting="liquidGlass" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Liquid Glass</span></label><label class="switch-row"><input data-setting="animations" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Анимации</span></label></article>
+                  <article class="card maintenance-card" data-settings-panel="models paths" hidden>
+                    <div class="card-title-row"><h2>Локальные модели</h2><button class="button" type="button" id="library-reload">Обновить список</button></div>
+                    <label class="field"><span>Модель для скачивания</span><select id="library-select"></select></label>
+                    <div class="field"><span>Папка моделей</span><p id="library-path"></p></div>
+                    <p class="muted">Выбранная папка общая для приложений GigaAM. Прежние файлы останутся на месте.</p>
+                    <p role="status" id="library-status"></p>
+                    <progress id="library-progress" aria-label="Загрузка модели" hidden></progress>
+                    <div class="action-row">
+                      <button type="button" class="button button-dark" id="library-download">Скачать модель</button>
+                      <button type="button" class="button" id="library-choose">Выбрать папку…</button>
+                      <button type="button" class="button" id="library-cancel" hidden>Отменить</button>
+                    </div>
+                  </article>
                   <article class="card" data-settings-panel="general models processing"><h2>Распознавание</h2><p class="muted">Модель и диаризация выбираются на странице обработки. Вычисления выполняются на CPU.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>
                   <article class="card" data-settings-panel="general llm"><h2>LLM</h2><p class="muted">Провайдер, модель и параметры агентов настраиваются на странице LLM.</p><button class="button" type="button" data-page-target="llm">Открыть LLM</button></article>
                   <article class="card" data-settings-panel="diarization experimental" hidden><h2>Диаризация</h2><p class="muted">Включите разделение говорящих и выберите доступную модель на странице обработки. Community-1 экспериментальна и доступна в Windows и Linux.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>

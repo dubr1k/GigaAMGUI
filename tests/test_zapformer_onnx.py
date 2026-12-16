@@ -380,4 +380,9 @@ def test_real_multilingual_coreml_batch_and_long_window(provider):
     assert "CoreMLExecutionProvider" in backend.model.encoder.get_providers()
     # 25 секунд при 16 кГц дают 2499 кадров до выравнивания маски.
     audio, rate = sf.read(clip, dtype="float32")
+    encoder = backend.model.encoder
     assert backend.transcribe_window(np.resize(audio, 25 * rate), rate, 0)
+    # Успешный текст сам по себе не исключает скрытый повтор на CPU.
+    assert backend.model.encoder is encoder
+    assert backend.capabilities().provider == "CoreMLExecutionProvider", "\n".join(logs)
+    assert encoder.get_providers()[0] == "CoreMLExecutionProvider"

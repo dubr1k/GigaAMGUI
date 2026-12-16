@@ -85,8 +85,8 @@ sealed interface ModelsState {
  * состояние.
  */
 class ModelsViewModel(
-    private val verifier: ModelVerifier,
-    private val downloader: ModelDownloader,
+    private var verifier: ModelVerifier,
+    private var downloader: ModelDownloader,
     private val preferences: AsrModelPreferences,
     private val diarization: DiarizationPreferences? = null,
     /** Поток для диска: в тестах подменяется, в приложении — общий IO. */
@@ -102,6 +102,7 @@ class ModelsViewModel(
      * на языке устройства, в тестах — сообщение исключения как есть.
      */
     private val errorText: (Throwable, Int) -> String = { error, _ -> error.message.orEmpty() },
+    private val storage: ModelStorage? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<ModelsState>(ModelsState.Checking)
@@ -118,6 +119,28 @@ class ModelsViewModel(
             operations.withLock {
                 _state.value = ModelsState.Checking
                 _state.value = withContext(io) { inspect() }
+            }
+        }
+    }
+
+    fun changeDirectory(directory: java.io.File) {
+        val locations = storage ?: return
+        if (_state.value is ModelsState.Downloading || operations.isLocked) return
+        viewModelScope.launch {
+            operations.withLock {
+                _state.value = ModelsState.Checking
+                _state.value = try {
+                    withContext(io) {
+                        releaseWeights()
+                        locations.select(directory)
+                        verifier = ModelVerifier(locations.selected())
+                        downloader = ModelDownloader(verifier)
+                        inspect()
+                    }
+                } catch (error: Exception) {
+                    rethrowCancellation(error)
+                    ModelsState.Failed(errorText(error, R.string.model_unavailable))
+                }
             }
         }
     }

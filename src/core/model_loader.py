@@ -15,6 +15,7 @@ from ..config import (
 )
 from ..utils.model_cache import hf_repo_is_cached
 from .asr.factory import create_backend_from_config
+from .asr.mlx_models import asr_repo_is_cached
 from .asr.models import TINYASR_MODEL, TRANSFORMERS_ASR_MODELS, onnx_model_repo, tinyasr_language, validate_asr_model
 from .asr.pytorch_backend import PyTorchBackend, gigaam_checkpoint_files
 from .asr.types import ProgressCallback
@@ -209,7 +210,7 @@ class ModelLoader:
 
         if backend.name == "mlx":
             repo_id = backend.repo_id
-            return () if hf_repo_is_cached(repo_id) else (f"MLX ASR: {repo_id}",)
+            return () if asr_repo_is_cached(repo_id) else (f"MLX ASR: {repo_id}",)
 
         if backend.name == "pytorch":
             if backend.model_revision in TRANSFORMERS_ASR_MODELS:

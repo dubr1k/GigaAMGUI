@@ -275,7 +275,11 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
 .save-status { min-height: 18px; color: var(--subtle); font-size: 12px; }
 .settings-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .settings-cards .card { gap: 13px; min-height: 184px; }
-.settings-cards .card[hidden] { display: none; }
+.settings-cards .card[hidden], .maintenance-card [hidden] { display: none; }
+.maintenance-card { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.maintenance-card details { font-size: 13px; }
+.maintenance-card summary { cursor: pointer; }
+#update-notes { max-height: 12em; overflow-y: auto; margin-top: 8px; white-space: pre-wrap; }
 .transcript-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 #llm-result { width: 100%; min-height: 180px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-input); }
 
@@ -347,7 +351,9 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
   .page { width: min(878px, 100%); }
   .result-main-card, .result-side-card, .api-grid > .card, .llm-grid > .card { min-height: 0; }
   .live-top-grid > .card { min-height: 0; }
-  .settings-nav { min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); display: grid; }
+  .settings-nav { min-height: 0; flex-flow: row wrap; gap: 6px; padding: 12px; }
+  .settings-nav button { width: auto; min-height: 32px; padding: 6px 12px; }
+  .settings-tabs { display: none; }
 }
 
 :root[data-reduced-glass="true"] .glass-surface {
@@ -383,7 +389,6 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
   .main-scroll { overflow: visible; padding: 14px 12px 24px; }
   h1 { font-size: 25px; }
   .processing-grid, .live-top-grid, .llm-grid, .api-grid, .result-grid, .settings-layout, .settings-cards { grid-template-columns: 1fr; }
-  .settings-tabs { display: none; }
   .card-title-row { align-items: stretch; flex-direction: column; }
   .small-search { width: 100%; }
   .history-head { grid-template-columns: minmax(0, 1fr) 90px; }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GigaAM v3 Transcriber</title>
-    <link rel="stylesheet" href="/static/style.css?v=20261204-responsive-select">
+    <link rel="stylesheet" href="/static/style.css?v=20261216-maintenance">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
 </head>
 <body>
@@ -42,6 +42,7 @@
         <button class="tab-btn" type="button" data-tab="llm" data-i18n="llm">LLM</button>
         <button class="tab-btn" type="button" data-tab="log" data-i18n="log">Журнал</button>
         <button class="tab-btn" type="button" data-tab="results" data-i18n="results">Результаты</button>
+        <button class="tab-btn" type="button" id="maintenance-tab" data-tab="maintenance" data-i18n="maintenance">Обновления и модели</button>
     </div>
 
     <!-- ===== ВКЛАДКА: ОБРАБОТКА ===== -->
@@ -307,6 +308,33 @@
         <div id="log-panel" class="log-panel"></div>
     </div>
 
+    <div id="tab-maintenance" class="tab-content">
+        <section class="card">
+            <h2 class="card-title" data-i18n="releaseServer">Обновления сервера</h2>
+            <div class="row">
+                <button id="release-check" class="btn btn-secondary" type="button" data-i18n="releaseCheck">Проверить обновления</button>
+                <label class="checkbox-label"><input id="release-auto" type="checkbox">
+                    <span data-i18n="releaseAuto">Проверять раз в сутки в этом браузере</span></label>
+            </div>
+            <p id="release-status" role="status"></p>
+            <a hidden id="release-link" data-i18n="releaseLink" target="_blank" rel="noopener noreferrer">Открыть релиз на GitHub</a>
+            <details><summary class="label-muted" data-i18n="releaseHint">Установку выполняет администратор на хосте. Команда для Docker Compose</summary>
+                <code>python3 scripts/update_web.py --apply</code>
+            </details>
+        </section>
+        <section class="card">
+            <h2 class="card-title" id="library-title" data-i18n="modelLibrary">Модели сервера</h2>
+            <select id="library-model" aria-labelledby="library-title" class="input" disabled></select>
+            <p id="library-state" role="status"></p>
+            <div class="row">
+                <button id="library-download" class="btn btn-secondary" type="button" data-i18n="modelDownload" disabled>Скачать модель</button>
+                <button id="library-cancel" class="btn btn-secondary" type="button" data-i18n="cancelModelDownload" hidden>Отменить</button>
+                <button id="library-reload" class="btn btn-secondary" type="button" data-i18n="modelReload">Обновить список</button>
+            </div>
+            <p class="label-muted" data-i18n="modelFolder">Папку на хосте задаёт администратор. В Docker модели хранятся в /data/models.</p>
+        </section>
+    </div>
+
     <!-- ===== ВКЛАДКА: РЕЗУЛЬТАТЫ ===== -->
     <div id="tab-results" class="tab-content">
         <div id="results-list" class="results-list">
@@ -323,6 +351,7 @@
 
 </div>
 
-<script src="/static/app.js?v=20260709-llm-source-layout"></script>
+<script src="/static/maintenance.js?v=20261216"></script>
+<script src="/static/app.js?v=20261216-maintenance"></script>
 </body>
 </html>

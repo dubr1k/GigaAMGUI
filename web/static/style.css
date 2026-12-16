@@ -145,6 +145,7 @@ body {
 /* ===== TABS ===== */
 .tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 4px;
     border-bottom: 2px solid var(--border);
     margin-bottom: 16px;
@@ -168,6 +169,16 @@ body {
 
 .tab-content { display: none; }
 .tab-content.active { display: block; }
+
+#maintenance-tab.update-available::after { content: ' •'; color: var(--accent); }
+#tab-maintenance section { display: grid; gap: 16px; }
+#tab-maintenance .card-title { margin-bottom: 0; }
+#tab-maintenance .row { gap: 12px; }
+#tab-maintenance select { max-width: 100%; width: 100%; min-width: 0; }
+#tab-maintenance .card { grid-template-columns: minmax(0, 1fr); }
+#tab-maintenance summary { cursor: pointer; }
+#tab-maintenance code { display: block; padding: 8px; overflow-wrap: anywhere; }
+#release-link { color: #8db4ff; }
 
 /* ===== CARD ===== */
 .card {

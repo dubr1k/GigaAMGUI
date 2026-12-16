@@ -32,6 +32,7 @@ logs_dir="$app_root/logs"
 if [ "$(id -u)" = "0" ]; then
     mkdir -p \
         "$data_root" \
+        "$data_root/models" \
         "$GIGAAM_RUNTIME_DIR" \
         "$GIGAAM_PYTORCH_MODEL_DIR" \
         "$HF_HOME" \
@@ -44,6 +45,7 @@ if [ "$(id -u)" = "0" ]; then
         "$XDG_CACHE_HOME"
     chown gigaam:gigaam \
         "$data_root" \
+        "$data_root/models" \
         "$GIGAAM_RUNTIME_DIR" \
         "$GIGAAM_PYTORCH_MODEL_DIR" \
         "$HF_HOME" \

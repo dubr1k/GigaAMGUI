@@ -144,6 +144,17 @@ class MainActivity : ComponentActivity() {
                     val handoff by giga.savedAudio.collectAsStateWithLifecycle()
                     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
                     val resumed = lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
+                    val updates = giga.updates
+                    val showUpdates by updates.visible.collectAsStateWithLifecycle()
+                    val updateBusy = !ready || active != null || recovery != null ||
+                        recording !is RecordingState.Idle || models is ModelsState.Downloading ||
+                        transcriptionViewModel.running || cancelling
+                    LaunchedEffect(resumed, updateBusy) {
+                        if (resumed && !updateBusy) updates.checkNow(background = true)
+                    }
+                    if (showUpdates) {
+                        dev.dubr1k.gigaam.ui.UpdateDialog(updates, updateBusy)
+                    }
                     var requestingNotice by remember { mutableStateOf(false) }
                     val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
                         requestingNotice = false
@@ -216,6 +227,11 @@ class MainActivity : ComponentActivity() {
                     if (modelsOpen) {
                         ModelsScreen(
                             state = models,
+                            onChangeDirectory = { directory ->
+                                if (!isTranscriptionActive() && recordingViewModel.state.value is RecordingState.Idle) {
+                                    modelsViewModel.changeDirectory(directory)
+                                }
+                            },
                             onDownload = modelsViewModel::download,
                             onRetry = modelsViewModel::refresh,
                             onSelect = modelsViewModel::select,
@@ -423,6 +439,7 @@ class MainActivity : ComponentActivity() {
                         onCloseRecord = transcriptionViewModel::closeRecord,
                         onReset = transcriptionViewModel::reset,
                         versionName = versionName,
+                        onUpdates = { updates.visible.value = true },
                         accent = accent,
                         dynamicColor = dynamicColor,
                         dynamicAvailable = dynamicAvailable,
@@ -473,13 +490,14 @@ class MainActivity : ComponentActivity() {
         private val releaseWeights: () -> Unit,
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
-            val directory = File(activity.applicationContext.filesDir, "models")
             val context = activity.applicationContext
-            val verifier = ModelVerifier(directory)
+            val storage = dev.dubr1k.gigaam.models.ModelStorage(context)
+            val verifier = ModelVerifier(storage.selected())
             @Suppress("UNCHECKED_CAST")
             return ModelsViewModel(
                 verifier = verifier,
                 downloader = ModelDownloader(verifier),
+                storage = storage,
                 preferences = AsrModelPreferences(context),
                 diarization = DiarizationPreferences(context),
                 releaseWeights = releaseWeights,

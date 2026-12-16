@@ -73,7 +73,7 @@ def test_launcher_reports_tui_version_separately_from_repository_revision(tmp_pa
 def test_installer_fetches_tags_after_a_shallow_checkout():
     """`fetch --depth 1 origin REF` brings no tags; without them --version only shows a hash."""
     text = INSTALLER.read_text()
-    checkout = text.index('checkout --force FETCH_HEAD')
+    checkout = text.index('checkout --no-overwrite-ignore --detach FETCH_HEAD')
     tags = text.index('fetch --depth 1 --tags origin')
     assert checkout < tags < text.index("cargo build --release")
 
@@ -105,22 +105,23 @@ def test_launcher_help_works_without_prefix():
     assert "Usage:" in result.stdout
 
 
-def test_launcher_update_via_download_failure_cleans_up_the_temp_file(tmp_path):
+@pytest.mark.parametrize("flag", ["--update", "--check-update", "--models", "--model-dir", "--download-model", "--update-mode"])
+def test_launcher_uses_installed_verifier_and_never_fetches_shell_commands(tmp_path, flag):
     prefix = _fake_install(tmp_path)
-    local_installer = prefix / "repo" / "scripts" / "install_tui.sh"
-    local_installer.parent.mkdir(parents=True, exist_ok=True)
-    local_installer.write_text('#!/usr/bin/env bash\necho "installer:$*"\n')
-    result = _run(
-        prefix,
-        "--update",
-        env={
-            "TMPDIR": str(tmp_path),
-            "GIGAAM_REPOSITORY_RAW": "http://127.0.0.1:9",
-        },
-    )
+    python = prefix / "repo" / ".venv" / "bin" / "python"
+    python.write_text('#!/usr/bin/env bash\necho "python:$*; manager:$GIGAAM_SOURCE_MANAGER; cwd:$PWD"\n')
+    result = _run(prefix, flag, "v3.4.0", env={"GIGAAM_REPOSITORY_RAW": "http://127.0.0.1:9"})
     assert result.returncode == 0, result.stderr
-    assert f"installer:--prefix {prefix}" in result.stdout
-    assert list(tmp_path.glob("install_tui.*")) == []
+    value = Path.cwd() / "v3.4.0" if flag == "--model-dir" else "v3.4.0"
+    assert f"python:-m src.services.updates.source {flag} {value}; manager:shell; cwd:{prefix / 'repo'}" in result.stdout
+    assert "curl " not in LAUNCHER.read_text()
+
+
+def test_no_force_checkout_or_removal_of_user_files():
+    text = INSTALLER.read_text()
+    assert "checkout --force" not in text and "clean -ff" not in text
+    assert "GIGAAM_VERIFIED_COMMIT" in text
+    assert 'status --porcelain' in text
 
 
 def _ensure_path(tmp_path: Path, shell: str) -> subprocess.CompletedProcess:

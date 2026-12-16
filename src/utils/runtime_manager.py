@@ -196,6 +196,11 @@ def bundled_hf_cache_dir(frozen: bool | None = None) -> Path | None:
         hub = candidate / "models" / "hf" / "hub"
         if hub.is_dir() and any(hub.iterdir()):
             return hub.parent
+    # При первой замене Liquid вынесла исходный офлайн-комплект из бандла.
+    if sys.platform == "darwin" and len(executable.parents) > 6 and executable.parents[2].name == "GigaAMWorker.app":
+        hub = executable.parents[6] / "GigaAMLiquid.models" / "hf" / "hub"
+        if hub.is_dir() and any(hub.iterdir()):
+            return hub.parent
     return None
 
 

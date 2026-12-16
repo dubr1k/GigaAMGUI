@@ -30,6 +30,7 @@ pub(crate) fn accept_command_suggestion(app: &mut App, command: &str) {
             | "/pets"
             | "/settings"
             | "/help"
+            | "/update"
             | "/add"
             | "/undo"
             | "/retry"
@@ -104,6 +105,10 @@ pub(crate) fn run_command(app: &mut App) {
             app.status = t(app.lang, "settings.opened").into();
         }
         "/help" => app.help_open = !app.help_open,
+        "/update" => {
+            app.update_requested = true;
+            app.status = t(app.lang, "status.update_check").into();
+        }
         // A named theme is a `Setting`; without a name the menu opens.
         "/theme" => {
             open_command_menu(app, "/theme");

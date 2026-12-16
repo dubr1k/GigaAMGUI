@@ -19,6 +19,10 @@ def test_config_import_bootstraps_selected_data_directory(tmp_path):
     selected = tmp_path / "portable"
     env = os.environ.copy()
     env["GIGAAM_DATA_DIR"] = str(selected)
+    # Проверяем раскладку по умолчанию. Явный путь от реальных MLX-тестов
+    # имеет приоритет над ней и задаёт TRANSFORMERS_CACHE в дочернем процессе.
+    env.pop("HF_HUB_CACHE", None)
+    env.pop("GIGAAM_MODELS_DIR", None)
     managed = (
         "GIGAAM_RUNTIME_DIR",
         "GIGAAM_CONFIG_DIR",

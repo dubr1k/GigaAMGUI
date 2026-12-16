@@ -40,6 +40,7 @@ from .llm_mixin import LlmMixin
 from .llm_settings_dialog_mixin import LlmSettingsDialogMixin
 from .llm_tools_mixin import LlmToolsMixin
 from .llm_ui_mixin import LlmUiMixin
+from .maintenance_mixin import MaintenanceMixin
 from .menu_mixin import MenuActionsMixin
 from .preferences_mixin import PreferencesMixin
 from .processing_mixin import ProcessingMixin
@@ -88,7 +89,7 @@ class GigaTranscriberQtApp(
     LlmMixin, LlmUiMixin, LlmToolsMixin, LlmSettingsDialogMixin, DownloadMixin, ProcessingMixin, ResultViewMixin, FilesMixin,
     I18nMixin, SettingsMixin, JournalMixin, PreferencesMixin, ApiSurfaceMixin, StyleMixin, ThemeMixin, ProcessingOptionsUiMixin,
     LiveMixin, LiveAssistantMixin, LiveUiMixin, LiveDisplayMixin, LifecycleMixin, MenuActionsMixin,
-    UiBuildMixin, QMainWindow,
+    MaintenanceMixin, UiBuildMixin, QMainWindow,
 ):
     """Главное окно приложения для транскрибации на PyQt6"""
 
@@ -272,6 +273,10 @@ def run_qt_app(app=None):
     if isinstance(app, GigaApplication):
         app.file_open_requested.connect(lambda paths: window.open_paths_from_system(paths, append=True))
     window.show()
+    from src.services.updates.handoff import acknowledge
+
+    acknowledge()
+    window._start_update_service()
     if initial_open_paths:
         QTimer.singleShot(0, lambda: window.open_paths_from_system(initial_open_paths, append=True))
     if isinstance(app, GigaApplication):

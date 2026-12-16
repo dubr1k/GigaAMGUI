@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DATA_DIR_ENV = "GIGAAM_DATA_DIR"
+MODELS_DIR_ENV = "GIGAAM_MODELS_DIR"
 DATA_DIR_RECOVERY_ENV = "GIGAAM_DATA_DIR_RECOVERY_REQUIRED"
 _SELECTION_FILE = "data_directory.json"
 
@@ -56,9 +57,9 @@ def _normalized(path: str | os.PathLike[str]) -> Path:
     return result
 
 
-def layout_for(path: str | os.PathLike[str]) -> DataLayout:
+def layout_for(path: str | os.PathLike[str], *, models_dir: str | os.PathLike[str] | None = None) -> DataLayout:
     root = _normalized(path)
-    models = root / "models"
+    models = _normalized(models_dir) if models_dir is not None else root / "models"
     return DataLayout(
         root=root,
         runtime_dir=root / "runtimes",
@@ -74,9 +75,14 @@ def layout_for(path: str | os.PathLike[str]) -> DataLayout:
 
 def ensure_data_layout(layout: DataLayout) -> None:
     """Создать layout и проверить запись безопасным уникальным temp-файлом."""
+    layout.runtime_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(prefix=".gigaam-write-test-", dir=layout.root):
+        pass
+    _ensure_models(layout)
+
+
+def _ensure_models(layout: DataLayout) -> None:
     for directory in (
-        layout.root,
-        layout.runtime_dir,
         layout.pytorch_model_dir,
         layout.huggingface_dir,
         layout.onnx_model_dir,
@@ -85,7 +91,7 @@ def ensure_data_layout(layout: DataLayout) -> None:
         layout.deepfilter_dir,
     ):
         directory.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(prefix=".gigaam-write-test-", dir=layout.root):
+    with tempfile.NamedTemporaryFile(prefix=".gigaam-write-test-", dir=layout.models_dir):
         pass
 
 
@@ -94,21 +100,32 @@ def apply_data_dir(
     *,
     force_specialized: bool = False,
     create: bool = True,
+    models_dir: str | os.PathLike[str] | None = None,
 ) -> DataLayout:
     """Направить все крупные кэши и runtime под единый root.
 
     Специализированные переменные окружения сохраняют приоритет, если вызывающий
     код не запросил переключение через --data-dir или подтверждение в настройках.
     """
-    layout = layout_for(path)
+    layout = layout_for(path, models_dir=models_dir)
     if create:
         # Проверяем root до изменения процесса: нерабочий путь не должен
         # оставить частично переключённое окружение.
         ensure_data_layout(layout)
 
+    os.environ[DATA_DIR_ENV] = str(layout.root)
+    if force_specialized or "GIGAAM_RUNTIME_DIR" not in os.environ:
+        os.environ["GIGAAM_RUNTIME_DIR"] = str(layout.runtime_dir)
+    if models_dir is not None:
+        os.environ[MODELS_DIR_ENV] = str(layout.models_dir)
+    elif force_specialized:
+        os.environ.pop(MODELS_DIR_ENV, None)
+    _apply_models(layout, force_specialized or models_dir is not None)
+    return layout
+
+
+def _apply_models(layout: DataLayout, force_specialized: bool) -> None:
     values = {
-        DATA_DIR_ENV: layout.root,
-        "GIGAAM_RUNTIME_DIR": layout.runtime_dir,
         "GIGAAM_PYTORCH_MODEL_DIR": layout.pytorch_model_dir,
         "HF_HOME": layout.huggingface_dir,
         "TORCH_HOME": layout.torch_home,
@@ -119,7 +136,7 @@ def apply_data_dir(
         "ONNX_MODEL_DIR": layout.onnx_model_dir,
     }
     for key, value in values.items():
-        if key == DATA_DIR_ENV or force_specialized or key not in os.environ:
+        if force_specialized or key not in os.environ:
             os.environ[key] = str(value)
     # Explicit Hub cache overrides HF_HOME unless the caller forces a new root.
     hf_hub = Path(os.environ["HF_HOME"]) / "hub"
@@ -143,7 +160,6 @@ def apply_data_dir(
         )
     if force_specialized or "HF_MODULES_CACHE" not in os.environ:
         os.environ["HF_MODULES_CACHE"] = str(Path(os.environ["HF_HOME"]) / "modules")
-    return layout
 
 
 def data_dir_from_argv(argv: list[str] | tuple[str, ...] | None = None) -> str | None:
@@ -174,8 +190,9 @@ def has_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = None
 
 @dataclass(frozen=True)
 class _Selection:
-    path: str
+    path: str | None
     force_specialized: bool
+    models_dir: str | None
 
 
 def _read_selection(*, locator_path: str | os.PathLike[str] | None) -> _Selection | None:
@@ -187,9 +204,10 @@ def _read_selection(*, locator_path: str | os.PathLike[str] | None) -> _Selectio
     if not isinstance(payload, dict):
         return None
     value = payload.get("data_dir")
-    if not isinstance(value, str) or not value.strip():
-        return None
-    return _Selection(value, payload.get("force_specialized") is True)
+    models = payload.get("models_dir")
+    return _Selection(value if isinstance(value, str) and value.strip() else None,
+                      payload.get("force_specialized") is True,
+                      models if isinstance(models, str) and models.strip() else None)
 
 
 def load_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = None) -> str | None:
@@ -197,16 +215,32 @@ def load_data_dir_selection(*, locator_path: str | os.PathLike[str] | None = Non
     return saved.path if saved else None
 
 
-def _save_locator(value: str | None, target: Path, *, force_specialized: bool = False) -> Path:
+def load_models_dir_selection(*, locator_path: str | os.PathLike[str] | None = None) -> str | None:
+    saved = _read_selection(locator_path=locator_path)
+    return saved.models_dir if saved else None
+
+
+def _save_locator(value: str | None, target: Path, *, force_specialized: bool = False,
+                  models_dir: str | None = None) -> Path:
     from .utils.atomic_json import write_text_atomic
 
-    write_text_atomic(
-        target,
-        json.dumps({"schema": 1, "data_dir": value, "force_specialized": force_specialized},
-                   ensure_ascii=False, indent=2) + "\n",
-    )
+    payload = {"schema": 1, "data_dir": value, "force_specialized": force_specialized}
+    if models_dir is not None:
+        payload["models_dir"] = models_dir
+    write_text_atomic(target, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     os.environ.pop(DATA_DIR_RECOVERY_ENV, None)
     return target
+
+
+def save_models_dir_selection(
+    path: str | os.PathLike[str], *, locator_path: str | os.PathLike[str] | None = None,
+) -> Path:
+    """Выбрать непосредственно хранилище весов, не меняя runtime и старые файлы."""
+    saved = _read_selection(locator_path=locator_path) or _Selection(None, False, None)
+    layout = layout_for(saved.path or default_config_dir(), models_dir=path)
+    _ensure_models(layout)
+    return _save_locator(saved.path, _locator(locator_path), force_specialized=saved.force_specialized,
+                         models_dir=str(layout.models_dir))
 
 
 def save_data_dir_selection(
@@ -240,10 +274,16 @@ def bootstrap_data_dir(
         return apply_data_dir(selected, force_specialized=command_line is not None)
 
     saved = _read_selection(locator_path=locator_path)
-    if not saved:
+    if not saved or not (saved.path or saved.models_dir):
         return None
     try:
-        return apply_data_dir(saved.path, force_specialized=saved.force_specialized)
+        if saved.path:
+            return apply_data_dir(saved.path, force_specialized=saved.force_specialized, models_dir=saved.models_dir)
+        layout = layout_for(default_config_dir(), models_dir=saved.models_dir)
+        _ensure_models(layout)
+        os.environ[MODELS_DIR_ENV] = str(layout.models_dir)
+        _apply_models(layout, True)
+        return None
     except (OSError, ValueError):
         # Съёмный диск может быть отключён. Запускаемся на legacy-default,
         # чтобы пользователь мог выбрать доступный каталог через GUI.

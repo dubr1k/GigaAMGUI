@@ -89,6 +89,8 @@ class LifecycleMixin:
         elif live == "finishing":
             items.append(("live_finishing", self._t("Сохраняется live-сессия.", "The live session is being saved.")))
         if not model_only:
+            if getattr(getattr(self, "_library_task", None), "command", "") == "model_download":
+                items.append(("model_download", self._t("Идёт загрузка модели.", "A model is downloading.")))
             if self.is_downloading:
                 items.append(("download", self._t("Идёт загрузка по ссылке.", "A URL download is running.")))
             if self.is_llm_processing:
@@ -114,6 +116,9 @@ class LifecycleMixin:
         return True
 
     def closeEvent(self, event):
+        if hasattr(self, "_update_task") and self._try_update_on_quit():
+            event.ignore()
+            return
         if not self._close_confirmed:
             # «Сохраняется live-сессия» — это Stop, который пользователь уже
             # нажал: спрашивать не о чем, только дождаться экспорта.
@@ -142,6 +147,10 @@ class LifecycleMixin:
             event.ignore()
             self._close_after_live_session()
             return
+        if hasattr(self, "_update_task"):
+            self._update_timer.stop()
+            self._update_task.cancel()
+            self._library_task.cancel()
         if self.output_dir:
             self.user_settings.set_last_output_dir(self.output_dir)
         if self.input_dir:

@@ -1,8 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GigaAM GUI</string>
+    <string name="model_russian">Русский</string>
+    <string name="model_bilingual">Русский и английский</string>
+    <string name="model_multi">21 язык, без пунктуации</string>
+    <string name="model_multi_v2">21 язык с пунктуацией</string>
+    <string name="model_folder">Папка</string>
+    <string name="model_folder_title">Папка моделей</string>
+    <string name="model_folder_hint">Папка для скачивания и распознавания. Старые файлы останутся на месте. Чтобы снова их использовать, вернитесь к предыдущей папке.</string>
+    <string name="model_internal">Внутренняя память приложения</string>
+    <string name="model_external">Папка приложения на накопителе</string>
+    <string name="model_free">Свободно %1$s</string>
+    <string name="model_apply">Выбрать</string>
+    <string name="model_unavailable">Не удалось записать файлы в выбранную папку</string>
     <string name="empty_title">Расшифровка речи на устройстве</string>
-    <string name="empty_body">Выберите аудио или видео — запись останется на телефоне. Работает офлайн, кроме первой загрузки моделей.</string>
+    <string name="empty_body">Выберите аудио или видео. После скачивания модели распознавание работает офлайн. Запись остаётся на телефоне.</string>
     <string name="action_pick_file">Выбрать файл</string>
     <string name="action_cancel">Отменить</string>
     <string name="action_copy">Копировать текст</string>
@@ -69,7 +81,7 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">Субтитры SRT</string>
     <string name="format_vtt">Субтитры VTT</string>
-    <string name="appearance_title">Оформление</string>
+    <string name="appearance_title">Настройки</string>
     <string name="appearance_hint">Акцентный цвет кнопок, таймкодов и выделений</string>
     <string name="appearance_dynamic">Цвета системы</string>
     <string name="appearance_dynamic_hint">Взять палитру из обоев (Android 12+)</string>

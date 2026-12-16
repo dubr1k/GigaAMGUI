@@ -130,6 +130,7 @@ fun GigaAmApp(
     onBack: () -> Unit = {},
     /** Номер сборки для шторки оформления. */
     versionName: String = "",
+    onUpdates: () -> Unit = {},
     recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
     setupPanel: (@Composable () -> Unit)? = null,
     onJournalAction: (JournalAction, JournalSelection) -> Unit = { _, _ -> },
@@ -404,6 +405,7 @@ fun GigaAmApp(
             dynamicAvailable = dynamicAvailable,
             streaming = streaming,
             versionName = versionName,
+            onUpdates = { appearanceMenu = false; onUpdates() },
             onAccentChange = onAccentChange,
             onDynamicChange = onDynamicChange,
             onStreamingChange = onStreamingChange,

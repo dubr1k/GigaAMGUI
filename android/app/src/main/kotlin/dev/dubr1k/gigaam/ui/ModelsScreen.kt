@@ -97,6 +97,7 @@ fun ModelsScreen(
     onRemoveDiarization: () -> Unit = {},
     /** Ложь, пока идёт запись или распознавание: веса заняты движком. */
     allowRemoval: Boolean = true,
+    onChangeDirectory: ((java.io.File) -> Unit)? = null,
 ) {
 
     // Диалог подтверждения один на экран: ключ модели или метка спикеров.
@@ -108,6 +109,12 @@ fun ModelsScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             CenterAlignedTopAppBar(
+                actions = {
+                    if (onChangeDirectory != null) {
+                        ModelLocation(allowRemoval && state !is ModelsState.Downloading &&
+                            state !is ModelsState.Checking, onChangeDirectory)
+                    }
+                },
                 title = {
                     Text(
                         text = stringResource(R.string.models_title),
@@ -170,6 +177,17 @@ fun ModelsScreen(
                                 allowRemoval = allowRemoval,
                                 onRemove = { confirmRemoval = option.spec.key },
                             )
+                            if (option.selected && !option.installed) {
+                                Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.models_download))
+                                }
+                            } else if (option.selected) {
+                                Text(
+                                    text = stringResource(R.string.models_ready_selected, option.spec.title),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
                         }
 
                         item {
@@ -206,33 +224,6 @@ fun ModelsScreen(
                             )
                         }
 
-                        item {
-                            val selected = state.selected
-                            if (selected.installed) {
-                                Text(
-                                    text = stringResource(R.string.models_ready_selected, selected.spec.title),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.models_needed_body,
-                                            formatSize(selected.spec.files.sumOf { it.sizeBytes }),
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                    Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
-                                        Text(
-                                            text = stringResource(R.string.models_download),
-                                            textAlign = TextAlign.Center,
-                                            modifier = Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -701,7 +692,13 @@ private fun ModelCard(
                     style = MaterialTheme.typography.titleMedium,
                 )
                 Text(
-                    text = option.spec.note,
+                    text = when (option.spec.key) {
+                        "v3_ctc", "v3_e2e_rnnt" -> stringResource(R.string.model_russian)
+                        "v4_rnnt" -> stringResource(R.string.model_bilingual)
+                        "multilingual_ctc" -> stringResource(R.string.model_multi)
+                        "multilingual_v2_rnnt" -> stringResource(R.string.model_multi_v2)
+                        else -> option.spec.note
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

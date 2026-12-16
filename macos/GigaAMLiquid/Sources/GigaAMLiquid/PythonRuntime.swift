@@ -16,6 +16,20 @@ struct PythonRuntime {
         frozenCompanion ? ["--native-worker"] : ["-m", "src.tui_worker"]
     }
 
+    // Сетевая загрузка весов допускается только по явной команде. Для неё
+    // восстанавливаем переменные пользователя до применения офлайн-профиля.
+    var originalOfflineFlags: [String: String]? = nil
+    func maintenanceEnvironment(for command: String) -> [String: String] {
+        guard command.hasPrefix("model_"), let flags = originalOfflineFlags else { return environment }
+        var values = environment
+        for key in ["HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"] { values[key] = flags[key] }
+        return values
+    }
+
+    var maintenanceArguments: [String] {
+        frozenCompanion ? ["--maintenance"] : ["-m", "src.maintenance"]
+    }
+
     func mediaDownloadArguments(url: URL, target: URL) -> [String] {
         let arguments = ["--media-download-smoke", url.absoluteString, target.path]
         return frozenCompanion ? arguments : [root.appendingPathComponent("app.py").path] + arguments
@@ -46,7 +60,8 @@ struct PythonRuntime {
             executable: executable,
             environment: childEnvironment,
             frozenCompanion: companion != nil,
-            workingDirectory: companion != nil ? try supportDirectory() : root
+            workingDirectory: companion != nil ? try supportDirectory() : root,
+            originalOfflineFlags: environment.filter { ["HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE"].contains($0.key) }
         )
     }
 
@@ -67,13 +82,16 @@ struct PythonRuntime {
     }
 
     private static func hasBundledModels(root: URL) -> Bool {
-        let models = root.appendingPathComponent("models/hf", isDirectory: true)
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: models,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return false }
-        return !contents.isEmpty
+        var candidates = [root.appendingPathComponent("models/hf", isDirectory: true)]
+        if root.lastPathComponent == "Resources" {
+            let folder = root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            candidates.append(folder.appendingPathComponent("GigaAMLiquid.models/hf", isDirectory: true))
+        }
+        return candidates.contains { folder in
+            let contents = try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+            return contents?.isEmpty == false
+        }
     }
 
     private static func projectRoot(environment: [String: String]) throws -> URL {

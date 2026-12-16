@@ -23,7 +23,9 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import platform
 import wave
 from importlib.metadata import version
 from pathlib import Path
@@ -182,6 +184,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--kind", choices=("ctc", "rnnt", "v3-rnnt"), default="ctc")
     parser.add_argument("--wav", required=True, type=Path)
+    parser.add_argument("--features", type=Path, help="использовать сохранённый вход модели (float32 LE)")
     parser.add_argument("--model", type=Path, help="CTC-модель")
     parser.add_argument("--encoder", type=Path, help="RNNT encoder")
     parser.add_argument("--advance", type=Path, help="RNNT advance")
@@ -196,7 +199,12 @@ def main() -> None:
     args = parser.parse_args()
 
     waveform = read_wav(args.wav)
-    feats = features(waveform)
+    if args.features:
+        feats = np.fromfile(args.features, dtype="<f4").reshape(-1, N_MELS)
+        if not len(feats) or not np.isfinite(feats).all():
+            raise SystemExit("Некорректные входные признаки")
+    else:
+        feats = features(waveform)
     vocab = load_vocab(args.vocab)
 
     if args.kind == "ctc":
@@ -213,7 +221,15 @@ def main() -> None:
         payload = run_rnnt(args, feats, vocab)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    feats.tofile(args.out / f"{args.name}_features.f32")
+    if args.features:
+        # Меняется только платформа исполнения ONNX, вход побитово общий.
+        payload.update(
+            features=args.features.name, features_sha256=hashlib.sha256(args.features.read_bytes()).hexdigest(),
+            system=platform.system(), architecture=platform.machine(),
+        )
+    else:
+        feats.tofile(args.out / f"{args.name}_features.f32")
+        payload.update(torch=version("torch"), torchaudio=version("torchaudio"))
     payload.update(
         {
             "name": args.name,
@@ -221,8 +237,6 @@ def main() -> None:
             "samples": int(waveform.size),
             "frames": int(feats.shape[0]),
             "mel_bins": int(feats.shape[1]),
-            "torch": version("torch"),
-            "torchaudio": version("torchaudio"),
             "onnxruntime": ort.__version__,
         }
     )

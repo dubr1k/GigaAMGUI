@@ -17,11 +17,12 @@ from .chunking import (
     vad_regions_miss_active_audio,
 )
 from .longform import VadSegmenterCache, assemble_segments, call_logger, pyannote_vad_key
+from .mlx_models import MULTILINGUAL_REPO, ZAPFORMER_MLX, download_multilingual_snapshot, multilingual_snapshot
 from .token_timestamps import tokens_to_words
 from .types import BackendCapabilities, TranscriptionSegment, normalize_window_audio
-from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device
+from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device, vad_for_model
 
-# Для RNNT v3 и v4 один кадр энкодера соответствует четырём кадрам mel.
+# У всех поддерживаемых RNNT один кадр энкодера соответствует четырём кадрам mel.
 _ENCODER_SUBSAMPLING = 4
 # Тот же предел на число символов в кадре, что и в greedy-цикле gigaam_mlx.
 _MAX_SYMBOLS_PER_FRAME = 10
@@ -46,12 +47,11 @@ class MLXBackend:
         model_aliases = {
             "rnnt": "v3_e2e_rnnt",
             "e2e_rnnt": "v3_e2e_rnnt",
-            "v4_rnnt": "v4_e2e_rnnt",
+            "v4_e2e_rnnt": "v4_rnnt",
         }
-        self.model_name = model_aliases.get(requested_model, requested_model)
-        default_repo = (
-            "aystream/GigaAM-v4-e2e-rnnt-mlx" if self.model_name == "v4_e2e_rnnt"
-            else "aystream/GigaAM-v3-e2e-rnnt-mlx"
+        revision = model_aliases.get(requested_model, requested_model)
+        self.model_name, default_repo = ZAPFORMER_MLX.get(
+            revision, (revision, "aystream/GigaAM-v3-e2e-rnnt-mlx")
         )
         self.repo_id = repo or default_repo
         self.model = None
@@ -59,7 +59,7 @@ class MLXBackend:
         self.device = "mps"
         self._lock = threading.Lock()
         self._gigaam_mlx = None
-        self._vad_cache = VadSegmenterCache(vad_segmenter_factory or PyannoteVadSegmenter)
+        self._vad_cache = VadSegmenterCache(vad_segmenter_factory or vad_for_model(PyannoteVadSegmenter, revision))
         self.segmentation_strategy = segmentation_mode or ASR_SEGMENTATION_MODE
         if self.segmentation_strategy not in {"vad", "overlap_chunks", "fixed_chunks"}:
             raise ValueError(f"Неизвестный режим сегментации: {self.segmentation_strategy}")
@@ -76,12 +76,17 @@ class MLXBackend:
 
             self._gigaam_mlx = gigaam_mlx
             local_path = Path(self.repo_id).expanduser()
-            snapshot = local_path if local_path.is_dir() else resolve_bundled_snapshot(self.repo_id)
+            if self.repo_id == MULTILINGUAL_REPO:
+                snapshot = multilingual_snapshot()
+            else:
+                snapshot = local_path if local_path.is_dir() else resolve_bundled_snapshot(self.repo_id)
             if logger:
                 logger(f"Загружаем модель для Apple Silicon (MLX): {self.repo_id}")
                 if snapshot is None:
                     logger("При первом запуске модель скачивается — это может занять несколько минут.")
 
+            if snapshot is None and self.repo_id == MULTILINGUAL_REPO:
+                snapshot = download_multilingual_snapshot()
             model, tokenizer = gigaam_mlx.load_model(
                 model_type=self.model_name,
                 repo_id=str(snapshot) if snapshot is not None else self.repo_id,

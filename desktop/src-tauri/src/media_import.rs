@@ -25,6 +25,12 @@ pub struct MediaImportState {
     files: Mutex<HashMap<String, TempDir>>,
 }
 
+impl MediaImportState {
+    pub(crate) fn busy(&self) -> bool {
+        self.active.lock().map_or(true, |job| job.is_some())
+    }
+}
+
 struct ActiveImport {
     id: String,
     cancel: watch::Sender<bool>,
@@ -529,6 +535,7 @@ async fn import_inner(app: &AppHandle, job_id: &str, url: Url) -> Result<(String
 pub async fn import_media(app: AppHandle, state: State<'_, MediaImportState>, job_id: String, url: String) -> Result<String, String> {
     let url = validate_url(&url)?;
     let (guard, mut cancelled) = begin_import(&state, &job_id)?;
+    crate::updater::ensure_running(&app)?;
     progress(&app, &job_id, "started", 0, None);
     let (path, directory) = tokio::select! {
         biased;

@@ -86,6 +86,7 @@ class ModelsScreenTest {
         }
 
     @Test
+    @Config(sdk = [34], qualifiers = "ru-w411dp-h891dp")
     fun listShowsEveryModelWithNotes() {
         setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"))
 
@@ -96,15 +97,23 @@ class ModelsScreenTest {
         ModelCatalog.models.forEach { spec ->
             compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(spec.title))
             compose.onNodeWithText(spec.title).assertIsDisplayed()
-            compose.onNodeWithText(spec.note).assertIsDisplayed()
+            compose.onNode(hasText(spec.title) and hasText(spec.note)).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun selectedModelCanBeDownloadedWithoutScrollingPastOtherSettings() {
+        var started = false
+        setState(ModelsState.Ready(options(), selectedKey = "v3_ctc"), onDownload = { started = true })
+        compose.onNodeWithText(context.getString(R.string.models_download)).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(true, started) }
     }
 
     @Test
     fun notInstalledSelectionShowsDownloadButton() {
         setState(ModelsState.Ready(options(selected = "v4_rnnt"), selectedKey = "v4_rnnt"))
 
-        // Список длинный: кнопка загрузки живёт под списком моделей.
+        // Перематываем к выбранной модели.
         compose.onNodeWithTag(MODELS_LIST_TAG)
             .performScrollToNode(hasText(context.getString(R.string.models_download)))
         compose.onNodeWithText(context.getString(R.string.models_download)).assertIsDisplayed()

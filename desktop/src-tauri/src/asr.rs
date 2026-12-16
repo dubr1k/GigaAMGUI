@@ -11,7 +11,7 @@ use gigastt_core::export::{self, ExportFormat, RenderOpts, Segment};
 use gigastt_core::inference::{audio, DiarizationOutcome, Engine, TranscribeRequest, TranscribeResult, TranscribeSource, WordInfo};
 use gigastt_core::model::{self, ModelVariant};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, State};
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::asr_zapformer::ZapformerModel;
@@ -52,12 +52,19 @@ pub struct AsrState {
     engine: Arc<Mutex<Option<CachedEngine>>>,
 }
 
+impl AsrState {
+    pub(crate) fn busy(&self) -> bool {
+        self.active.lock().map_or(true, |job| job.is_some())
+    }
+}
+
 struct ActiveJob {
     id: String,
     cancelled: Arc<AtomicBool>,
 }
 
 struct CachedEngine {
+    directory: String,
     variant: ModelVariant,
     engine: Arc<Engine>,
 }
@@ -298,24 +305,83 @@ fn emit_progress(app: &AppHandle, job_id: &str, stage: &'static str, percent: Op
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn tinyasr_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    // Совместимый с Python путь, включая явно заданный каталог данных.
-    let root = if let Some(path) = std::env::var_os("GIGAAM_DATA_DIR").filter(|p| !p.is_empty())
-        .or_else(|| std::env::var_os("GIGAAM_CONFIG_DIR").filter(|p| !p.is_empty())) {
-        PathBuf::from(path)
-    } else {
-        app.path().config_dir().map_err(|err| format!("Не удалось определить каталог TinyASR: {err}"))?
-            .join("GigaAMTranscriber")
-    };
-    Ok(root.join("models").join("tinyasr").join(asr_tinyasr_assets::REVISION))
+    Ok(crate::model_storage::locate(app)?
+        .shared
+        .join("tinyasr")
+        .join(asr_tinyasr_assets::REVISION))
 }
 
 fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().app_data_dir().map(|path| path.join("models"))
-        .map_err(|err| format!("Не удалось определить каталог моделей: {err}"))
+    Ok(crate::model_storage::locate(app)?.directory)
+}
+
+#[derive(Serialize)]
+pub struct ModelStorage {
+    directory: PathBuf,
+    shared: PathBuf,
+    managed: bool,
+    community: Option<bool>,
 }
 
 #[tauri::command]
-pub fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
+pub async fn model_storage(
+    app: AppHandle,
+    state: State<'_, AsrState>,
+    choose: bool,
+) -> Result<ModelStorage, String> {
+    if choose {
+        let _guard = begin_job(&state, "model-storage")?;
+        crate::updater::ensure_running(&app)?;
+        if crate::model_storage::choose(&app).await? {
+            state
+                .engine
+                .lock()
+                .map_err(|_| "Не удалось освободить модель")?
+                .take();
+        }
+    }
+    let location = crate::model_storage::locate(&app)?;
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    let community = Some(
+        long_diarization::check_community_bundle(&location.directory.join("pyannote-community"))
+            .is_ok(),
+    );
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+    let community = None;
+    Ok(ModelStorage {
+        directory: location.directory,
+        shared: location.shared,
+        managed: location.managed,
+        community,
+    })
+}
+
+#[tauri::command]
+pub async fn download_model(
+    app: AppHandle,
+    state: State<'_, AsrState>,
+    model: String,
+    directory: PathBuf,
+) -> Result<(), String> {
+    let job = begin_live_job(&state, "model-library")?;
+    crate::updater::ensure_running(&app)?;
+    if models_dir(&app)? != directory {
+        return Err("Каталог изменился. Обновите список моделей".into());
+    }
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    if model == "pyannote-community" {
+        return community_assets::ensure(
+            &directory.join("pyannote-community"),
+            &job.guard.cancelled,
+            || {},
+        )
+        .await;
+    }
+    job.prepare(&app, &model).await
+}
+
+#[tauri::command]
+pub async fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
     let dir = models_dir(&app)?;
     let mut result: Vec<_> = MODELS.iter().map(|(id, label, variant)| ModelInfo {
         id: *id,
@@ -477,6 +543,7 @@ pub fn cancel_transcription(state: State<'_, AsrState>, job_id: String) -> Resul
 pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: JobRequest) -> Result<JobResult, String> {
     let request = validate_request(request)?;
     let guard = begin_job(&state, &request.job_id)?;
+    crate::updater::ensure_running(&app)?;
     let cancelled = guard.cancelled.clone();
     let engine_cache = state.engine.clone();
     let model_root = models_dir(&app)?;
@@ -570,7 +637,10 @@ fn get_engine(app: &AppHandle, job_id: &str, variant: ModelVariant, needs_speake
     check_cancelled(cancelled)?;
     let previous = cache.lock().map_err(|_| "Не удалось открыть кэш модели".to_string())?.take();
     if let Some(entry) = previous {
-        if entry.variant == variant && (!needs_speaker || entry.engine.has_speaker_encoder()) {
+        if entry.directory == model_dir
+            && entry.variant == variant
+            && (!needs_speaker || entry.engine.has_speaker_encoder())
+        {
             let engine = entry.engine.clone();
             *cache.lock().map_err(|_| "Не удалось сохранить кэш модели".to_string())? = Some(entry);
             return Ok(engine);
@@ -586,6 +656,7 @@ fn get_engine(app: &AppHandle, job_id: &str, variant: ModelVariant, needs_speake
         return Err("Модель говорящих не найдена после подготовки".into());
     }
     *cache.lock().map_err(|_| "Не удалось сохранить кэш модели".to_string())? = Some(CachedEngine {
+        directory: model_dir.to_owned(),
         variant,
         engine: engine.clone(),
     });

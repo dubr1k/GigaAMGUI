@@ -3,17 +3,34 @@
 Сборочные job'ы выполняют setup.py gigaam из git и скачивают ffmpeg по
 плавающей ссылке; раньше у них был workflow-wide `contents: write`, а checkout
 оставлял токен в .git/config. Запись нужна только job'у публикации релиза.
-Текстовые проверки — CI-окружение этих тестов ставит только pytest.
+Проверяем также структуру YAML и область действия ключа подписи каталога.
 """
 
 import re
 from pathlib import Path
+
+import pytest
+import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 
 
 def _workflow_files():
     return sorted(path for path in WORKFLOWS.glob("*.yml") if ".sync-conflict-" not in path.name)
+
+
+@pytest.mark.parametrize(("filename", "job"), [
+    ("build.yml", "publish-release"), ("publish-release.yml", "publish"),
+])
+def test_catalog_is_signed_before_publication_with_step_scoped_secret(filename, job):
+    source = (WORKFLOWS / filename).read_text(encoding="utf-8")
+    steps = yaml.safe_load(source)["jobs"][job]["steps"]
+    sign, = [i for i, step in enumerate(steps) if "scripts/release_catalog.py" in step.get("run", "")]
+    upload, = [i for i, step in enumerate(steps) if "scripts/publish_release_assets.sh" in step.get("run", "")]
+    assert sign < upload
+    assert source.count("secrets.GIGAAM_UPDATE_KEY_B64") == 1
+    assert steps[sign]["env"]["GIGAAM_UPDATE_KEY_B64"] == "${{ secrets.GIGAAM_UPDATE_KEY_B64 }}"
+    assert '--commit "$VERIFIED_TAG_SHA"' in steps[sign]["run"]
 
 
 def test_build_workflow_defaults_to_read_only_token():

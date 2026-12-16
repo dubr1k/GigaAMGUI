@@ -7,6 +7,8 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from src import __version__
 from src.services import health as health_service
+from web import maintenance_guard
+from web.routes import maintenance
 from web.state import STATIC_DIR, state
 from web.task_registry import registry
 
@@ -42,12 +44,16 @@ async def index():
 
 @router.get("/health")
 async def health():
+    downloading = maintenance.downloads.status()["state"] in ("running", "cancelling")
     return {
         "status": "healthy",
         "version": __version__,
         "model_loaded": state.model_loader is not None and state.model_loader.is_loaded(),
         "runtime": _runtime_info(),
         "asr": _asr_health(),
-        "active_tasks": sum(1 for t in registry.tasks.values() if t['status'] in ('processing', 'downloading')),
+        "active_requests": maintenance_guard.active,
+        "update_guard": maintenance_guard.marker is not None,
+        "active_tasks": int(downloading) + sum(1 for t in registry.tasks.values()
+                                               if t['status'] in ('pending', 'processing', 'downloading', 'queued')),
         "total_tasks": len(registry.tasks),
     }

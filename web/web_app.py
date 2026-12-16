@@ -28,9 +28,10 @@ from src.services.mcp_http import backend_options_from_env, mount_mcp
 from src.utils.audio_converter import ffmpeg_available
 from src.utils.media_downloader import MediaDownloader
 from src.utils.processing_stats import ProcessingStats
-from web import auth
+from web import auth, maintenance_guard
 from web.routes import auth as auth_routes
 from web.routes import llm as llm_routes
+from web.routes import maintenance as maintenance_routes
 from web.routes import pages as pages_routes
 from web.routes import progress as progress_routes
 from web.routes import tasks as tasks_routes
@@ -119,6 +120,7 @@ app = FastAPI(
 )
 app.state.limiter = auth.limiter
 
+app.add_middleware(maintenance_guard.UpdateGuard)
 app.add_middleware(auth.BodyGuard)
 app.add_exception_handler(RateLimitExceeded, auth.login_rate_limited)
 
@@ -144,6 +146,7 @@ app.include_router(auth_routes.router)
 app.include_router(transcribe_routes.router)
 app.include_router(tasks_routes.router)
 app.include_router(llm_routes.router)
+app.include_router(maintenance_routes.router)
 app.include_router(progress_routes.router)
 app.include_router(pages_routes.router)
 

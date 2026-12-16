@@ -12,6 +12,7 @@ scripts/*
 !scripts/check_site_packages.py
 !scripts/install_tui.sh
 !scripts/install_liquid_local.sh
+!scripts/install_liquid_bundle.py
 !scripts/tui/
 !scripts/tui/gigaam-launcher.sh
 !scripts/__init__.py
@@ -23,6 +24,8 @@ scripts/*
 !scripts/gen_log_translation_swift.py
 !scripts/make_liquid_icon.py
 !scripts/publish_release_assets.sh
+!scripts/release_catalog.py
+!scripts/update_web.py
 !scripts/rust_liquid_release_gate.py
 !scripts/render_gui_screenshots.py
 # Output of scripts/render_gui_screenshots.py
@@ -102,6 +105,8 @@ docs/*
 !docs/RELEASE_NOTES_3.1.0.md
 !docs/RELEASE_NOTES_3.2.0.md
 !docs/RELEASE_NOTES_3.3.0.md
+!docs/RELEASE_NOTES_3.3.1.md
+!docs/UPDATES.md
 
 # Rust build artifacts
 tui/target/

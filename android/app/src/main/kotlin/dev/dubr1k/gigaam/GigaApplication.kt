@@ -18,6 +18,7 @@ internal val Context.giga get() = applicationContext as GigaApplication
 /** Activity and services share one session. No Activity reference is retained. */
 open class GigaApplication : Application() {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    internal val updates by lazy { dev.dubr1k.gigaam.updates.AppUpdates(this) }
     internal val store by lazy { QueueStore(this) }
     internal val recovery = MutableStateFlow<WorkQueue?>(null)
     internal val savedAudio = MutableStateFlow<File?>(null)
@@ -48,6 +49,7 @@ open class GigaApplication : Application() {
         super.onCreate()
         scope.launch {
             recovery.value = withContext(Dispatchers.IO) {
+                dev.dubr1k.gigaam.updates.ApkClient(this@GigaApplication).cleanInstalled(BuildConfig.VERSION_CODE.toLong())
                 audioStore.recoverDrafts()
                 store.load()
             }

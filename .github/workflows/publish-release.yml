@@ -109,6 +109,20 @@ jobs:
             --candidate-run-id "$CANDIDATE_RUN_ID" --ui-run-id "$UI_RUN_ID" \
             --output-dir release-assets
 
+      - name: Install release signature dependency
+        run: >-
+          python3 -m pip install --only-binary=:all: cryptography==51.0.1
+
+      - name: Sign and verify the update catalog
+        env:
+          GIGAAM_UPDATE_KEY_B64: ${{ secrets.GIGAAM_UPDATE_KEY_B64 }}
+          TAG: ${{ inputs.tag }}
+          VERIFIED_TAG_SHA: ${{ steps.rust.outputs.tag_sha }}
+        run: >-
+          python3 -I scripts/release_catalog.py --assets release-assets
+          --tag "$TAG" --commit "$VERIFIED_TAG_SHA" --notes "tag-source/docs/RELEASE_NOTES_${TAG#v}.md"
+          --gradle-file tag-source/android/app/build.gradle.kts
+
       - name: Publish GitHub release
         shell: bash
         env:

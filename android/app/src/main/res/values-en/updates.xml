@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates_title">App updates</string>
+    <string name="updates_check">Check for updates</string>
+    <string name="updates_checking">Checking GitHub…</string>
+    <string name="updates_current">The app is up to date.</string>
+    <string name="updates_download">Download APK</string>
+    <string name="updates_install">Install</string>
+    <string name="updates_skip">Skip this version</string>
+    <string name="updates_close">Close</string>
+    <string name="updates_ready">APK verified. Confirm installation in Android.</string>
+    <string name="updates_permission">Allow installs from this source in Android Settings, then tap Install again.</string>
+    <string name="updates_invalid">Could not verify the release, APK integrity or signing certificate. Installation stopped.</string>
+    <string name="updates_busy">Finish recording, processing and downloads before installing.</string>
+    <string name="updates_network">Could not download from GitHub. Check your connection and free space.</string>
+    <string name="updates_unpublished">No signed update has been published on GitHub yet.</string>
+    <string name="updates_no_installer">Could not open the system installer.</string>
+    <string name="updates_verifying">Verifying package…</string>
+    <string name="updates_cancelled">Download cancelled.</string>
+    <string name="updates_auto">Check GitHub daily when opening the app</string>
+    <string name="updates_autodownload">Download APK automatically, including over mobile data</string>
+    <string name="updates_found">Version %1$s available · %2$s</string>
+    <string name="updates_intro">Installed %1$s · GitHub Releases</string>
+</resources>

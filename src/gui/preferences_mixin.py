@@ -50,6 +50,7 @@ class PreferencesMixin:
     """Build the desktop preferences surface."""
 
     def _create_settings_tab(self) -> QWidget:
+        self._init_maintenance()
         page = QWidget()
         page.setObjectName("settings_page")
         root = QVBoxLayout(page)
@@ -198,6 +199,7 @@ class PreferencesMixin:
         output_row.addWidget(choose_output)
         self._form_row(form, ("Результаты", "Results"), output_row)
         layout.addLayout(form)
+        self._update_controls(layout)
         layout.addStretch()
         return page
 
@@ -229,6 +231,7 @@ class PreferencesMixin:
         self.settings_device_button.clicked.connect(self._choose_settings_device)
         self._form_row(form, ("Устройство", "Device"), self.settings_device_button)
         layout.addLayout(form)
+        self._library_controls(layout)
         layout.addStretch()
         return page
 

@@ -66,14 +66,6 @@ def _run_in_thread(command, input_text, cancel):
     return thread, result
 
 
-def _kill_own_children():
-    for child in psutil.Process().children(recursive=True):
-        try:
-            child.kill()
-        except psutil.NoSuchProcess:
-            pass
-
-
 def test_cli_receives_a_prompt_larger_than_the_pipe_buffer():
     """Промпт длинной записи больше буфера канала (~64 КБ), а CLI вроде
     `claude -p` начинает читать stdin не сразу. communicate() с таймаутом при
@@ -91,8 +83,10 @@ def test_cli_receives_a_prompt_larger_than_the_pipe_buffer():
         assert completed.returncode == 0
         assert completed.stdout.strip() == str(len(prompt))
     finally:
+        # _run_command знает именно свой процесс. В дереве pytest также живут
+        # служебные процессы multiprocessing, запущенные проверками GUI.
         cancel.set()
-        _kill_own_children()
+        thread.join(timeout=3)
 
 
 def test_cancel_returns_while_the_prompt_is_still_being_written():
@@ -110,4 +104,4 @@ def test_cancel_returns_while_the_prompt_is_still_being_written():
         assert isinstance(result.get_nowait(), llm_service.LLMCancelled)
     finally:
         cancel.set()
-        _kill_own_children()
+        thread.join(timeout=3)
