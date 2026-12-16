@@ -57,8 +57,8 @@ def missing_resources() -> tuple[str, ...]:
                  if not _bundled_asset(name, size, digest) and not _valid(model_dir() / name, size, digest))
 
 
-def _ensure_assets(assets, repository, revision, prefix, logger=None) -> tuple[Path, ...]:
-    root = model_dir()
+def _ensure_assets(assets, repository, revision, prefix, logger=None, *, directory=None) -> tuple[Path, ...]:
+    root = directory or model_dir()
     resolved = []
     for name, compressed_size, compressed_hash, size, digest in assets:
         if bundled := _bundled_asset(name, size, digest):
@@ -92,9 +92,9 @@ def _ensure_assets(assets, repository, revision, prefix, logger=None) -> tuple[P
     return tuple(resolved)
 
 
-def ensure_assets(logger=None) -> tuple[Path, ...]:
-    return _ensure_assets(ASSETS, "tinyasr", REVISION, "models/", logger)
+def ensure_assets(logger=None, *, directory=None) -> tuple[Path, ...]:
+    return _ensure_assets(ASSETS, "tinyasr", REVISION, "models/", logger, directory=directory)
 
 
-def ensure_language_model(logger=None) -> Path:
-    return _ensure_assets((LID_ASSET,), "tinylid", LID_REVISION, "", logger)[0]
+def ensure_language_model(logger=None, *, directory=None) -> Path:
+    return _ensure_assets((LID_ASSET,), "tinylid", LID_REVISION, "", logger, directory=directory)[0]

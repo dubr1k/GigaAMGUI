@@ -13,6 +13,10 @@ from src.services.updates.service import run_update
 def run_command(product: str, request: dict, emit, *, owner: int, cancelled=lambda: False) -> dict:
     if not isinstance(request, dict) or not isinstance(request.get("command"), str):
         raise UpdateError("Некорректная команда / Invalid request")
+    if request["command"].startswith("model_"):
+        from src.services.model_library import run_models
+
+        return run_models(request, emit, cancelled=cancelled)
     return run_update(product, request, emit, owner=owner, cancelled=cancelled)
 
 
