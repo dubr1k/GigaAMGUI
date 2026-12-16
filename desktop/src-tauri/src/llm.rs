@@ -98,6 +98,12 @@ pub struct LlmState {
     active: Mutex<Option<watch::Sender<bool>>>,
 }
 
+impl LlmState {
+    pub(crate) fn busy(&self) -> bool {
+        self.active.lock().map_or(true, |job| job.is_some())
+    }
+}
+
 struct ActiveRequest<'a>(&'a LlmState);
 
 impl Drop for ActiveRequest<'_> {
@@ -128,6 +134,7 @@ impl LlmState {
 
 #[tauri::command]
 pub async fn llm_process(
+    app: tauri::AppHandle,
     request: LlmRequest,
     state: tauri::State<'_, LlmState>,
 ) -> Result<LlmResponse, String> {
@@ -151,6 +158,7 @@ pub async fn llm_process(
     }
 
     let (_active, mut cancelled) = state.begin()?;
+    crate::updater::ensure_running(&app)?;
     let settings = &request.settings;
     let answer = if matches!(settings.provider.as_str(), "API" | "api" | "OpenAI-compatible") {
         tokio::select! {

@@ -1,5 +1,6 @@
 import { setupHistory } from "./history.js";
 import { setupApiDocumentation } from "./api-docs.js";
+import { setupUpdates } from "./updates.js";
 import { setupModelSelectors } from "./model-cache.js";
 import { setupDiarizationControls } from "./diarization-models.js";
 
@@ -746,4 +747,11 @@ setupLlm();
 setupApi();
 setupApiDocumentation(showToast);
 setupSettings();
+const updates = setupUpdates({
+  document, settings, showToast, saveSettings,
+  invoke: window.__TAURI__?.core.invoke,
+  listen: window.__TAURI__?.event.listen,
+});
+void updates.start();
+window.setInterval(() => void updates.due(), 60 * 60 * 1000);
 renderSelectedFiles();

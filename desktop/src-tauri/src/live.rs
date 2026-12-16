@@ -36,6 +36,12 @@ pub struct LiveState {
     active: Arc<Mutex<Option<ActiveSession>>>,
 }
 
+impl LiveState {
+    pub(crate) fn busy(&self) -> bool {
+        self.active.lock().map_or(true, |job| job.is_some())
+    }
+}
+
 impl Drop for LiveState {
     fn drop(&mut self) {
         let active = self.active.lock().unwrap_or_else(|error| error.into_inner());
@@ -191,6 +197,7 @@ pub fn live_start(
         return Err("Другая Live-сессия ещё выполняется".into());
     }
     let job = asr::begin_live_job(&asr_state, &request.session_id)?;
+    crate::updater::ensure_running(&app)?;
     let control = Arc::new(CaptureControl::new(job.cancelled()));
     *active = Some(ActiveSession { id: request.session_id.clone(), control: control.clone() });
     emit(&app, &request.session_id, "preparing", None, None);

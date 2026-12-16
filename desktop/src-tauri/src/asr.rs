@@ -52,6 +52,12 @@ pub struct AsrState {
     engine: Arc<Mutex<Option<CachedEngine>>>,
 }
 
+impl AsrState {
+    pub(crate) fn busy(&self) -> bool {
+        self.active.lock().map_or(true, |job| job.is_some())
+    }
+}
+
 struct ActiveJob {
     id: String,
     cancelled: Arc<AtomicBool>,
@@ -477,6 +483,7 @@ pub fn cancel_transcription(state: State<'_, AsrState>, job_id: String) -> Resul
 pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: JobRequest) -> Result<JobResult, String> {
     let request = validate_request(request)?;
     let guard = begin_job(&state, &request.job_id)?;
+    crate::updater::ensure_running(&app)?;
     let cancelled = guard.cancelled.clone();
     let engine_cache = state.engine.clone();
     let model_root = models_dir(&app)?;

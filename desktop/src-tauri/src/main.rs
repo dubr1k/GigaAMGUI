@@ -14,6 +14,7 @@ mod asr_zapformer_stream;
 mod llm;
 mod live;
 mod media_import;
+mod updater;
 
 #[cfg(target_os = "windows")]
 fn is_running_under_wine() -> bool {
@@ -49,12 +50,16 @@ fn main() {
 
     tauri::Builder::default()
         .manage(asr::AsrState::default())
+        .manage(updater::UpdateState::default())
+        .on_window_event(updater::on_window_event)
         .manage(llm::LlmState::default())
         .manage(live::LiveState::default())
         .manage(media_import::MediaImportState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             api_schema::api_schema_download,
+            updater::app_update,
+            updater::cancel_update,
             asr::list_models,
             asr::default_diarization_model,
             asr::available_diarization_models,

@@ -1794,6 +1794,7 @@ name = "gigaam-desktop"
 version = "3.3.0"
 dependencies = [
  "audioadapter-buffers",
+ "base64 0.22.1",
  "command-group",
  "cpal",
  "flate2",
@@ -1803,6 +1804,7 @@ dependencies = [
  "kaldi-fbank",
  "polyvoice",
  "reqwest 0.12.28",
+ "ring",
  "rtrb",
  "rubato",
  "ryf",

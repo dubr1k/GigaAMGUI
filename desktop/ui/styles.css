@@ -275,7 +275,11 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
 .save-status { min-height: 18px; color: var(--subtle); font-size: 12px; }
 .settings-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .settings-cards .card { gap: 13px; min-height: 184px; }
-.settings-cards .card[hidden] { display: none; }
+.settings-cards .card[hidden], .maintenance-card [hidden] { display: none; }
+.maintenance-card { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.maintenance-card details { font-size: 13px; }
+.maintenance-card summary { cursor: pointer; }
+#update-notes { max-height: 12em; overflow-y: auto; margin-top: 8px; white-space: pre-wrap; }
 .transcript-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 #llm-result { width: 100%; min-height: 180px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-input); }
 

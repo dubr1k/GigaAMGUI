@@ -109,3 +109,14 @@ def test_rebuild_order_and_format():
     for value in ("3.4", "3.4.1/../", "v3.4.0", "3.4.0-22"):
         with pytest.raises(UpdateError):
             version_key(value)
+
+
+def test_rust_liquid_uses_same_release_key():
+    from pathlib import Path
+
+    from src.services.updates.catalog import PUBLIC_KEY
+
+    expected = serialization.load_pem_public_key(PUBLIC_KEY.read_bytes()).public_bytes(
+        serialization.Encoding.DER, serialization.PublicFormat.PKCS1)
+    actual = Path(__file__).resolve().parents[1] / "desktop/src-tauri/src/updater/release.der"
+    assert actual.read_bytes() == expected

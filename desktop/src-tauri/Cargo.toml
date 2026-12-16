@@ -11,6 +11,8 @@ serde_json = "1"
 url = "2"
 
 [dependencies]
+base64 = "0.22.1"
+ring = "0.17.14"
 gigastt-core = { version = "=2.22.0", default-features = false, features = ["net", "file-decode", "diarization"] }
 cpal = "0.15.3"
 rtrb = "0.3.2"
