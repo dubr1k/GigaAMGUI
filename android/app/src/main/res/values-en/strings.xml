@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GigaAM GUI</string>
+    <string name="model_russian">Russian</string>
+    <string name="model_bilingual">Russian and English</string>
+    <string name="model_multi">21 languages, no punctuation</string>
+    <string name="model_multi_v2">21 languages with punctuation</string>
+    <string name="model_folder">Folder</string>
+    <string name="model_folder_title">Model folder</string>
+    <string name="model_folder_hint">Used for downloads and recognition. Existing files stay in place. Switch back to use them again.</string>
+    <string name="model_internal">Internal app storage</string>
+    <string name="model_external">App folder on storage volume</string>
+    <string name="model_free">%1$s free</string>
+    <string name="model_apply">Select</string>
+    <string name="model_unavailable">Cannot write to the selected folder</string>
     <string name="empty_title">On-device speech transcription</string>
     <string name="empty_body">Pick an audio or video file. Transcription works offline after the model download. Recordings stay on your phone.</string>
     <string name="action_pick_file">Pick a file</string>

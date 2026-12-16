@@ -157,7 +157,7 @@ object ModelCatalog {
     val v3Ctc = AsrModelSpec(
         key = "v3_ctc",
         title = "GigaAM v3",
-        note = "Русский, CTC, ~225 МБ",
+        note = "Русский",
         kind = AsrModelKind.CTC,
         primary = v3Model,
         vocabulary = v3Vocabulary,
@@ -171,7 +171,7 @@ object ModelCatalog {
     val v3E2eRnnt = AsrModelSpec(
         key = "v3_e2e_rnnt",
         title = "GigaAM v3 RNN-T",
-        note = "Русский, RNN-T, ~226 МБ",
+        note = "Русский",
         kind = AsrModelKind.RNNT,
         primary = v3RnntEncoder,
         decoder = v3RnntDecoder,
@@ -183,7 +183,7 @@ object ModelCatalog {
     val multilingualCtc = AsrModelSpec(
         key = "multilingual_ctc",
         title = "GigaAM Multilingual",
-        note = "21 язык, CTC, без пунктуации, ~225 МБ",
+        note = "21 язык, без пунктуации",
         kind = AsrModelKind.CTC,
         primary = multilingualModel,
         vocabulary = multilingualVocabulary,
@@ -193,7 +193,7 @@ object ModelCatalog {
     val v4Rnnt = AsrModelSpec(
         key = "v4_rnnt",
         title = "GigaAM v4",
-        note = "Русский и английский, RNN-T, ~247 МБ",
+        note = "Русский и английский",
         kind = AsrModelKind.RNNT,
         primary = v4Encoder,
         advance = v4Advance,
@@ -207,7 +207,7 @@ object ModelCatalog {
     val multilingualV2Rnnt = AsrModelSpec(
         key = "multilingual_v2_rnnt",
         title = "GigaAM Multilingual v2",
-        note = "21 язык с пунктуацией, RNN-T, ~1,2 ГБ",
+        note = "21 язык с пунктуацией",
         kind = AsrModelKind.RNNT,
         primary = multilingualV2Encoder,
         advance = multilingualV2Advance,
@@ -247,7 +247,7 @@ object ModelCatalog {
     val tinyAsr = AsrModelSpec(
         key = "tinyasr",
         title = "TinyASR",
-        note = "RU/EN/UK, INT4, ~40 МБ, GPLv3",
+        note = "RU/EN/UK, GPLv3",
         kind = AsrModelKind.TINY_ASR,
         primary = tinyAsrWeights,
         extra = tinyAsrVad,

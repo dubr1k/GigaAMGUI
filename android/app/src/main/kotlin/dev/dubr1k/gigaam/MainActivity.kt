@@ -227,6 +227,11 @@ class MainActivity : ComponentActivity() {
                     if (modelsOpen) {
                         ModelsScreen(
                             state = models,
+                            onChangeDirectory = { directory ->
+                                if (!isTranscriptionActive() && recordingViewModel.state.value is RecordingState.Idle) {
+                                    modelsViewModel.changeDirectory(directory)
+                                }
+                            },
                             onDownload = modelsViewModel::download,
                             onRetry = modelsViewModel::refresh,
                             onSelect = modelsViewModel::select,
@@ -485,13 +490,14 @@ class MainActivity : ComponentActivity() {
         private val releaseWeights: () -> Unit,
     ) : ViewModelProvider.Factory {
         override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
-            val directory = File(activity.applicationContext.filesDir, "models")
             val context = activity.applicationContext
-            val verifier = ModelVerifier(directory)
+            val storage = dev.dubr1k.gigaam.models.ModelStorage(context)
+            val verifier = ModelVerifier(storage.selected())
             @Suppress("UNCHECKED_CAST")
             return ModelsViewModel(
                 verifier = verifier,
                 downloader = ModelDownloader(verifier),
+                storage = storage,
                 preferences = AsrModelPreferences(context),
                 diarization = DiarizationPreferences(context),
                 releaseWeights = releaseWeights,

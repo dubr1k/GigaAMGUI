@@ -40,9 +40,10 @@ data class JobModel(val spec: AsrModelSpec, val tinyLanguage: String? = null) {
  */
 class TranscriptionEngine(
     context: Context,
-    private val root: java.io.File,
+    root: java.io.File,
     /** Пути к моделям диаризации, если они на диске. */
     private val diarizationPaths: () -> Pair<String, String>? = { null },
+    private val currentRoot: () -> java.io.File = { root },
 ) : AutoCloseable {
 
     private val decoder = AudioImport(context)
@@ -88,7 +89,7 @@ class TranscriptionEngine(
      * файл по тишине и концам реплик, поэтому признаки ему не нужны.
      */
     private fun buildTiny(model: JobModel): TinyAsrEngine {
-        val models = ModelStore(root, model.spec)
+        val models = ModelStore(currentRoot(), model.spec)
         val missing = models.missing()
         if (missing.isNotEmpty()) {
             throw LocalizedError(
@@ -141,7 +142,7 @@ class TranscriptionEngine(
     private var tinyAsr: TinyAsrEngine? = null
 
     private fun buildPipeline(spec: AsrModelSpec): TranscriptionPipeline {
-        val models = ModelStore(root, spec)
+        val models = ModelStore(currentRoot(), spec)
         val missing = models.missing()
         if (missing.isNotEmpty()) {
             throw LocalizedError(
