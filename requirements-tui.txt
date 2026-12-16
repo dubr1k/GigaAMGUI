@@ -43,6 +43,8 @@ numpy>=1.26.0,<3
 psutil>=5.9.0
 requests>=2.32.0
 cryptography>=46,<52
+filelock>=3.20,<4
+certifi
 typing_extensions>=4.12.0
 
 # GigaAM is installed separately by each bootstrap with --no-build-isolation:
