@@ -11,8 +11,9 @@ def _ml_import_probe(modules):
     return all(m in modules for m in ("mlx", "gigaam_mlx"))
 
 
-def test_auto_selects_mlx_on_macos_arm64(monkeypatch):
+def test_auto_selects_mlx_on_macos_arm64():
     backend, reason = create_backend_from_config(
+        offline=False,
         requested_backend="auto",
         model_name="e2e_rnnt",
         model_revision="e2e_rnnt",
@@ -92,8 +93,9 @@ def test_auto_selects_pytorch_for_multilingual_model_on_macos():
     assert reason == "Модель multilingual_ctc недоступна в MLX; использован PyTorch backend"
 
 
-def test_auto_with_failed_mlx_probe_fallback_reason(monkeypatch):
+def test_auto_with_failed_mlx_probe_fallback_reason():
     backend, reason = create_backend_from_config(
+        offline=False,
         requested_backend="auto",
         model_name="e2e_rnnt",
         model_revision="e2e_rnnt",
