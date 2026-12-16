@@ -69,6 +69,7 @@ enum L10n {
         "Проверка ещё не выполнялась.": "No checks yet.",
         "Новых версий нет.": "You're up to date.",
         "Версия %@ пропущена.": "Version %@ skipped.",
+        "Установка версии %@ не завершилась. Повторите вручную.": "Installation of version %@ did not finish. Retry manually.",
         "Версия %@ установится при выходе. Приложение откроется снова.": "Version %@ will be installed when you quit. The app will reopen.",
         "Версия %@ готова к установке.": "Version %@ is ready to install.",
         "Доступна версия %@ · %@": "Version %@ available · %@",

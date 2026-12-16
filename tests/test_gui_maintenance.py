@@ -62,6 +62,17 @@ def test_install_failure_reenables_application_and_allows_later_quit(window, mon
     assert "Not enough disk space" in window.update_status_label.text()
 
 
+def test_rollback_allows_manual_retry_and_explains_why(window, monkeypatch):
+    monkeypatch.setattr(window._update_task, "start", lambda _: None)
+    window._update_result(dict(available=True, version="3.5.0", ready=True, can_install=True,
+                               mode="install", skipped=True, install_incomplete=True))
+    assert not window._try_update_on_quit()
+    assert not window.update_install_button.isHidden()
+    assert "не завершилась" in window.update_status_label.text()
+    window._toggle_language()
+    assert "did not finish" in window.update_status_label.text()
+
+
 def test_update_menu_selection_skip_and_language(window, monkeypatch):
     commands = []
     monkeypatch.setattr(window._update_task, "start", commands.append)

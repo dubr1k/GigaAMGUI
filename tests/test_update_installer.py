@@ -50,6 +50,35 @@ def test_actual_swap_waits_for_exit_and_rolls_back_if_no_start_ack(tmp_path, bro
     assert not list(home.glob(".gigaam-update-*"))
 
 
+@pytest.mark.skipif(os.name == "nt", reason="POSIX")
+def test_stalled_app_rolls_back_with_its_offline_models(tmp_path, monkeypatch):
+    from src.services.updates import handoff
+
+    monkeypatch.setattr(handoff, "STARTUP_TIMEOUT", 1, raising=False)
+    app = tmp_path / "GigaAMLiquid.app"
+    models = app / "Contents/Resources/models/hf"
+    models.mkdir(parents=True)
+    (models / "marker").write_text("offline")
+    (app / "run").write_text("#!/bin/sh\nexit 0\n")
+    (app / "run").chmod(0o755)
+    stage = tmp_path / ".gigaam-update-fixture"
+    (stage / "new").mkdir(parents=True)
+    (stage / "new/run").write_text("#!/bin/sh\nexec /bin/sleep 10\n")
+    (stage / "new/run").chmod(0o755)
+    sidecar = tmp_path / "GigaAMLiquid.models"
+    with subprocess.Popen([sys.executable, "-c", "pass"]) as exited:
+        exited.wait()
+    job = handoff.start(app, stage, exited.pid, "/run", str(sidecar))
+    try:
+        assert job.wait(timeout=6) == 1
+    finally:
+        if job.poll() is None:
+            job.wait(timeout=12)
+    assert (models / "marker").read_text() == "offline"
+    assert (app / "run").read_text().endswith("exit 0\n")
+    assert not sidecar.exists() and not stage.exists()
+
+
 def test_installer_rechecks_integrity_and_platform_before_any_changes(tmp_path):
     from src.services.updates.install import Installation, launch
 

@@ -56,17 +56,22 @@ class UpdateService:
             "current": self.app.version, "offline": self.app.offline, "can_install": self.app.path is not None,
             "mode": prefs["mode"], "checked_at": prefs.get("checked_at", 0), "latest": prefs.get("latest", ""),
             "available": False, "ready": False, "skipped": False, "version": "", "size": 0, "notes": "",
+            "install_incomplete": False,
         }
         try:
             offer = self._offer()
             if offer.asset:
                 item = offer.asset
+                incomplete = prefs.get("pending_install") == item.version
                 result.update(available=True, version=item.version, size=item.size, notes=offer.notes,
-                              skipped=prefs.get("skipped") == item.version,
+                              skipped=incomplete or prefs.get("skipped") == item.version,
+                              install_incomplete=incomplete,
                               ready=github.matches(github.cached_path(item, self.cache), item))
             else:
                 # После первого успешного запуска оставляем только настройки.
                 self._forget()
+                if prefs.get("pending_install"):
+                    self._update(pending_install="")
         except (OSError, UpdateError):
             pass
         return result
@@ -124,12 +129,20 @@ class UpdateService:
             raise UpdateError("Сборка из исходников / Source installation")
         item = self._selected(version)
         github.download(item, self.cache, **transfer)
-        self._update(skipped="")
+        self._update(skipped="", pending_install="")
         return self.status()
 
     def install(self, version: str, owner: int):
         item = self._selected(version)
-        return install.launch(self.app, item, github.cached_path(item, self.cache), owner)
+        # Если при следующем открытии та же версия всё ещё новее установленной,
+        # замена не завершилась. Не повторяем её на каждом выходе из приложения.
+        prior = self._prefs().get("pending_install", "")
+        self._update(pending_install=item.version)
+        try:
+            return install.launch(self.app, item, github.cached_path(item, self.cache), owner)
+        except Exception:
+            self._update(pending_install=prior)
+            raise
 
 
 def run_update(product: str, request: dict, emit, *, owner: int, cancelled=lambda: False) -> dict:

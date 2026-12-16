@@ -13,7 +13,8 @@ struct UpdateState {
     var canInstall: Bool { data["can_install"] as? Bool == true }
     var available: Bool { data["available"] as? Bool == true && !version.isEmpty }
     var ready: Bool { available && data["ready"] as? Bool == true }
-    var skipped: Bool { data["skipped"] as? Bool == true }
+    var installIncomplete: Bool { available && data["install_incomplete"] as? Bool == true }
+    var skipped: Bool { installIncomplete || data["skipped"] as? Bool == true }
     var installOnQuit: Bool { ready && !skipped && canInstall && mode == "install" }
 
     static func acknowledge(token: String, bundle: URL) {

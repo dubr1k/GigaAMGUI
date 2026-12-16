@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+STARTUP_TIMEOUT = 180
+
 # Все пути приходят отдельными аргументами. Имя из сети в команду не подставляется.
 # Держим прежний экземпляр лишь до первого успешного открытия окна.
 _POSIX = r"""
@@ -16,6 +18,7 @@ stage=$2
 owner=$3
 bin=$4
 sidecar=$5
+startup_ticks=$(($6 * 4))
 test -d "$stage"
 test -e "$stage/new"
 cd /
@@ -46,8 +49,22 @@ mv "$stage/new" "$dest" || rollback
 export GIGAAM_UPDATE_STAGE="${stage##*/}"
 PATH="$original_path" "$dest$bin" >/dev/null 2>&1 &
 child=$!
+ticks=0
 while [ ! -f "$stage/started" ]; do
     kill -0 "$child" 2>/dev/null || break
+    ticks=$((ticks+1))
+    if [ "$ticks" -gt "$startup_ticks" ]; then
+        # Останавливаем только запущенный нами процесс, не открывший окно.
+        kill -TERM "$child" 2>/dev/null || break
+        remaining=20
+        while kill -0 "$child" 2>/dev/null && [ "$remaining" -gt 0 ]; do
+            sleep 0.25
+            remaining=$((remaining-1))
+        done
+        if kill -0 "$child" 2>/dev/null; then kill -KILL "$child" 2>/dev/null || true; fi
+        wait "$child" 2>/dev/null || true
+        rollback
+    fi
     sleep 0.25
 done
 if [ ! -f "$stage/started" ]; then rollback; fi
@@ -78,7 +95,16 @@ try {
     [IO.File]::Move($new, $dest)
     $env:GIGAAM_UPDATE_STAGE = [IO.Path]::GetFileName($stage)
     $child = Start-Process -FilePath $dest -PassThru
-    while (-not $child.HasExited -and -not [IO.File]::Exists($ready)) { Start-Sleep -Milliseconds 250 }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $child.HasExited -and -not [IO.File]::Exists($ready)) {
+        if ($timer.Elapsed.TotalSeconds -ge [int]$env:GIGAAM_SWAP_TIMEOUT) {
+            # В onefile за загрузчиком PyInstaller остаётся дочернее приложение.
+            & "$env:SystemRoot\System32\taskkill.exe" /PID $child.Id /T /F | Out-Null
+            if (-not $child.WaitForExit(10000)) { exit 2 }
+            throw 'Startup timed out'
+        }
+        Start-Sleep -Milliseconds 250
+    }
     if (-not [IO.File]::Exists($ready)) { throw 'No startup confirmation' }
 } catch {
     $env:GIGAAM_UPDATE_STAGE = $null
@@ -115,14 +141,16 @@ def start(destination: Path, stage: Path, owner: int, binary: str = "", sidecar:
 
     flags = 0
     if os.name == "nt":
-        env.update(GIGAAM_SWAP_DEST=str(destination), GIGAAM_SWAP_DIR=str(stage), GIGAAM_SWAP_PID=str(owner))
+        env.update(GIGAAM_SWAP_DEST=str(destination), GIGAAM_SWAP_DIR=str(stage), GIGAAM_SWAP_PID=str(owner),
+                   GIGAAM_SWAP_TIMEOUT=str(STARTUP_TIMEOUT))
         powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
         args = [str(powershell), "-NoProfile", "-NonInteractive", "-Command", _WINDOWS]
         flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
         env["original_path"] = env.get("PATH", os.defpath)
         env["PATH"] = "/usr/bin:/bin:/usr/sbin:/sbin"
-        args = ["/bin/sh", "-c", _POSIX, "gigaam-update", str(destination), str(stage), str(owner), binary, sidecar]
+        args = ["/bin/sh", "-c", _POSIX, "gigaam-update", str(destination), str(stage), str(owner),
+                binary, sidecar, str(STARTUP_TIMEOUT)]
     return subprocess.Popen(args, cwd=destination.parent, env=env, stdin=subprocess.DEVNULL,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
                             start_new_session=os.name != "nt", creationflags=flags)

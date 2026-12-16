@@ -120,6 +120,9 @@ extension AppController {
         guard state.available else {
             return L10n.text(state.checked == 0 ? "Проверка ещё не выполнялась." : "Новых версий нет.")
         }
+        if state.installIncomplete {
+            return L10n.format("Установка версии %@ не завершилась. Повторите вручную.", state.version)
+        }
         if state.skipped { return L10n.format("Версия %@ пропущена.", state.version) }
         if state.installOnQuit && !updates.failedInstall { return L10n.format("Версия %@ установится при выходе. Приложение откроется снова.", state.version) }
         if state.ready { return L10n.format("Версия %@ готова к установке.", state.version) }

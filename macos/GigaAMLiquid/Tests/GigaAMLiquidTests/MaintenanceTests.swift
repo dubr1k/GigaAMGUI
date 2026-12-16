@@ -99,6 +99,9 @@ import Testing
     }
 
     @Test func onlyConfirmedAutoInstallCanRunOnQuit() {
+        let rolledBack = UpdateState(["version": "3.4.0", "mode": "install", "available": true,
+                                      "can_install": true, "ready": true, "install_incomplete": true])
+        #expect(!rolledBack.installOnQuit)
         var result: [String: Any] = ["version": "3.4.0", "mode": "install", "available": true,
                                      "can_install": true, "ready": true, "skipped": false]
         #expect(UpdateState(result).installOnQuit)

@@ -143,7 +143,8 @@ class MaintenanceMixin:
             return True
         state = self._update_state
         if (state.get("mode") == "install" and state.get("can_install") and state.get("available")
-                and state.get("ready") and not state.get("skipped") and not self._install_failed
+                and state.get("ready") and not state.get("skipped") and not state.get("install_incomplete")
+                and not self._install_failed
                 and not self._busy_items() and not self._update_task.command):
             self._install_update()
             return True
@@ -243,6 +244,11 @@ class MaintenanceMixin:
             text = self._t("Проверка…", "Checking…")
         elif self._update_error_text:
             text = self._maintenance_error(self._update_error_text)
+        elif available and state.get("install_incomplete"):
+            text = self._t(
+                "Установка версии {} не завершилась. Повторите вручную.",
+                "Installation of version {} did not finish. Retry manually.",
+            ).format(state["version"])
         elif available:
             label = self._t("Доступна версия", "Version available")
             if state.get("skipped"):

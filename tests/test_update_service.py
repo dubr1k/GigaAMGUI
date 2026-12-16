@@ -94,6 +94,34 @@ def test_cached_offer_does_not_survive_modified_signature_or_install(tmp_path, s
     assert not after.status()["available"]
 
 
+def test_failed_relaunch_disables_automatic_retry_only_for_that_release(tmp_path, signed, monkeypatch):
+    from src.services.updates import github, install
+    from src.services.updates.service import UpdateService
+
+    app = application(tmp_path)
+    offer = github.from_signed(signed, app.target, app.version)
+    monkeypatch.setattr(github, "check", lambda *_: offer)
+    service = UpdateService(app, tmp_path)
+    service.set_mode("install")
+    service.check()
+    cached = github.cached_path(offer.asset, service.cache)
+    cached.parent.mkdir(parents=True)
+    cached.write_bytes(b"release")
+    launches = []
+    monkeypatch.setattr(install, "launch", lambda *args: launches.append(args))
+    service.install("3.4.0", os.getpid())
+    # Установщик вернулся к старому приложению. Предложение остаётся для ручного повтора.
+    retry = UpdateService(app, tmp_path)
+    state = retry.check()
+    assert state["install_incomplete"] and state["skipped"] and state["ready"]
+    assert state["mode"] == "install"
+    retry.install("3.4.0", os.getpid())
+    assert len(launches) == 2
+    upgraded = UpdateService(Installation(app.target, "3.4.0", app.path), tmp_path)
+    assert not upgraded.status()["install_incomplete"]
+    assert not cached.exists()
+
+
 def test_background_check_never_downloads_without_permission(tmp_path, signed, monkeypatch):
     from src.services.updates import github
     from src.services.updates.service import UpdateService
