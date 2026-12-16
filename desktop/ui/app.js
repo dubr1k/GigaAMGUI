@@ -1,6 +1,7 @@
 import { setupHistory } from "./history.js";
 import { setupApiDocumentation } from "./api-docs.js";
 import { setupUpdates } from "./updates.js";
+import { setupModelLibrary } from "./model-library.js";
 import { setupModelSelectors } from "./model-cache.js";
 import { setupDiarizationControls } from "./diarization-models.js";
 
@@ -111,6 +112,7 @@ function showToast(message) {
 
 function showPage(pageId) {
   if (!pages.has(pageId)) return;
+  document.querySelector("#toast").classList.remove("visible");
   document.querySelectorAll(".page").forEach((page) => {
     const isActive = page.dataset.page === pageId;
     page.hidden = !isActive;
@@ -449,7 +451,7 @@ function setupProcessing() {
         if (!activeJobCancelRequested) cancel.disabled = false;
         if (!modelStatusRefreshed && (payload.stage === "loading_model" || payload.stage === "transcribing")) {
           modelStatusRefreshed = true;
-          void modelSelectors.refresh();
+          void library.refresh();
         }
         status.textContent = payload.message || payload.stage;
         const pendingCompletion = payload.stage !== "completed" && Number.isFinite(payload.percent) && payload.percent >= 100;
@@ -489,7 +491,7 @@ function setupProcessing() {
       activeJobCancelRequested = false;
       cancel.disabled = true;
       renderSelectedFiles();
-      void modelSelectors.refresh();
+      void library.refresh();
     }
   });
   document.querySelector("#copy-result").addEventListener("click", () => copyText(currentTranscript, "Текст скопирован."));
@@ -521,7 +523,7 @@ function setupLive() {
     document.querySelector("#live-llm").disabled = !text.textContent;
     session = null;
     if (unlisten) { unlisten(); unlisten = null; }
-    void modelSelectors.refresh();
+    void library.refresh();
   }
   start.addEventListener("click", async () => {
     if (session) return;
@@ -739,7 +741,10 @@ const modelSelectors = setupModelSelectors({
   invoke: window.__TAURI__ ? (command) => desktop().core.invoke(command) : null,
   showToast,
 });
-void modelSelectors.refresh();
+const library = setupModelLibrary({
+  document, showToast, invoke: window.__TAURI__?.core.invoke, refresh: modelSelectors.refresh,
+});
+void library.refresh();
 setupNavigation();
 setupProcessing();
 setupLive();

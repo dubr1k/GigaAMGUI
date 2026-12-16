@@ -234,6 +234,19 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
                     </div>
                   </article>
                   <article class="card" data-settings-panel="general interface"><h2>Оформление</h2><label class="field"><span>Тема</span><select data-setting="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label class="switch-row"><input data-setting="liquidGlass" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Liquid Glass</span></label><label class="switch-row"><input data-setting="animations" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Анимации</span></label></article>
+                  <article class="card maintenance-card" data-settings-panel="models paths" hidden>
+                    <div class="card-title-row"><h2>Локальные модели</h2><button class="button" type="button" id="library-reload">Обновить список</button></div>
+                    <label class="field"><span>Модель для скачивания</span><select id="library-select"></select></label>
+                    <div class="field"><span>Папка моделей</span><p id="library-path"></p></div>
+                    <p class="muted">Выбранная папка общая для приложений GigaAM. Прежние файлы останутся на месте.</p>
+                    <p role="status" id="library-status"></p>
+                    <progress id="library-progress" aria-label="Загрузка модели" hidden></progress>
+                    <div class="action-row">
+                      <button type="button" class="button button-dark" id="library-download">Скачать модель</button>
+                      <button type="button" class="button" id="library-choose">Выбрать папку…</button>
+                      <button type="button" class="button" id="library-cancel" hidden>Отменить</button>
+                    </div>
+                  </article>
                   <article class="card" data-settings-panel="general models processing"><h2>Распознавание</h2><p class="muted">Модель и диаризация выбираются на странице обработки. Вычисления выполняются на CPU.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>
                   <article class="card" data-settings-panel="general llm"><h2>LLM</h2><p class="muted">Провайдер, модель и параметры агентов настраиваются на странице LLM.</p><button class="button" type="button" data-page-target="llm">Открыть LLM</button></article>
                   <article class="card" data-settings-panel="diarization experimental" hidden><h2>Диаризация</h2><p class="muted">Включите разделение говорящих и выберите доступную модель на странице обработки. Community-1 экспериментальна и доступна в Windows и Linux.</p><button class="button" type="button" data-page-target="processing">Открыть обработку</button></article>

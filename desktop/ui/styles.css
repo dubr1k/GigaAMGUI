@@ -351,7 +351,9 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
   .page { width: min(878px, 100%); }
   .result-main-card, .result-side-card, .api-grid > .card, .llm-grid > .card { min-height: 0; }
   .live-top-grid > .card { min-height: 0; }
-  .settings-nav { min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); display: grid; }
+  .settings-nav { min-height: 0; flex-flow: row wrap; gap: 6px; padding: 12px; }
+  .settings-nav button { width: auto; min-height: 32px; padding: 6px 12px; }
+  .settings-tabs { display: none; }
 }
 
 :root[data-reduced-glass="true"] .glass-surface {
@@ -387,7 +389,6 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
   .main-scroll { overflow: visible; padding: 14px 12px 24px; }
   h1 { font-size: 25px; }
   .processing-grid, .live-top-grid, .llm-grid, .api-grid, .result-grid, .settings-layout, .settings-cards { grid-template-columns: 1fr; }
-  .settings-tabs { display: none; }
   .card-title-row { align-items: stretch; flex-direction: column; }
   .small-search { width: 100%; }
   .history-head { grid-template-columns: minmax(0, 1fr) 90px; }

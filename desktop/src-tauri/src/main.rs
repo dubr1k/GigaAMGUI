@@ -14,6 +14,7 @@ mod asr_zapformer_stream;
 mod llm;
 mod live;
 mod media_import;
+mod model_storage;
 mod updater;
 
 #[cfg(target_os = "windows")]
@@ -61,6 +62,8 @@ fn main() {
             updater::app_update,
             updater::cancel_update,
             asr::list_models,
+            asr::model_storage,
+            asr::download_model,
             asr::default_diarization_model,
             asr::available_diarization_models,
             asr::transcribe,
