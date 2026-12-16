@@ -7,6 +7,7 @@ from src import data_paths
 
 _MANAGED_ENV = (
     "GIGAAM_DATA_DIR",
+    "GIGAAM_MODELS_DIR",
     "GIGAAM_DATA_DIR_RECOVERY_REQUIRED",
     "GIGAAM_RUNTIME_DIR",
     "GIGAAM_PYTORCH_MODEL_DIR",
@@ -187,6 +188,41 @@ def test_default_choice_is_persisted_without_forcing_a_custom_directory(tmp_path
 
     assert data_paths.has_data_dir_selection(locator_path=locator) is True
     assert data_paths.load_data_dir_selection(locator_path=locator) is None
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_choose_weights_alone_preserves_runtime_and_does_not_copy(tmp_path, existing):
+    from src.utils import tinyasr_assets
+
+    locator, previous, models = tmp_path / "locator.json", tmp_path / "data", tmp_path / "SSD весов"
+    if existing:
+        data_paths.save_data_dir_selection(previous, locator_path=locator)
+        (previous / "models" / "old").write_bytes(b"old")
+    data_paths.save_models_dir_selection(models, locator_path=locator)
+    assert data_paths.load_models_dir_selection(locator_path=locator) == str(models)
+    assert data_paths.load_data_dir_selection(locator_path=locator) == (str(previous) if existing else None)
+    data_paths.bootstrap_data_dir(["app"], locator_path=locator)
+    assert os.environ.get("GIGAAM_RUNTIME_DIR") == (str(previous / "runtimes") if existing else None)
+    assert os.environ["GIGAAM_MODELS_DIR"] == str(models)
+    assert os.environ["GIGAAM_PYTORCH_MODEL_DIR"] == str(models / "gigaam")
+    assert os.environ["ONNX_MODEL_DIR"] == str(models / "onnx")
+    assert os.environ["HF_HUB_CACHE"] == str(models / "huggingface" / "hub")
+    assert tinyasr_assets.model_dir().parent == models / "tinyasr"
+    assert not (models / "models").exists()
+    if existing:
+        assert (previous / "models" / "old").read_bytes() == b"old"
+        assert not (models / "old").exists()
+    data_paths.bootstrap_data_dir(["app", "--data-dir", str(tmp_path / "cmd")], locator_path=locator)
+    assert tinyasr_assets.model_dir().parent == tmp_path / "cmd" / "models" / "tinyasr"
+
+
+def test_invalid_weights_directory_does_not_replace_selection(tmp_path):
+    locator, models, file = tmp_path / "locator.json", tmp_path / "SSD", tmp_path / "file"
+    data_paths.save_models_dir_selection(models, locator_path=locator)
+    file.touch()
+    with pytest.raises(OSError):
+        data_paths.save_models_dir_selection(file, locator_path=locator)
+    assert data_paths.load_models_dir_selection(locator_path=locator) == str(models)
 
 
 def test_missing_value_after_data_dir_is_rejected():

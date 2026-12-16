@@ -28,7 +28,7 @@ ASSETS = (
 
 def model_dir() -> Path:
     root = Path(os.environ.get("GIGAAM_DATA_DIR") or user_config_dir())
-    return root / "models" / "tinyasr" / REVISION
+    return Path(os.environ.get("GIGAAM_MODELS_DIR") or root / "models") / "tinyasr" / REVISION
 
 
 def _valid(path: Path, size: int, digest: str) -> bool:
