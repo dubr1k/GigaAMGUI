@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">GigaAM GUI</string>
     <string name="empty_title">Расшифровка речи на устройстве</string>
-    <string name="empty_body">Выберите аудио или видео — запись останется на телефоне. Работает офлайн, кроме первой загрузки моделей.</string>
+    <string name="empty_body">Выберите аудио или видео. После скачивания модели распознавание работает офлайн. Запись остаётся на телефоне.</string>
     <string name="action_pick_file">Выбрать файл</string>
     <string name="action_cancel">Отменить</string>
     <string name="action_copy">Копировать текст</string>
@@ -69,7 +69,7 @@
     <string name="format_markdown">Markdown</string>
     <string name="format_srt">Субтитры SRT</string>
     <string name="format_vtt">Субтитры VTT</string>
-    <string name="appearance_title">Оформление</string>
+    <string name="appearance_title">Настройки</string>
     <string name="appearance_hint">Акцентный цвет кнопок, таймкодов и выделений</string>
     <string name="appearance_dynamic">Цвета системы</string>
     <string name="appearance_dynamic_hint">Взять палитру из обоев (Android 12+)</string>

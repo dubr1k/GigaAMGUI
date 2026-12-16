@@ -10,13 +10,14 @@ android {
     compileSdk = 36
     ndkVersion = "27.3.13750724"
     sourceSets["main"].assets.directories.add("../../licenses")
+    sourceSets["main"].assets.directories.add("../../src/services/updates/keys")
 
     defaultConfig {
         applicationId = "dev.dubr1k.gigaam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3080000
-        versionName = "3.8.0"
+        versionCode = 3080100
+        versionName = "3.8.1"
     }
 
     splits {

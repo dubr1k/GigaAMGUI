@@ -144,6 +144,17 @@ class MainActivity : ComponentActivity() {
                     val handoff by giga.savedAudio.collectAsStateWithLifecycle()
                     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
                     val resumed = lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
+                    val updates = giga.updates
+                    val showUpdates by updates.visible.collectAsStateWithLifecycle()
+                    val updateBusy = !ready || active != null || recovery != null ||
+                        recording !is RecordingState.Idle || models is ModelsState.Downloading ||
+                        transcriptionViewModel.running || cancelling
+                    LaunchedEffect(resumed, updateBusy) {
+                        if (resumed && !updateBusy) updates.checkNow(background = true)
+                    }
+                    if (showUpdates) {
+                        dev.dubr1k.gigaam.ui.UpdateDialog(updates, updateBusy)
+                    }
                     var requestingNotice by remember { mutableStateOf(false) }
                     val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
                         requestingNotice = false
@@ -423,6 +434,7 @@ class MainActivity : ComponentActivity() {
                         onCloseRecord = transcriptionViewModel::closeRecord,
                         onReset = transcriptionViewModel::reset,
                         versionName = versionName,
+                        onUpdates = { updates.visible.value = true },
                         accent = accent,
                         dynamicColor = dynamicColor,
                         dynamicAvailable = dynamicAvailable,

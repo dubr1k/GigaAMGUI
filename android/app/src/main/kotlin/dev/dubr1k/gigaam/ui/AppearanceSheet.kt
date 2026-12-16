@@ -50,6 +50,7 @@ fun AppearanceSheet(
     dynamicAvailable: Boolean,
     streaming: Boolean,
     versionName: String = "",
+    onUpdates: () -> Unit = {},
     onAccentChange: (AccentPalette?) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
     onStreamingChange: (Boolean) -> Unit,
@@ -162,6 +163,10 @@ fun AppearanceSheet(
             // Номер сборки в интерфейсе: без него нельзя отличить новый APK от
             // старого, а жалоба «ничего не изменилось» оказывается про установку.
             if (versionName.isNotBlank()) {
+                HorizontalDivider()
+                androidx.compose.material3.TextButton(
+                    onClick = onUpdates, modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.updates_title)) }
                 Text(
                     text = stringResource(R.string.version_label, versionName),
                     style = MaterialTheme.typography.labelSmall,

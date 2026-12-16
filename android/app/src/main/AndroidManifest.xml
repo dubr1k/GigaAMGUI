@@ -4,8 +4,9 @@
     <!-- Диктофон: запись речи прямо в приложении. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Единственная сетевая операция — первая загрузка весов. -->
+    <!-- Модели и проверка обновлений по выбору пользователя. Установка только через системный диалог. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />

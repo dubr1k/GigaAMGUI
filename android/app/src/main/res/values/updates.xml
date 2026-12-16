@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates_title">Обновления приложения</string>
+    <string name="updates_check">Проверить обновления</string>
+    <string name="updates_checking">Проверяем GitHub…</string>
+    <string name="updates_current">Установлена актуальная версия.</string>
+    <string name="updates_download">Скачать APK</string>
+    <string name="updates_install">Установить</string>
+    <string name="updates_skip">Пропустить эту версию</string>
+    <string name="updates_close">Закрыть</string>
+    <string name="updates_ready">APK проверен. Подтвердите установку в Android.</string>
+    <string name="updates_permission">Разрешите установку из этого источника в настройках Android. Затем нажмите «Установить» ещё раз.</string>
+    <string name="updates_invalid">Не удалось проверить выпуск, целостность APK или подпись приложения. Установка остановлена.</string>
+    <string name="updates_busy">Завершите запись, обработку и загрузки перед установкой.</string>
+    <string name="updates_network">Не удалось загрузить данные с GitHub. Проверьте сеть и свободное место.</string>
+    <string name="updates_unpublished">На GitHub пока нет подписанного пакета для обновления.</string>
+    <string name="updates_no_installer">Не удалось открыть системный установщик.</string>
+    <string name="updates_verifying">Проверяем пакет…</string>
+    <string name="updates_cancelled">Загрузка отменена.</string>
+    <string name="updates_auto">Проверять GitHub раз в день при открытии</string>
+    <string name="updates_autodownload">Скачивать APK автоматически, включая мобильную сеть</string>
+    <string name="updates_found">Доступна версия %1$s · %2$s</string>
+    <string name="updates_intro">Установлена %1$s · GitHub Releases</string>
+</resources>

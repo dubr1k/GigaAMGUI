@@ -144,7 +144,7 @@ Linux, приложение на PyQt, командная строка, REST API
 | macOS, Intel | `GigaAMTranscriber-macos-x86_64-app-offline-<версия>.zip` (только офлайн, ONNX + CoreML, macOS 13+) |
 | Windows x64 | `GigaAMTranscriber-windows-x64.exe` или `…-offline.zip` |
 | Linux x64 | `GigaAMTranscriber-linux-x64` или `…-offline.zip` |
-| Android 9 и новее | `GigaAM-3.8.0-arm64-v8a.apk` для большинства телефонов, `GigaAM-3.8.0-universal.apk` при сомнениях |
+| Android 9 и новее | `GigaAM-3.8.1-arm64-v8a.apk` для большинства телефонов, `GigaAM-3.8.1-universal.apk` при сомнениях |
 
 **Android.** Установите один APK. Отдельные варианты для `armeabi-v7a`, `x86`
 и `x86_64` занимают меньше места, чем универсальный. Скачайте нужные модели

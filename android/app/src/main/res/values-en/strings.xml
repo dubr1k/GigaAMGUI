@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">GigaAM GUI</string>
     <string name="empty_title">On-device speech transcription</string>
-    <string name="empty_body">Pick an audio or video file — the recording stays on the phone. Works offline except for the first model download.</string>
+    <string name="empty_body">Pick an audio or video file. Transcription works offline after the model download. Recordings stay on your phone.</string>
     <string name="action_pick_file">Pick a file</string>
     <string name="action_cancel">Cancel</string>
     <string name="action_copy">Copy text</string>
@@ -69,7 +69,7 @@
     <string name="queue_failed">Failed: %1$s</string>
     <string name="queue_partial_hint">Text will appear as it is recognized</string>
     <string name="action_pick_files">Choose files</string>
-    <string name="appearance_title">Appearance</string>
+    <string name="appearance_title">Settings</string>
     <string name="appearance_hint">Accent colour for buttons, timecodes and highlights</string>
     <string name="appearance_dynamic">System colours</string>
     <string name="appearance_dynamic_hint">Use the wallpaper palette (Android 12+)</string>
