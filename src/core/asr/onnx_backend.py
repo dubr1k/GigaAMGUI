@@ -32,7 +32,7 @@ from .types import (
     TranscriptionWord,
     normalize_window_audio,
 )
-from .vad import VadSegmenter
+from .vad import VadSegmenter, vad_for_model
 
 
 class OnnxBackend:
@@ -74,7 +74,7 @@ class OnnxBackend:
         self._available_provider_probe = available_provider_probe or (
             lambda: available_onnx_providers(self.requested_provider)
         )
-        self._vad_segmenter_factory = vad_segmenter_factory or OnnxVadSegmenter
+        self._vad_segmenter_factory = vad_segmenter_factory or vad_for_model(OnnxVadSegmenter, self.model_revision)
         self._vad_segmenter: VadSegmenter | None = None
         self._vad_failure = VadFailureMemo()
         self._logger: Callable[[str], None] | None = None

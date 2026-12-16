@@ -20,7 +20,7 @@ from .longform import VadSegmenterCache, assemble_segments, call_logger, pyannot
 from .mlx_models import MULTILINGUAL_REPO, ZAPFORMER_MLX, download_multilingual_snapshot, multilingual_snapshot
 from .token_timestamps import tokens_to_words
 from .types import BackendCapabilities, TranscriptionSegment, normalize_window_audio
-from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device
+from .vad import PyannoteVadSegmenter, VadSegmenter, VadUnavailableError, resolve_vad_device, vad_for_model
 
 # У всех поддерживаемых RNNT один кадр энкодера соответствует четырём кадрам mel.
 _ENCODER_SUBSAMPLING = 4
@@ -59,7 +59,7 @@ class MLXBackend:
         self.device = "mps"
         self._lock = threading.Lock()
         self._gigaam_mlx = None
-        self._vad_cache = VadSegmenterCache(vad_segmenter_factory or PyannoteVadSegmenter)
+        self._vad_cache = VadSegmenterCache(vad_segmenter_factory or vad_for_model(PyannoteVadSegmenter, revision))
         self.segmentation_strategy = segmentation_mode or ASR_SEGMENTATION_MODE
         if self.segmentation_strategy not in {"vad", "overlap_chunks", "fixed_chunks"}:
             raise ValueError(f"Неизвестный режим сегментации: {self.segmentation_strategy}")

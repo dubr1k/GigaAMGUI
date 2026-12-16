@@ -25,6 +25,9 @@
 - На Apple Silicon для GigaAM Multilingual v2 RNNT доступен MLX.
   Выберите модель `multilingual_v2_rnnt` и движок `mlx`.
 - Исправлена обработка длинных записей с Core ML в Multilingual v2 RNNT.
+- Если в записи меняется язык, оставьте включённым определение речи (VAD).
+  В этом режиме Multilingual v2 RNNT на ONNX и MLX распознаёт фразы после
+  паузы от полутора секунд отдельно от предыдущих.
 
 ## Android 3.8.1
 

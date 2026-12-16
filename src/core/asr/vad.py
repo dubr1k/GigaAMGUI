@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 from collections.abc import Callable, Iterable
+from functools import partial
 from typing import Protocol
 
 from ..devices import best_torch_device
@@ -37,6 +38,15 @@ class VadSegmenter(Protocol):
 
 class VadUnavailableError(RuntimeError):
     """The VAD model could not be initialized in the current runtime."""
+
+
+def vad_for_model(factory: Callable[..., VadSegmenter], model: str) -> Callable[..., VadSegmenter]:
+    # Multilingual v2 может пропустить следующую фразу на другом языке, если
+    # распознавать её вместе с предыдущей. Долгая пауза отделяет такие фразы,
+    # короткие паузы внутри предложения оставляем для контекста.
+    if model == "multilingual_v2_rnnt":
+        return partial(factory, split_pause_seconds=1.5)
+    return factory
 
 
 def resolve_vad_device(requested: str, *, torch_module=None) -> str:
@@ -84,10 +94,12 @@ class PyannoteVadSegmenter:
         token: str | None,
         device: str,
         pipeline_loader: Callable[..., VadPipeline] | None = None,
+        split_pause_seconds: float | None = None,
     ):
         self.token = token
         self.device = device
         self._pipeline_loader = pipeline_loader
+        self._split_pause_seconds = split_pause_seconds
         self._pipeline: VadPipeline | None = None
 
     @property
@@ -109,7 +121,9 @@ class PyannoteVadSegmenter:
         annotation = self.pipeline(audio_path)
         timeline = annotation.get_timeline().support()
         regions = [(segment.start, segment.end) for segment in timeline]
-        return merge_speech_regions(regions, audio_duration=audio_duration)
+        return merge_speech_regions(
+            regions, audio_duration=audio_duration, split_pause_seconds=self._split_pause_seconds,
+        )
 
 
 def merge_speech_regions(
@@ -120,6 +134,7 @@ def merge_speech_regions(
     min_duration: float = 15.0,
     strict_limit_duration: float = 30.0,
     new_chunk_threshold: float = 0.2,
+    split_pause_seconds: float | None = None,
 ) -> list[tuple[float, float]]:
     """Merge detected speech regions without inventing cuts inside speech.
 
@@ -161,6 +176,7 @@ def merge_speech_regions(
         should_flush = current_duration > new_chunk_threshold and (
             current_duration + (end - current_end) > max_duration
             or current_duration > min_duration
+            or (split_pause_seconds is not None and start - current_end >= split_pause_seconds)
         )
         if should_flush:
             append_boundary(current_start, current_end)

@@ -35,12 +35,14 @@ class OnnxVadSegmenter:
         model_dir: str | None = None,
         vad_factory: Callable[..., Any] | None = None,
         available_provider_probe: Callable[[], tuple[str, ...]] | None = None,
+        split_pause_seconds: float | None = None,
     ) -> None:
         self.model = model
         self.provider = provider
         self.quantization = quantization
         self.model_dir = model_dir
         self._vad_factory = vad_factory
+        self._split_pause_seconds = split_pause_seconds
         self._available_provider_probe = available_provider_probe or (
             lambda: available_onnx_providers(self.provider)
         )
@@ -114,7 +116,9 @@ class OnnxVadSegmenter:
                 (float(start) / sample_rate, float(end) / sample_rate)
                 for start, end in sample_segments
             ]
-            return merge_speech_regions(regions, audio_duration=audio_duration)
+            return merge_speech_regions(
+                regions, audio_duration=audio_duration, split_pause_seconds=self._split_pause_seconds,
+            )
         except VadUnavailableError:
             raise
         except Exception as exc:
