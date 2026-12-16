@@ -8,6 +8,8 @@
 #   scripts/install_liquid_local.sh                # rebuild worker + Swift, install
 #   SKIP_WORKER=1 scripts/install_liquid_local.sh  # reuse dist/GigaAMWorker.app
 #   NO_INSTALL=1 scripts/install_liquid_local.sh   # stop after the staged bundle
+#   SHARED_MODELS=1 NO_BACKUP=1 scripts/install_liquid_local.sh
+#     Reuse the TUI/GUI model directory. Replace the app without a copy in Trash.
 #
 # Models for the offline bundle come from MODELS_DIR, else the installed app,
 # else offline/models/hf, else scripts/build_offline_models.py downloads them.
@@ -18,7 +20,12 @@ cd "$ROOT"
 PYTHON="${PYTHON:-$ROOT/.venv/bin/python}"
 TARGET="${TARGET:-/Applications/GigaAMLiquid.app}"
 # Outside the repo: the checkout is a Syncthing folder, a 2 GB stage would sync.
-STAGE="${STAGE:-${TMPDIR:-/tmp}/gigaam-liquid-local}"
+STAGE="${STAGE:-$(mktemp -d "${TMPDIR:-/tmp}/gigaam-liquid-local.XXXXXXXX")}"
+SHARED_MODELS="${SHARED_MODELS:-0}"
+if [[ -L "$STAGE" || ( -d "$STAGE" && -n "$(ls -A "$STAGE")" ) ]]; then
+  echo "Для сборки нужна пустая временная папка: $STAGE" >&2
+  exit 1
+fi
 WORKER="$ROOT/dist/GigaAMWorker.app"
 
 VERSION=$(sed -n 's/^APP_VERSION = "\([^"]*\)"/\1/p' packaging/_spec_common.py)
@@ -49,24 +56,27 @@ swift build -c release --package-path macos/GigaAMLiquid
 EXECUTABLE="macos/GigaAMLiquid/.build/release/GigaAMLiquid"
 test -x "$EXECUTABLE"
 
-MODELS="${MODELS_DIR:-}"
-if [[ -z "$MODELS" ]]; then
-  for candidate in "$TARGET/Contents/Resources/models/hf" "$ROOT/offline/models/hf"; do
-    if [[ -d "$candidate" && -n "$(find "$candidate" -type f -print -quit)" ]]; then MODELS="$candidate"; break; fi
-  done
+if [[ "$SHARED_MODELS" == 1 ]]; then
+  echo "==> Shared model directory (no bundled weights)"
+else
+  MODELS="${MODELS_DIR:-}"
+  if [[ -z "$MODELS" ]]; then
+    for candidate in "$TARGET/Contents/Resources/models/hf" "$ROOT/offline/models/hf"; do
+      if [[ -d "$candidate" && -n "$(find "$candidate" -type f -print -quit)" ]]; then MODELS="$candidate"; break; fi
+    done
+  fi
+  if [[ -z "$MODELS" ]]; then
+    echo "==> Offline models (download)"
+    "$PYTHON" scripts/build_offline_models.py --output "$ROOT/offline/models/hf"
+    MODELS="$ROOT/offline/models/hf"
+  fi
+  echo "==> Models from $MODELS"
 fi
-if [[ -z "$MODELS" ]]; then
-  echo "==> Offline models (download)"
-  "$PYTHON" scripts/build_offline_models.py --output "$ROOT/offline/models/hf"
-  MODELS="$ROOT/offline/models/hf"
-fi
-echo "==> Models from $MODELS"
 
 echo "==> Assemble bundle"
 APP="$STAGE/GigaAMLiquid.app"
 RESOURCES="$APP/Contents/Resources"
-rm -rf "$STAGE"
-mkdir -p "$APP/Contents/MacOS" "$RESOURCES/models"
+mkdir -p "$APP/Contents/MacOS" "$RESOURCES"
 cp "$EXECUTABLE" "$APP/Contents/MacOS/GigaAMLiquid"
 chmod +x "$APP/Contents/MacOS/GigaAMLiquid"
 cp assets/icon-liquid.icns "$RESOURCES/GigaAMLiquid.icns"
@@ -92,8 +102,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 ditto "$WORKER" "$RESOURCES/GigaAMWorker.app"
-ditto "$MODELS" "$RESOURCES/models/hf"
-"$PYTHON" scripts/build_offline_models.py --tinyasr-only --output "$RESOURCES/models/hf"
+if [[ "$SHARED_MODELS" != 1 ]]; then
+  mkdir -p "$RESOURCES/models"
+  ditto "$MODELS" "$RESOURCES/models/hf"
+  "$PYTHON" scripts/build_offline_models.py --tinyasr-only --output "$RESOURCES/models/hf"
+fi
 
 COMPANION="$RESOURCES/GigaAMWorker.app/Contents/MacOS/GigaAMWorker"
 for key in GigaAMReleaseVersion CFBundleShortVersionString CFBundleVersion; do
@@ -109,16 +122,38 @@ test "$(lipo -archs "$COMPANION")" = "arm64"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 
-echo "==> Smoke: ping, file, live (clean HF cache, offline)"
+echo "==> Smoke: worker and local models"
 SMOKE="$STAGE/smoke"
 mkdir -p "$SMOKE"
 printf '{"type":"ping"}\n' | "$COMPANION" --native-worker > "$SMOKE/ping.jsonl"
 grep -q '"type": "pong"' "$SMOKE/ping.jsonl"
-HF_HOME="$SMOKE/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
-  "$PYTHON" scripts/native_worker_smoke.py "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/out"
-HF_HOME="$SMOKE/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
-  "$PYTHON" scripts/native_worker_smoke.py --live "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/live"
-PYTHON="$PYTHON" bash packaging/tinyasr/smoke.sh "$COMPANION" offline "$SMOKE/tinyasr"
+if [[ "$SHARED_MODELS" == 1 ]]; then
+  test ! -e "$RESOURCES/models"
+  printf '{"command":"model_list"}\n' | "$COMPANION" --maintenance > "$SMOKE/models.jsonl"
+  # Проверка не должна докачивать веса, даже если на этом Mac их пока нет.
+  MODEL=$("$PYTHON" -c '
+import json, sys
+local = {item["id"] for item in json.load(sys.stdin)["data"]["models"] if item["state"] == "local"}
+choices = ("onnx:v3_e2e_rnnt", "mlx:v3_e2e_rnnt", "onnx:multilingual_v2_rnnt", "mlx:multilingual_v2_rnnt")
+print(next((key for key in choices if key in local), ""))
+' < "$SMOKE/models.jsonl")
+  if [[ -n "$MODEL" ]]; then
+    for mode in batch live; do
+      set -- --backend "${MODEL%%:*}" --model "${MODEL#*:}"
+      if [[ "$mode" == live ]]; then set -- "$@" --live; fi
+      HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 "$PYTHON" scripts/native_worker_smoke.py "$@" \
+        "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/$mode"
+    done
+  else
+    echo "Нет подходящих локальных весов для проверки распознавания. Проверены worker и каталог моделей."
+  fi
+else
+  HF_HOME="$SMOKE/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+    "$PYTHON" scripts/native_worker_smoke.py "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/out"
+  HF_HOME="$SMOKE/hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+    "$PYTHON" scripts/native_worker_smoke.py --live "$COMPANION" tests/fixtures/liquid_smoke.wav "$SMOKE/live"
+  PYTHON="$PYTHON" bash packaging/tinyasr/smoke.sh "$COMPANION" offline "$SMOKE/tinyasr"
+fi
 rm -rf "$SMOKE"
 
 if [[ "${NO_INSTALL:-0}" == 1 ]]; then
@@ -127,12 +162,17 @@ if [[ "${NO_INSTALL:-0}" == 1 ]]; then
 fi
 
 echo "==> Install into $TARGET"
-osascript -e 'tell application id "ru.dubr1k.gigaam-liquid" to quit' >/dev/null 2>&1 || true
-if [[ -e "$TARGET" ]]; then
-  OLD=$(plist "$TARGET" GigaAMReleaseVersion 2>/dev/null || echo old)
-  mv "$TARGET" "$HOME/.Trash/GigaAMLiquid-$OLD-replaced-$(date +%Y%m%d-%H%M%S).app"
+if [[ "${NO_BACKUP:-0}" == 1 ]]; then
+  "$PYTHON" scripts/install_liquid_bundle.py "$APP" "$TARGET"
+else
+  osascript -e 'tell application id "ru.dubr1k.gigaam-liquid" to quit' >/dev/null 2>&1 || true
+  if [[ -e "$TARGET" ]]; then
+    OLD=$(plist "$TARGET" GigaAMReleaseVersion 2>/dev/null || echo old)
+    mv "$TARGET" "$HOME/.Trash/GigaAMLiquid-$OLD-replaced-$(date +%Y%m%d-%H%M%S).app"
+  fi
+  ditto "$APP" "$TARGET"
 fi
-ditto "$APP" "$TARGET"
 codesign --verify --deep --strict "$TARGET"
-rm -rf "$STAGE"
+rm -r "$APP"
+rmdir "$STAGE"
 echo "==> Installed GigaAM Liquid $(plist "$TARGET" GigaAMReleaseVersion) ($(plist "$TARGET" CFBundleVersion)), worker $(plist "$TARGET/Contents/Resources/GigaAMWorker.app" GigaAMReleaseVersion)"
