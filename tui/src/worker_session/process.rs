@@ -36,19 +36,22 @@ impl ProcessTree {
     pub fn terminate(&self, child: &mut Child) -> io::Result<()> {
         #[cfg(unix)]
         {
-            // This PGID belongs only to the child created above, never the terminal.
-            if unsafe { libc::killpg(self.pgid, libc::SIGKILL) } != 0 {
-                let mut error = io::Error::last_os_error();
-                // Darwin returns EPERM for a group containing only an unreaped zombie.
-                // Reap our own dead child, then retry: never swallow a genuine permission error.
-                if error.raw_os_error() == Some(libc::EPERM) && child.try_wait()?.is_some() {
-                    if unsafe { libc::killpg(self.pgid, libc::SIGKILL) } == 0 {
-                        return child.wait().map(|_| ());
-                    }
-                    error = io::Error::last_os_error();
+            // На Darwin EOF может прийти раньше, чем процесс станет доступен
+            // для waitpid. До этого момента killpg временно возвращает EPERM.
+            // Проверяем только группу, созданную при запуске этого воркера.
+            let grace = Instant::now() + Duration::from_millis(120);
+            loop {
+                if unsafe { libc::killpg(self.pgid, libc::SIGKILL) } == 0 {
+                    break;
                 }
-                if error.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(error);
+                let error = io::Error::last_os_error();
+                match error.raw_os_error() {
+                    Some(libc::ESRCH) => break,
+                    Some(libc::EPERM) if cfg!(target_os = "macos") && Instant::now() < grace => {
+                        child.try_wait()?;
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    _ => return Err(error),
                 }
             }
         }
