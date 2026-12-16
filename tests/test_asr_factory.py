@@ -228,35 +228,33 @@ def test_auto_selects_onnx_on_macos_x86_64():
     assert reason is not None and "x86_64" in reason
 
 
-def test_multilingual_v2_auto_selects_pytorch_on_apple_silicon():
-    model = "multilingual_v2_rnnt"
-    backend, reason = _auto_arm64(model_name=model, model_revision=model)
-    assert isinstance(backend, PyTorchBackend)
-    assert backend.model_revision == model
-    assert reason and "PyTorch" in reason
-
-
 @pytest.mark.parametrize("requested", ["mlx", "auto"])
-def test_v4_uses_its_own_mlx_weights_on_apple_silicon(requested):
+@pytest.mark.parametrize(("model", "upstream", "repo"), [
+    ("v4_rnnt", "v4_e2e_rnnt", "aystream/GigaAM-v4-e2e-rnnt-mlx"),
+    ("multilingual_v2_rnnt", "multilingual_v2_rnnt", "aystream/GigaAM-Multilingual-v2-mlx"),
+])
+def test_zapformer_uses_its_own_mlx_weights_on_apple_silicon(requested, model, upstream, repo):
     backend, reason = _auto_arm64(
-        requested_backend=requested, model_revision="v4_rnnt", offline=False,
+        requested_backend=requested, model_revision=model, offline=False,
     )
     assert backend.name == "mlx"
-    assert backend.repo_id == "aystream/GigaAM-v4-e2e-rnnt-mlx"
-    assert backend.model_name == "v4_e2e_rnnt"
+    assert backend.repo_id == repo
+    assert backend.model_name == upstream
     assert reason is None
 
 
 @pytest.mark.parametrize("mlx_cached", [False, True])
-def test_v4_auto_checks_the_v4_mlx_cache_before_onnx(mlx_cached):
+@pytest.mark.parametrize(("model", "mlx_repo"), [
+    ("v4_rnnt", "aystream/GigaAM-v4-e2e-rnnt-mlx"),
+    ("multilingual_v2_rnnt", "aystream/GigaAM-Multilingual-v2-mlx"),
+])
+def test_auto_checks_model_specific_mlx_cache_before_onnx(mlx_cached, model, mlx_repo):
     from src.core.asr.models import ONNX_ASR_REPOS
 
     def cached(repo):
-        return repo in {"repo/mlx", ONNX_ASR_REPOS["v4_rnnt"]} or (
-            mlx_cached and repo == "aystream/GigaAM-v4-e2e-rnnt-mlx"
-        )
+        return repo in {"repo/mlx", ONNX_ASR_REPOS[model]} or (mlx_cached and repo == mlx_repo)
 
-    backend, reason = _auto_arm64(model_revision="v4_rnnt", offline=True, repo_is_cached=cached)
+    backend, reason = _auto_arm64(model_revision=model, offline=True, repo_is_cached=cached)
     assert backend.name == ("mlx" if mlx_cached else "onnx")
     assert (reason is None) == mlx_cached
 
@@ -269,9 +267,26 @@ def test_new_models_select_explicit_onnx(model):
     assert reason is None
 
 
-def test_multilingual_v2_rejects_explicit_mlx():
-    with pytest.raises(RuntimeError, match="недоступна в MLX"):
-        _auto_arm64(requested_backend="mlx", model_revision="multilingual_v2_rnnt")
+def test_multilingual_v2_requires_language_support_in_mlx():
+    kwargs = dict(model_revision="multilingual_v2_rnnt", offline=False,
+                  import_probe=lambda modules: "gigaam_mlx.language" not in modules)
+    with pytest.raises(RuntimeError, match="requirements-macos-mlx"):
+        _auto_arm64(requested_backend="mlx", **kwargs)
+    backend, reason = _auto_arm64(**kwargs)
+    assert isinstance(backend, PyTorchBackend)
+    assert reason and "MLX" in reason
+
+
+def test_multilingual_v2_offline_uses_managed_onnx_if_mlx_is_missing(tmp_path):
+    directory = tmp_path / "DonYin--gigaam-multilingual-v2-onnx"
+    directory.mkdir()
+    (directory / "multilingual_v2_rnnt_encoder.int8.onnx").write_bytes(b"fixture")
+    backend, reason = _auto_arm64(
+        model_revision="multilingual_v2_rnnt", offline=True, onnx_model_dir=str(tmp_path),
+        repo_is_cached=lambda _: False,
+    )
+    assert backend.name == "onnx"
+    assert reason and "ONNX" in reason
 
 
 @pytest.mark.parametrize("model", ["v4_rnnt", "multilingual_v2_rnnt"])

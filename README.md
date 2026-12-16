@@ -564,10 +564,17 @@ python cli.py --audio-preprocessing off -f studio.wav
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), русский
 и английский) и `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 язык) доступны через PyTorch и ONNX. На Apple Silicon `v4_rnnt` также
-работает через MLX. `auto` выбирает MLX для v3 и v4 при доступном рантайме;
-в офлайн-режиме использует локальный ONNX, если нет весов MLX. Для явного
-выбора ONNX укажите `--backend onnx`.
+21 язык) доступны через PyTorch и ONNX. На Apple Silicon режим `auto` предпочитает
+MLX для v3 RNNT, v4 RNNT и Multilingual v2 RNNT. В офлайн-режиме при отсутствии
+весов MLX он использует доступную локальную модель ONNX.
+
+Для Multilingual v2 в Liquid выберите `multilingual_v2_rnnt` и движок `mlx`.
+В терминале выполните `gigaam transcribe запись.wav --model multilingual_v2_rnnt --backend mlx`.
+При первом запуске приложение скачает [веса MLX](https://huggingface.co/aystream/GigaAM-Multilingual-v2-mlx)
+объёмом около 1,56 ГБ. Liquid и TUI используют их совместно, если выбран один
+каталог данных. Язык речи определяется автоматически. Для явного выбора ONNX
+укажите `--backend onnx`.
+
 Нативный Rust-интерфейс Windows/Linux использует отдельные ONNX-экспорты.
 
 В Python ONNX используются INT8-энкодеры сторонних экспортов

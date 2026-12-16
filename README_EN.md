@@ -420,10 +420,18 @@ On macOS Apple Silicon, `auto` uses [gigaam-mlx](https://github.com/aystream/gig
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), Russian
 and English) and `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 languages) support PyTorch and ONNX. On Apple Silicon, `v4_rnnt` also
-supports MLX. `auto` prefers MLX for v3 and v4 when the runtime is available
-and selects cached ONNX models offline when MLX weights are absent. The native
-Rust Windows/Linux interface uses separate ONNX exports.
+21 languages) support PyTorch and ONNX. On Apple Silicon, `auto` prefers MLX
+for v3 RNNT, v4 RNNT and Multilingual v2 RNNT. Offline, it uses an available
+local ONNX model if MLX weights are missing.
+
+For Multilingual v2, select `multilingual_v2_rnnt` and `mlx` in Liquid or run
+`gigaam transcribe recording.wav --model multilingual_v2_rnnt --backend mlx`.
+The first run downloads about 1.56 GB of [MLX weights](https://huggingface.co/aystream/GigaAM-Multilingual-v2-mlx).
+Liquid and the TUI share these weights when configured with the same data
+directory. The model detects the spoken language automatically. Use
+`--backend onnx` to select ONNX explicitly.
+
+The native Rust Windows/Linux interface uses separate ONNX exports.
 
 Python ONNX uses third-party INT8 encoder exports
 [guest363 v4](https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx)

@@ -5,8 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ...utils.model_cache import hf_hub_offline, hf_repo_is_cached
+from ...utils.model_cache import hf_hub_offline, onnx_model_is_local
 from .mlx_backend import MLXBackend
+from .mlx_models import ZAPFORMER_MLX, asr_repo_is_cached
 from .models import ONNX_ASR_REPOS, TINYASR_MODEL, onnx_model_repo
 from .onnx_backend import OnnxBackend
 from .pytorch_backend import PyTorchBackend
@@ -31,7 +32,7 @@ def _mlx_supports_model(model_revision: str) -> bool:
         "rnnt",
         "e2e_rnnt",
         "v3_e2e_rnnt",
-        "v4_rnnt",
+        *ZAPFORMER_MLX,
     }
 
 
@@ -49,7 +50,7 @@ def create_backend(
     platform_name: str = __import__("sys").platform,
     machine_name: str = __import__("platform").machine(),
     import_probe: Callable[[tuple[str, ...]], bool] = _default_import_probe,
-    repo_is_cached: Callable[[str], bool] = hf_repo_is_cached,
+    repo_is_cached: Callable[[str], bool] = asr_repo_is_cached,
     offline: bool | None = None,
 ) -> tuple[Any, str | None]:
     if model_revision == TINYASR_MODEL:
@@ -73,12 +74,14 @@ def create_backend(
             vad_model=onnx_vad_model,
         ), None
 
-    # MLX_MODEL_REPO исторически задаёт веса v3. Для v4 нужен её собственный репозиторий.
-    v4_model = model_revision == "v4_rnnt"
-    mlx_model_repo = None if v4_model else mlx_repo
+    # MLX_MODEL_REPO задаёт только веса v3. У каждого Zapformer свои веса.
+    zapformer = model_revision in ZAPFORMER_MLX
+    mlx_model_repo = None if zapformer else mlx_repo
     mlx_modules = ("mlx", "gigaam_mlx")
-    if v4_model:
+    if zapformer:
         mlx_modules = (*mlx_modules, "gigaam_mlx.zapformer")
+    if model_revision == "multilingual_v2_rnnt":
+        mlx_modules = (*mlx_modules, "gigaam_mlx.language")
 
     if requested == "mlx":
         if not _is_macos_arm64(platform_name, machine_name):
@@ -124,11 +127,14 @@ def create_backend(
             f"Модель {model_revision} недоступна в MLX; использован PyTorch backend",
         )
 
-    if import_probe(mlx_modules):
-        mlx_backend = MLXBackend(model=model_revision, repo=mlx_model_repo)
-        # В офлайн-режиме auto выбирает локальный ONNX, если весов MLX нет.
+    mlx_available = import_probe(mlx_modules)
+    mlx_backend = MLXBackend(model=model_revision, repo=mlx_model_repo)
+    if offline and (not mlx_available or not repo_is_cached(mlx_backend.repo_id)):
+        # Установщик может хранить экспорт в ONNX_MODEL_DIR вне кэша Hub.
         onnx_repo = onnx_model_repo(model_revision)
-        if offline and not repo_is_cached(mlx_backend.repo_id) and repo_is_cached(onnx_repo):
+        if repo_is_cached(onnx_repo) or (
+            onnx_model_dir and onnx_model_is_local(onnx_repo, root=onnx_model_dir)
+        ):
             return OnnxBackend(
                 model=model_revision,
                 provider=onnx_provider,
@@ -136,9 +142,10 @@ def create_backend(
                 model_dir=onnx_model_dir,
                 vad_model=onnx_vad_model,
             ), (
-                f"Офлайн-режим (HF_HUB_OFFLINE): MLX-модель {mlx_backend.repo_id} не найдена в "
-                f"локальном кэше, использован ONNX backend с моделью {onnx_repo}"
+                f"Офлайн-режим (HF_HUB_OFFLINE): MLX-модель {mlx_backend.repo_id} недоступна, "
+                f"использован ONNX backend с моделью {onnx_repo}"
             )
+    if mlx_available:
         return mlx_backend, None
 
     if allow_fallback:
@@ -161,7 +168,7 @@ def create_backend_from_config(
     platform_name: str = __import__("sys").platform,
     machine_name: str = __import__("platform").machine(),
     import_probe: Callable[[tuple[str, ...]], bool] = _default_import_probe,
-    repo_is_cached: Callable[[str], bool] = hf_repo_is_cached,
+    repo_is_cached: Callable[[str], bool] = asr_repo_is_cached,
     offline: bool | None = None,
 ):
     return create_backend(
