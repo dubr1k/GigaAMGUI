@@ -305,7 +305,10 @@ fn emit_progress(app: &AppHandle, job_id: &str, stage: &'static str, percent: Op
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 fn tinyasr_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(crate::model_storage::locate(app)?.shared.join("tinyasr").join(asr_tinyasr_assets::REVISION))
+    Ok(crate::model_storage::locate(app)?
+        .shared
+        .join("tinyasr")
+        .join(asr_tinyasr_assets::REVISION))
 }
 
 fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -321,24 +324,45 @@ pub struct ModelStorage {
 }
 
 #[tauri::command]
-pub async fn model_storage(app: AppHandle, state: State<'_, AsrState>, choose: bool) -> Result<ModelStorage, String> {
+pub async fn model_storage(
+    app: AppHandle,
+    state: State<'_, AsrState>,
+    choose: bool,
+) -> Result<ModelStorage, String> {
     if choose {
         let _guard = begin_job(&state, "model-storage")?;
         crate::updater::ensure_running(&app)?;
         if crate::model_storage::choose(&app).await? {
-            state.engine.lock().map_err(|_| "Не удалось освободить модель")?.take();
+            state
+                .engine
+                .lock()
+                .map_err(|_| "Не удалось освободить модель")?
+                .take();
         }
     }
     let location = crate::model_storage::locate(&app)?;
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let community = Some(long_diarization::check_community_bundle(&location.directory.join("pyannote-community")).is_ok());
+    let community = Some(
+        long_diarization::check_community_bundle(&location.directory.join("pyannote-community"))
+            .is_ok(),
+    );
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     let community = None;
-    Ok(ModelStorage { directory: location.directory, shared: location.shared, managed: location.managed, community })
+    Ok(ModelStorage {
+        directory: location.directory,
+        shared: location.shared,
+        managed: location.managed,
+        community,
+    })
 }
 
 #[tauri::command]
-pub async fn download_model(app: AppHandle, state: State<'_, AsrState>, model: String, directory: PathBuf) -> Result<(), String> {
+pub async fn download_model(
+    app: AppHandle,
+    state: State<'_, AsrState>,
+    model: String,
+    directory: PathBuf,
+) -> Result<(), String> {
     let job = begin_live_job(&state, "model-library")?;
     crate::updater::ensure_running(&app)?;
     if models_dir(&app)? != directory {
@@ -346,7 +370,12 @@ pub async fn download_model(app: AppHandle, state: State<'_, AsrState>, model: S
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if model == "pyannote-community" {
-        return community_assets::ensure(&directory.join("pyannote-community"), &job.guard.cancelled, || {}).await;
+        return community_assets::ensure(
+            &directory.join("pyannote-community"),
+            &job.guard.cancelled,
+            || {},
+        )
+        .await;
     }
     job.prepare(&app, &model).await
 }
@@ -608,7 +637,10 @@ fn get_engine(app: &AppHandle, job_id: &str, variant: ModelVariant, needs_speake
     check_cancelled(cancelled)?;
     let previous = cache.lock().map_err(|_| "Не удалось открыть кэш модели".to_string())?.take();
     if let Some(entry) = previous {
-        if entry.directory == model_dir && entry.variant == variant && (!needs_speaker || entry.engine.has_speaker_encoder()) {
+        if entry.directory == model_dir
+            && entry.variant == variant
+            && (!needs_speaker || entry.engine.has_speaker_encoder())
+        {
             let engine = entry.engine.clone();
             *cache.lock().map_err(|_| "Не удалось сохранить кэш модели".to_string())? = Some(entry);
             return Ok(engine);
