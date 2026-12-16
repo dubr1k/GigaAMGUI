@@ -16,6 +16,7 @@ Russian speech-to-text transcription for audio and video powered by **GigaAM-v3*
 
 - [Features](#features)
 - [Quick start](#quick-start)
+- [Updates and model downloads](#updates-and-model-downloads)
 - [Live desktop](#live-desktop)
 - [Interfaces](#interfaces)
 - [Configuration](#configuration)
@@ -85,6 +86,39 @@ Recording** permission for system audio. ScreenCaptureKit requires macOS 13 or
 newer. Linux does not create a monitor source: enable PipeWire-Pulse or PulseAudio
 and confirm an input device named `Monitor` is available. Missing dependencies,
 permissions, or monitor sources report an error and do not create an audio track.
+
+## Updates and model downloads
+
+In Liquid, go to **Settings → Updates → Check for Updates**. In PyQt, use
+**Help → Check for Updates**. Rust Liquid and Android include update controls
+in Settings. Install the first build with these controls manually if your
+current version predates them.
+
+Application updates use [GitHub Releases](https://github.com/dubr1k/GigaAMGUI/releases)
+only. The client verifies the signed catalog, selects the package for its
+platform and checks its size and SHA-256. In Liquid and PyQt you can choose
+manual checks, daily notifications, downloads with confirmation, or installation
+on quit. Android requires system confirmation to install an APK.
+
+In Liquid, open **Settings → Model Downloads**, choose the directory that
+holds the weights and click **Download Model**. In PyQt, use **Settings →
+Download Models**. Liquid, PyQt and the TUI share the selection for the current
+user. If you already have a data root, select its `models` subdirectory.
+Restart clients that were open when the path changed. Existing files stay in
+their original directory. App updates leave model downloads under your control.
+
+```bash
+gigaam --check-update
+gigaam --models
+gigaam --model-dir "$HOME/GigaAM/models"
+gigaam --download-model mlx:multilingual_v2_rnnt
+```
+
+MLX requires Apple Silicon. Run `gigaam --models` for the available IDs.
+On Android, use the model screen to choose an app storage volume. The web
+panel offers daily checks and manual model downloads. The host administrator
+sets the Compose data directory and runs `python3 scripts/update_web.py --apply`
+to install a verified server update.
 
 ## Live desktop
 
@@ -156,9 +190,11 @@ curl -fsSL https://raw.githubusercontent.com/dubr1k/GigaAMGUI/main/scripts/insta
 gigaam
 ```
 
-Update with `gigaam --update` (keeps the selected model, does not rebuild the
-environment; the installer's `--fresh` does a clean reinstall). Version:
-`gigaam --version`. When a PyQt or Liquid install is present on the same
+In the TUI, `/update` checks for a new release. From the shell, use
+`gigaam --update` to install it or `gigaam --update-mode install` to opt in
+to automatic installation at interactive startup. Run `gigaam --version`
+for the TUI version and `gigaam --check-update` for the core version and
+latest release. When a PyQt or Liquid install is present on the same
 machine (`user_settings.json` found), settings — backend, model, LLM
 provider, formats, diarization, and more — are shared between the TUI and
 that app: whichever program saved last wins, and the other one picks up the
