@@ -23,6 +23,15 @@ def force_utf8_output() -> None:
 
 force_utf8_output()
 
+if __name__ == "__main__":
+    from src.services.updates.source import COMMANDS
+    from src.services.updates.source import main as maintenance_main
+
+    if len(sys.argv) > 1 and sys.argv[1] in COMMANDS:
+        raise SystemExit(maintenance_main())
+    if len(sys.argv) == 1 and sys.stdin.isatty():
+        maintenance_main(["--startup"])
+
 from src.data_paths import DATA_DIR_ENV, apply_data_dir, data_dir_from_argv, layout_for
 
 # До config только фиксируем явный CLI root. Сам config сначала загрузит .env,
@@ -365,6 +374,17 @@ def main(
     \b
     # Интерактивный режим
     python cli.py
+
+    \b
+    # Проверить GitHub и получить подписанный архив исходников
+    python cli.py --check-update
+    python cli.py --download-update
+
+    \b
+    # Посмотреть модели, выбрать папку, скачать по идентификатору
+    python cli.py --models
+    python cli.py --model-dir ~/models
+    python cli.py --download-model onnx:v4_rnnt
 
     \b
     # Обработать конкретные файлы

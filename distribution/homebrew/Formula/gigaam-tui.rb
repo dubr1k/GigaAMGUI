@@ -32,6 +32,7 @@ class GigaamTui < Formula
 
     (bin/"gigaam").write_env_script libexec/"gigaam-tui",
       GIGAAM_PROJECT_ROOT: libexec,
+      GIGAAM_SOURCE_MANAGER: "brew",
       GIGAAM_PYTHON: venv/"bin/python"
   end
 
