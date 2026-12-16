@@ -79,18 +79,22 @@ $parentId = [int]$env:GIGAAM_SWAP_PID
 $old = Join-Path $stage 'previous.exe'
 $new = Join-Path $stage 'new'
 $ready = Join-Path $stage 'started'
+function Remove-UpdateStage {
+    # Удаляем только служебную папку этого запуска, включая скрытые файлы.
+    Remove-Item -LiteralPath $stage -Recurse -Force
+}
 if (Get-Process -Id $parentId -ErrorAction SilentlyContinue) {
     Wait-Process -Id $parentId -Timeout 120 -ErrorAction SilentlyContinue
 }
 if (Get-Process -Id $parentId -ErrorAction SilentlyContinue) {
-    Remove-Item -LiteralPath $stage -Recurse
+    Remove-UpdateStage
     exit 2
 }
 # У PyInstaller onefile ещё может завершаться родительский загрузчик.
 for ($attempt=0; $attempt -lt 100; $attempt++) {
     try { [IO.File]::Move($dest, $old); break } catch { Start-Sleep -Milliseconds 150 }
 }
-if (-not [IO.File]::Exists($old)) { exit 2 }
+if (-not [IO.File]::Exists($old)) { Remove-UpdateStage; exit 2 }
 try {
     [IO.File]::Move($new, $dest)
     $env:GIGAAM_UPDATE_STAGE = [IO.Path]::GetFileName($stage)
@@ -111,10 +115,10 @@ try {
     if ([IO.File]::Exists($dest)) { [IO.File]::Move($dest, $new) }
     [IO.File]::Move($old, $dest)
     Start-Process -FilePath $dest
-    Remove-Item -LiteralPath $stage -Recurse
+    Remove-UpdateStage
     exit 1
 }
-Remove-Item -LiteralPath $stage -Recurse
+Remove-UpdateStage
 """
 
 

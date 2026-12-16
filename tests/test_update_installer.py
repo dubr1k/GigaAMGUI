@@ -1,6 +1,7 @@
 """Настоящие процессы в изолированном каталоге. Установку пользователя не трогаем."""
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -13,6 +14,33 @@ from src.services.updates.catalog import Asset, Target, UpdateError
 def asset(path, target):
     return Asset(target, "v3.4.0", "3.4.0", path.name, path.stat().st_size,
                  hashlib.sha256(path.read_bytes()).hexdigest(), 30040000)
+
+
+@pytest.mark.skipif(os.name == "nt" or not shutil.which("pwsh"), reason="PowerShell с тестовыми POSIX-программами")
+@pytest.mark.parametrize("broken", [True, False])
+def test_powershell_removes_hidden_stage_after_swap_and_rollback(tmp_path, broken):
+    """Запускаем тот же сценарий, что для .exe, с двумя маленькими программами."""
+    from src.services.updates.handoff import _WINDOWS
+
+    dest = tmp_path / "Программа владельца's $test"
+    original = "#!/bin/sh\nexit 0\n"
+    candidate = "#!/bin/sh\nexit 1\n" if broken else '#!/bin/sh\n: > "$GIGAAM_SWAP_DIR/started"\n'
+    stage = tmp_path / ".gigaam-update-fixture"
+    stage.mkdir()
+    dest.write_text(original)
+    dest.chmod(0o500)
+    (stage / "new").write_text(candidate)
+    (stage / "new").chmod(0o700)
+    owner = subprocess.Popen([sys.executable, "-c", "pass"])
+    owner.wait(timeout=10)
+    env = dict(os.environ, GIGAAM_SWAP_DEST=str(dest), GIGAAM_SWAP_DIR=str(stage),
+               GIGAAM_SWAP_PID=str(owner.pid), GIGAAM_SWAP_TIMEOUT="30",
+               POWERSHELL_TELEMETRY_OPTOUT="1", POWERSHELL_UPDATECHECK="Off")
+    result = subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", _WINDOWS],
+                            cwd=tmp_path, env=env, text=True, capture_output=True, timeout=30)
+    assert result.returncode == int(broken), result.stderr
+    assert dest.read_text() == (original if broken else candidate)
+    assert not stage.exists(), result.stderr
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX")
