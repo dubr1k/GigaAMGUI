@@ -20,6 +20,18 @@ def run_command(product: str, request: dict, emit, *, owner: int, cancelled=lamb
     return run_update(product, request, emit, owner=owner, cancelled=cancelled)
 
 
+def serve_pipe(connection, request: dict, owner: int) -> None:
+    """PyInstaller с windowed на Windows запускается без консоли и стандартных потоков."""
+    with connection:
+        try:
+            result = run_command("desktop", request, connection.send, owner=owner)
+            connection.send({"type": "result", "data": result})
+        except (UpdateError, OSError, ValueError, KeyError, TypeError) as exc:
+            connection.send({"type": "error", "message": str(exc) or "Ошибка / Error"})
+        except Exception:
+            connection.send({"type": "error", "message": "Сбой операции / Operation failed"})
+
+
 def main() -> int:
     output = sys.stdout
 

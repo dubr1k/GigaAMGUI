@@ -90,6 +90,7 @@ class I18nMixin:
             self._retranslate_result_page,
             self._retranslate_api_tab,
             self._retranslate_menu,
+            self._retranslate_maintenance,
         ):
             retranslate(is_ru)
         self._sync_support_surface_settings()
