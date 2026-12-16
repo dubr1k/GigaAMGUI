@@ -82,6 +82,8 @@ def test_entrypoint_exports_writable_data_layout_before_command(tmp_path):
     assert exported["ONNX_MODEL_DIR"] == str(data_root / "models" / "onnx")
     assert exported["GIGAAM_DEEPFILTER_DIR"] == str(data_root / "models" / "deepfilter")
     assert exported["HOME"] == str(data_root / "runtime-home")
+    # В корне моделей создаются .locks и tinyasr, без рекурсивного chown.
+    assert any(line.startswith("chown:") and f" {data_root / 'models'} " in line for line in calls.splitlines())
     assert str(data_root / "models" / "huggingface") in calls
     assert "/tmp/cache" in calls
 

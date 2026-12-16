@@ -12,6 +12,17 @@ let currentLang = localStorage.getItem('gigaam_lang') || 'ru';
 
 const I18N = {
     ru: {
+        maintenance: 'Обновления и модели',
+        releaseServer: 'Обновления сервера',
+        releaseAuto: 'Проверять раз в сутки в этом браузере',
+        releaseCheck: 'Проверить обновления',
+        releaseLink: 'Открыть релиз на GitHub',
+        releaseHint: 'Установку выполняет администратор на хосте. Команда для Docker Compose',
+        modelLibrary: 'Модели сервера',
+        modelDownload: 'Скачать модель',
+        modelReload: 'Обновить список',
+        modelFolder: 'Папку на хосте задаёт администратор. В Docker модели хранятся в /data/models.',
+        cancelModelDownload: 'Отменить',
         title: 'GigaAM v3: Транскрибация',
         logout: 'Выйти',
         process: 'Обработка',
@@ -103,6 +114,17 @@ const I18N = {
         errorShort: '✕ Ошибка',
     },
     en: {
+        maintenance: 'Updates and models',
+        releaseServer: 'Server updates',
+        releaseAuto: 'Check daily in this browser',
+        releaseCheck: 'Check for updates',
+        releaseLink: 'View release on GitHub',
+        releaseHint: 'An administrator installs updates on the host. Docker Compose command',
+        modelLibrary: 'Server models',
+        modelDownload: 'Download model',
+        modelReload: 'Refresh list',
+        modelFolder: 'The administrator chooses the host folder. Docker stores the models in /data/models.',
+        cancelModelDownload: 'Cancel',
         title: 'GigaAM v3: Transcription',
         logout: 'Logout',
         process: 'Process',
@@ -201,6 +223,7 @@ function t(key) {
 
 function applyLanguage() {
     document.documentElement.lang = currentLang;
+    globalThis.gigaamMaintenance?.language();
     document.title = t('title');
     document.getElementById('btn-lang').textContent = currentLang === 'ru' ? 'EN' : 'RU';
     document.querySelectorAll('[data-i18n]').forEach(el => {
@@ -284,6 +307,7 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
     // Сначала поток: иначе он остаётся открытым (а после истечения cookie
     // переподключается к 401 каждые 3 с), пока вкладка висит на экране входа
     sessionActive = false;
+    globalThis.gigaamMaintenance?.session(false);
     closeProgressStream();
     await fetch(`${API}/auth/logout`, { method: 'POST' });
     showLoginScreen();
@@ -307,6 +331,7 @@ let sessionActive = false;
 
 async function initApp() {
     sessionActive = true;
+    globalThis.gigaamMaintenance?.session(true);
     applyLanguage();
     loadDeviceInfo();
     loadResults();

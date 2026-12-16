@@ -896,3 +896,101 @@ def test_tinyasr_web_request_persists_language_selection_and_detection(client, w
         assert payload["asr_language"] == "auto"
         assert payload["language"] == "uk"
         assert payload["languages"] == ["uk", "ru"]
+
+
+@pytest.mark.parametrize("route", ["release", "models", "download"])
+def test_maintenance_has_no_anonymous_access(anon_client, route):
+    assert anon_client.get("/api/maintenance/" + route).status_code == 401
+
+
+def test_maintenance_checks_only_signed_source_release(client, monkeypatch):
+    from src import __version__
+    from src.services.updates import github
+    from src.services.updates.catalog import Target
+    from web.routes import maintenance
+
+    calls = []
+
+    def check(target, current):
+        calls.append((target, current))
+        return github.Offer("5.1.0", asset=object(), commit="a" * 40, signed=b"private metadata")
+
+    monkeypatch.setattr(maintenance, "releases", maintenance.ReleaseCache())
+    monkeypatch.setattr(github, "check", check)
+    for _ in range(2):
+        response = client.get("/api/maintenance/release?url=https://invalid.example")
+        assert response.status_code == 200
+        assert response.json() == {"current": __version__, "latest": "5.1.0", "available": True}
+    assert calls == [(Target("source", "any", "any"), __version__)]
+    assert client.post("/api/maintenance/release").status_code == 405
+    assert client.post("/api/maintenance/install").status_code == 404
+
+
+def test_maintenance_masks_network_errors_and_throttles_retries(client, monkeypatch):
+    from src.services.updates import github
+    from src.services.updates.catalog import UpdateError
+    from web.routes import maintenance
+
+    calls = []
+
+    def failed(*args):
+        calls.append(args)
+        raise UpdateError("private URL")
+
+    monkeypatch.setattr(maintenance, "releases", maintenance.ReleaseCache())
+    monkeypatch.setattr(github, "check", failed)
+    for _ in range(2):
+        response = client.get("/api/maintenance/release")
+        assert response.status_code == 503
+        assert "private URL" not in response.text
+    assert len(calls) == 1
+
+
+def test_web_library_never_accepts_paths_or_leaks_server_secrets(client, monkeypatch):
+    from web.routes import maintenance
+
+    calls = []
+
+    class FakeLibrary:
+        entries = {"tinyasr": object()}
+
+        def status(self):
+            return {"directory": "/srv/private", "offline": False, "recovery": False,
+                    "models": [{"id": "tinyasr", "title": "TinyASR", "mb": 43, "gated": False,
+                                "path": "/srv/private/model", "size": 0, "state": "missing"}]}
+
+        def download(self, key, emit, cancelled, token):
+            calls.append(key)
+            emit({"done": 1, "total": 3, "detail": "/srv/private/model"})
+            raise ValueError("hf_secret /srv/private")
+
+    monkeypatch.setattr(maintenance, "ModelLibrary", FakeLibrary)
+    monkeypatch.setattr(maintenance, "downloads", maintenance.ModelDownloads())
+    base = "/api/maintenance"
+    listing = client.get(base + "/models")
+    assert listing.json()["models"][0]["id"] == "tinyasr"
+    assert "/srv" not in listing.text
+    assert client.post(base + "/models/unknown").status_code == 404
+    assert client.post(base + "/models/tinyasr", headers={"Origin": "https://evil.test"}).status_code == 403
+    assert not calls
+    response = client.post(base + "/models/tinyasr")
+    assert response.status_code == 202
+    assert calls == ["tinyasr"]
+    progress = client.get(base + "/download")
+    assert progress.json()["state"] == "failed"
+    assert "hf_secret" not in progress.text and "/srv" not in progress.text
+    assert client.delete(base + "/download").status_code == 409
+
+
+def test_web_update_drain_keeps_health_online_and_blocks_jobs(client, monkeypatch, tmp_path):
+    from web import maintenance_guard
+
+    marker = tmp_path / "updating"
+    monkeypatch.setattr(maintenance_guard, "marker", marker)
+    marker.touch()
+    assert client.get("/health").json()["update_guard"]
+    assert client.post("/api/maintenance/models/tinyasr").status_code == 503
+    assert client.post("/mcp/", json={}).status_code == 503
+    marker.unlink()
+    assert client.post("/api/maintenance/models/bad").status_code == 404
+    assert client.get("/health").json()["active_requests"] == 0

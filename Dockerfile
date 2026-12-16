@@ -108,6 +108,7 @@ RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin gigaam && \
 
 # Экспозиция порта
 EXPOSE 8000
+ENV GIGAAM_UPDATE_GUARD=1
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 
