@@ -67,13 +67,16 @@ struct PythonRuntime {
     }
 
     private static func hasBundledModels(root: URL) -> Bool {
-        let models = root.appendingPathComponent("models/hf", isDirectory: true)
-        guard let contents = try? FileManager.default.contentsOfDirectory(
-            at: models,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return false }
-        return !contents.isEmpty
+        var candidates = [root.appendingPathComponent("models/hf", isDirectory: true)]
+        if root.lastPathComponent == "Resources" {
+            let folder = root.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            candidates.append(folder.appendingPathComponent("GigaAMLiquid.models/hf", isDirectory: true))
+        }
+        return candidates.contains { folder in
+            let contents = try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+            return contents?.isEmpty == false
+        }
     }
 
     private static func projectRoot(environment: [String: String]) throws -> URL {
