@@ -161,14 +161,52 @@ def test_coreml_sessions_use_the_export_compatible_format(tiny_export, monkeypat
     )
 
     assert backend.load()
-    model_format = "NeuralNetwork" if model == "v4_rnnt" else "MLProgram"
     expected = [(choices[0], {
-        "ModelFormat": model_format, "MLComputeUnits": "ALL", "RequireStaticInputShapes": "1",
+        "ModelFormat": "NeuralNetwork", "MLComputeUnits": "ALL", "RequireStaticInputShapes": "1",
     })]
     if provider == "auto":
         expected.append(choices[1])
     assert sessions == [expected, expected]
     assert backend.capabilities().provider == "CoreMLExecutionProvider"
+
+
+@pytest.mark.parametrize("provider", ["coreml", "cpu"])
+def test_coreml_long_mask_keeps_original_length(tiny_export, monkeypatch, provider):
+    import onnxruntime as ort
+
+    model, root, _ = tiny_export
+    backend = OnnxBackend(
+        model=model, provider=provider, model_dir=str(root),
+        available_provider_probe=lambda: ("CoreMLExecutionProvider", "CPUExecutionProvider"),
+    )
+    create_session = ort.InferenceSession
+
+    def cpu_session(path, *, sess_options, providers):
+        return create_session(path, sess_options=sess_options, providers=["CPUExecutionProvider"])
+
+    monkeypatch.setattr(ort, "InferenceSession", cpu_session)
+    assert backend.load()
+    adapter = backend.model
+    run = adapter.encoder.run
+    captured = []
+
+    def capture(names, inputs):
+        captured.append(inputs)
+        return run(names, inputs)
+
+    monkeypatch.setattr(adapter.encoder, "run", capture)
+    for frames in (741, 2048, 2049, 2499, 2500):
+        features = np.ones((1, 64, frames), dtype=np.float32)
+        lengths = np.array([frames], dtype=np.int64)
+        adapter.preprocessor = lambda *_args, x=features, n=lengths: (x, n)
+        adapter.recognize(np.zeros(16000, dtype=np.float32))
+        inputs = captured[-1]
+        padded = model == "multilingual_v2_rnnt" and provider == "coreml" and frames in (2049, 2499)
+        assert inputs["audio_signal"].shape == (1, 64, frames + int(padded))
+        assert inputs["length"].tolist() == [frames]
+        np.testing.assert_array_equal(inputs["audio_signal"][..., :frames], features)
+        if padded:
+            assert not inputs["audio_signal"][..., -1].any()
 
 
 def test_real_frontend_encoder_decoder_and_longform(tiny_export, tmp_path):
@@ -319,3 +357,27 @@ def test_real_pinned_model_on_speech_when_requested(model):
         assert all("words" not in segment for segment in segments)
     else:
         assert any(segment.get("words") for segment in segments)
+
+
+@pytest.mark.parametrize("provider", ["coreml", "auto"])
+def test_real_multilingual_coreml_batch_and_long_window(provider):
+    import os
+
+    if os.environ.get("GIGAAM_TEST_REAL_ONNX") != "1":
+        pytest.skip("set GIGAAM_TEST_REAL_ONNX=1 to run the real pinned graphs")
+    ort = pytest.importorskip("onnxruntime")
+    if "CoreMLExecutionProvider" not in ort.get_available_providers():
+        pytest.skip("Core ML is unavailable")
+    backend = OnnxBackend(
+        model="multilingual_v2_rnnt", provider=provider, model_dir=os.environ.get("ONNX_MODEL_DIR"),
+        segmentation_mode="fixed_chunks",
+    )
+    logs = []
+    assert backend.load(logger=logs.append), "\n".join(logs)
+    clip = "tests/fixtures/liquid_smoke.wav"
+    assert backend.transcribe_longform(clip)
+    assert backend.capabilities().provider == "CoreMLExecutionProvider", "\n".join(logs)
+    assert "CoreMLExecutionProvider" in backend.model.encoder.get_providers()
+    # 25 секунд при 16 кГц дают 2499 кадров до выравнивания маски.
+    audio, rate = sf.read(clip, dtype="float32")
+    assert backend.transcribe_window(np.resize(audio, 25 * rate), rate, 0)

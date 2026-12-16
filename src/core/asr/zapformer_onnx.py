@@ -82,6 +82,10 @@ class ZapformerModel:
         from onnx_asr.preprocessors.numpy_preprocessor import GigaamPreprocessorNumpy  # noqa: PLC0415
 
         self.multilingual = model == _MULTI
+        self._coreml_mask = self.multilingual and any(
+            (provider[0] if isinstance(provider, tuple) else provider) == "CoreMLExecutionProvider"
+            for provider in providers or ()
+        )
         if self.multilingual:
             encoder = files["multilingual_v2_rnnt_encoder.int8.onnx"]
             advance = files["multilingual_v2_rnnt_advance.onnx"]
@@ -126,6 +130,12 @@ class ZapformerModel:
         if len(audio) < 16_000:
             audio = np.pad(audio, (0, 16_000 - len(audio)))
         features, lengths = self.preprocessor(audio[None, :], np.array([len(audio)], dtype=np.int64))
+        # Core ML NeuralNetwork округляет нечётный размер > 2048 при расчёте
+        # маски (например, 2499 → 2500). В пределах 30 с достаточно одного
+        # нулевого кадра. Исходная длина исключает этот кадр из распознавания.
+        frames = features.shape[-1]
+        if self._coreml_mask and frames > 2048 and frames % 2:
+            features = np.pad(features, ((0, 0), (0, 0), (0, 1)))
         inputs = {"audio_signal": features, "length": lengths}
         if self.multilingual:
             language = np.zeros((1, 32), dtype=np.float32)
@@ -166,9 +176,9 @@ def load_zapformer(
         raise ValueError(f"{model} is only available as an INT8 encoder; unsupported quantization: {quantization}")
     directory = Path(path) if path is not None else None
     files = {asset.filename: _resolve_asset(asset, directory, offline) for asset in EXPORTS[model]}
-    if model == _V4 and providers is not None:
-        # MLProgram с этим INT8-энкодером передаёт неверную форму в Reshape
-        # блока attention. NeuralNetwork корректно исполняет тот же экспорт.
+    if model in (_V4, _MULTI) and providers is not None:
+        # В обоих INT8-энкодерах MLProgram передаёт неверную форму тензора
+        # в Reshape блока attention. Формат меняем только для этих экспортов.
         providers = [
             (provider[0], {**provider[1], "ModelFormat": "NeuralNetwork"})
             if isinstance(provider, tuple) and provider[0] == "CoreMLExecutionProvider"
