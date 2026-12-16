@@ -22,14 +22,16 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install test tools
-        run: python -m pip install "pytest==9.0.1" "ruff==0.13.3" "cryptography==51.0.1" "filelock==3.20.0"
+        run: >-
+          python -m pip install "pytest==9.0.1" "ruff==0.13.3" "cryptography==51.0.1" "filelock==3.20.0"
+          "PyYAML==6.0.3" "python-dotenv==1.0.0" "numpy==2.2.6" "typing_extensions==4.15.0"
       - name: Lint Python
         run: ruff check .
       - name: Compile Python
         run: python -m compileall -q api.py cli.py src tests
       # Текстовые контракты упаковки (pins, specs, Dockerfile, гейты бандла)
       # раньше гонялись только на тегах, и дрейф всплывал уже при релизе.
-      # Все они обходятся одним pytest — без torch, numpy и dotenv.
+      # Каталог моделей и проверка выбора папки не требуют torch и PyQt.
       - name: Run release regression tests
         run: >-
           python -m pytest
@@ -40,6 +42,8 @@ jobs:
           tests/test_pin_consistency.py tests/test_compose_config.py
           tests/test_android_release.py tests/test_rust_liquid_release_gate.py
           tests/test_update_catalog.py tests/test_update_github.py
+          tests/test_update_installer.py tests/test_update_service.py
+          tests/test_source_updates.py tests/test_web_update.py
 
   tui:
     name: TUI tests
@@ -146,7 +150,10 @@ jobs:
       - name: Install locked Node dependencies
         run: npm ci
       - name: Validate JavaScript
-        run: node --check ui/app.js
+        run: |
+          node --check ui/app.js
+          cd ..
+          node --test tests/test_desktop_*.mjs
       - name: Validate locked Rust dependency graph
         run: cargo metadata --locked --no-deps --manifest-path src-tauri/Cargo.toml >/dev/null
 

@@ -1237,7 +1237,8 @@ jobs:
             --output-dir release-assets
 
       - name: Install release signature dependency
-        run: python3 -m pip install --only-binary=:all: cryptography==51.0.1
+        run: >-
+          python3 -m pip install --only-binary=:all: cryptography==51.0.1
 
       - name: Sign and verify the update catalog
         env:

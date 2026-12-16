@@ -191,7 +191,9 @@ def test_default_choice_is_persisted_without_forcing_a_custom_directory(tmp_path
 
 
 @pytest.mark.parametrize("existing", [False, True])
-def test_choose_weights_alone_preserves_runtime_and_does_not_copy(tmp_path, existing):
+def test_choose_weights_alone_preserves_runtime_and_does_not_copy(tmp_path, existing, monkeypatch):
+    # При отдельном запуске первый импорт config читает системный указатель на данные.
+    monkeypatch.setattr(data_paths, "selection_path", lambda: tmp_path / "locator.json")
     from src.utils import tinyasr_assets
 
     locator, previous, models = tmp_path / "locator.json", tmp_path / "data", tmp_path / "SSD весов"
