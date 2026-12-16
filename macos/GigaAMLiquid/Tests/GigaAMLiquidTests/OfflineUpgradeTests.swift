@@ -15,4 +15,9 @@ import Testing
     try FileManager.default.createDirectory(
         at: dir.appendingPathComponent("GigaAMLiquid.models/hf/hub"), withIntermediateDirectories: true)
     #expect(try PythonRuntime.resolve(environment: env).environment["HF_HUB_OFFLINE"] == "1")
+    let runtime = try PythonRuntime.resolve(environment: env)
+    #expect(runtime.maintenanceEnvironment(for: "model_download")["HF_HUB_OFFLINE"] == nil)
+    #expect(runtime.maintenanceEnvironment(for: "update_check")["HF_HUB_OFFLINE"] == "1")
+    let forced = try PythonRuntime.resolve(environment: env.merging(["HF_HUB_OFFLINE": "1"]) { _, rhs in rhs })
+    #expect(forced.maintenanceEnvironment(for: "model_download")["HF_HUB_OFFLINE"] == "1")
 }

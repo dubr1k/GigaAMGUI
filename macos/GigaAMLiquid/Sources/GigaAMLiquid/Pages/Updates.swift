@@ -32,10 +32,11 @@ extension AppController {
     func stopMaintenance() {
         updates.timer?.invalidate()
         updates.job?.cancel()
+        library.job?.cancel()
     }
 
     var maintenanceIdle: Bool {
-        !isClosing && transcriptionJob == nil && mediaDownloadJob == nil && llmJob == nil && liveJob == nil
+        !isClosing && library.job == nil && transcriptionJob == nil && mediaDownloadJob == nil && llmJob == nil && liveJob == nil
             && window?.attachedSheet == nil
     }
 

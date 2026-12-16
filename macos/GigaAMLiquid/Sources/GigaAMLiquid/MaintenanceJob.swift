@@ -34,7 +34,7 @@ final class MaintenanceJob {
                 let runtime = try self.runtime()
                 self.worker = try WorkerProcess(
                     role: .maintenance, runtime: runtime, arguments: runtime.maintenanceArguments,
-                    environment: runtime.environment, queue: self.queue, onLine: { self.consume($0) },
+                    environment: runtime.maintenanceEnvironment(for: self.command), queue: self.queue, onLine: { self.consume($0) },
                     onStderr: { _ in }, onStdoutEnd: {}, onError: { self.result = .failure($0) },
                     onExit: { status in
                         if let result = self.result, case .failure = result { self.complete(result) }

@@ -5,7 +5,7 @@ import GigaAMLiquidCore
 extension AppController {
     func buildSettings(into content: NSStackView) {
         settingsCategoryButtons.removeAll()
-        let names = ["Общие", "Модели", "Обработка", "Диаризация", "Аудио", "LLM", "API", "Пути", "Обновления", "О приложении"]
+        let names = ["Общие", "Модели", "Загрузка моделей", "Обработка", "Диаризация", "Аудио", "LLM", "API", "Пути", "Обновления", "О приложении"]
         let stored = defaults.string(forKey: "settings.category") ?? "Общие"
         let selected = names.contains(stored) ? stored : "Общие"
         let categories = GlassView(radius: 18)
@@ -30,8 +30,12 @@ extension AppController {
             body.addArrangedSubview(divider())
             body.addArrangedSubview(settingsField("Язык интерфейса", control: popup(["Русский", "English"], key: "settings.language")))
             body.addArrangedSubview(settingsField("Тема", control: popup(["Системная", "Светлая", "Тёмная"], key: "settings.theme")))
+        case "Загрузка моделей":
+            buildModelLibrary(into: body)
         case "Модели":
-            body.addArrangedSubview(wrappedLabel("Модель распознавания и устройство вычислений.", size: 13, color: Palette.body))
+            body.addArrangedSubview(horizontal([
+                button("Загрузка моделей…", action: #selector(openModelLibrary(_:))), flexibleSpace()
+            ], spacing: 10))
             body.addArrangedSubview(divider())
             body.spacing = 16
             body.addArrangedSubview(settingsField("ASR backend", control: popup(SettingsSchema.backends, key: "settings.backend")))

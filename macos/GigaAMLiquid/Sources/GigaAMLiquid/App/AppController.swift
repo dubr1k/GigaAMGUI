@@ -105,6 +105,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     var mediaImportAlert: NSAlert?
     weak var mediaImportButton: NSButton?
     let updates = UpdatesPanel()
+    let library = ModelLibraryPanel()
     var isClosing = false
     var isTerminating = false
     var searchField: NSSearchField?
@@ -181,6 +182,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         main.addItem(submenu(appName, [
             item("О приложении " + appName, #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
             item("Проверить обновления…", #selector(checkUpdates(_:)), target: self),
+            item("Загрузка моделей…", #selector(openModelLibrary(_:)), target: self),
             .separator(),
             item("Скрыть " + appName, #selector(NSApplication.hide(_:)), keyEquivalent: "h"),
             item("Скрыть остальные", #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h", modifiers: [.command, .option]),

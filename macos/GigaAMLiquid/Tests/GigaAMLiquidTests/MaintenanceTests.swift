@@ -3,6 +3,43 @@ import Testing
 @testable import GigaAMLiquid
 
 @Suite struct MaintenanceTests {
+    @Test func modelChoiceDoesNotSetVadAsTheSpeechModel() {
+        let rows: [[String: Any]] = [
+            ["id": "onnx:silero", "title": "Silero", "state": "local"],
+            ["id": "tinyasr", "title": "TinyASR", "state": "bundled"],
+            ["id": "mlx:multilingual_v2_rnnt", "title": "GigaAM", "state": "partial"]
+        ]
+        let items = rows.compactMap(LibraryModel.init)
+        #expect(items.count == 3)
+        #expect(items[0].asr == nil)
+        #expect(items[1].asr?.backend == "auto")
+        #expect(items[1].asr?.model == "tinyasr-en-ru-uk")
+        #expect(items[2].asr == nil)
+        #expect(!items[2].ready)
+    }
+
+    @MainActor @Test func downloadControlsRespectLocalFilesAndOfflineMode() throws {
+        _ = NSApplication.shared
+        let controller = AppController()
+        let model = ["id": "onnx:multilingual_v2_rnnt", "title": "RNNT", "state": "missing"]
+        for state in ["missing", "local", "partial"] {
+            controller.library.read(["models": [model.merging(["state": state]) { _, new in new }],
+                                     "offline": state == "partial", "directory": "/examples"])
+            let body = controller.vertical([], spacing: 10)
+            controller.buildModelLibrary(into: body)
+            body.widthAnchor.constraint(equalToConstant: 525).isActive = true
+            body.layoutSubtreeIfNeeded()
+            let buttons = descendants(body).compactMap { $0 as? NSButton }
+            let download = buttons.first { $0.identifier?.rawValue == "models.download" }
+            if state == "local" {
+                #expect(download == nil)
+                #expect(buttons.contains { $0.identifier?.rawValue == "models.activate" })
+            } else {
+                #expect(download?.isEnabled == (state == "missing"))
+            }
+        }
+    }
+
     @MainActor @Test func updateControlsReflectDownloadAndInstall() throws {
         _ = NSApplication.shared
         let controller = AppController()
