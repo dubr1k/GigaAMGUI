@@ -28,11 +28,17 @@ while kill -0 "$owner" 2>/dev/null; do
     if [ "$tries" -gt 1200 ]; then rm -r "$stage"; exit 2; fi
     sleep 0.1
 done
-mv "$dest" "$stage/previous"
+if [ ! -e "$dest" ] || [ -L "$dest" ] || ! mv "$dest" "$stage/previous"; then
+    if [ ! -e "$stage/previous" ]; then rm -r "$stage"; fi
+    exit 2
+fi
+# Для отката уже перемещённых весов не должно требоваться свободное место
+# под новый файл. Перенос и восстановление выполняет один процесс.
+migrated=0
 rollback() {
     unset GIGAAM_UPDATE_STAGE
     if [ -e "$dest" ]; then mv "$dest" "$stage/failed"; fi
-    if [ -f "$stage/migrated" ]; then
+    if [ "$migrated" = 1 ]; then
         mv "$sidecar" "$stage/previous/Contents/Resources/models"
     fi
     mv "$stage/previous" "$dest"
@@ -43,7 +49,7 @@ rollback() {
 if [ -n "$sidecar" ]; then
     if [ -e "$sidecar" ] || [ -L "$sidecar" ]; then rollback; fi
     mv "$stage/previous/Contents/Resources/models" "$sidecar" || rollback
-    touch "$stage/migrated"
+    migrated=1
 fi
 mv "$stage/new" "$dest" || rollback
 export GIGAAM_UPDATE_STAGE="${stage##*/}"

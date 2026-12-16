@@ -79,6 +79,52 @@ def test_actual_swap_waits_for_exit_and_rolls_back_if_no_start_ack(tmp_path, bro
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX")
+def test_offline_rollback_needs_no_new_files_after_moving_the_app(tmp_path):
+    from src.services.updates.handoff import _POSIX
+
+    app = tmp_path / "GigaAMLiquid.app"
+    models = app / "Contents/Resources/models/hf"
+    models.mkdir(parents=True)
+    (models / "marker").write_text("offline")
+    (app / "run").write_text("#!/bin/sh\nexit 0\n")
+    (app / "run").chmod(0o755)
+    stage = tmp_path / ".gigaam-update-fixture"
+    (stage / "new").mkdir(parents=True)
+    (stage / "new/run").write_text("#!/bin/sh\nexit 1\n")
+    (stage / "new/run").chmod(0o755)
+    sidecar = tmp_path / "GigaAMLiquid.models"
+    owner = subprocess.Popen([sys.executable, "-c", "pass"])
+    owner.wait(timeout=10)
+    # Имитируем нехватку места под служебный файл сразу после переноса весов.
+    script = "touch() { return 1; }\n" + _POSIX
+    result = subprocess.run(["/bin/sh", "-c", script, "test", app, stage, str(owner.pid),
+                             "/run", sidecar, "2"], env=dict(os.environ, original_path=os.defpath),
+                            timeout=10)
+    assert result.returncode == 1
+    assert app.is_dir() and (models / "marker").read_text() == "offline"
+    assert (app / "run").read_text().endswith("exit 0\n")
+    assert not sidecar.exists() and not stage.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX")
+def test_swap_discards_staging_if_the_user_has_moved_the_app(tmp_path):
+    from src.services.updates import handoff
+
+    dest = tmp_path / "Program"
+    dest.write_bytes(b"old")
+    stage = tmp_path / ".gigaam-update-fixture"
+    stage.mkdir()
+    (stage / "new").write_bytes(b"new")
+    with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as owner:
+        job = handoff.start(dest, stage, owner.pid)
+        moved = dest.rename(tmp_path / "Moved")
+        owner.communicate(input=b"exit\n", timeout=5)
+        assert job.wait(timeout=10) != 0
+    assert moved.read_bytes() == b"old"
+    assert not dest.exists() and not stage.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX")
 def test_stalled_app_rolls_back_with_its_offline_models(tmp_path, monkeypatch):
     from src.services.updates import handoff
 
