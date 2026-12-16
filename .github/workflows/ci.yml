@@ -22,7 +22,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install test tools
-        run: python -m pip install "pytest==9.0.1" "ruff==0.13.3"
+        run: python -m pip install "pytest==9.0.1" "ruff==0.13.3" "cryptography==51.0.1"
       - name: Lint Python
         run: ruff check .
       - name: Compile Python
@@ -39,6 +39,7 @@ jobs:
           tests/test_dockerignore.py tests/test_bundle_module_gate.py tests/test_ci_hardening.py
           tests/test_pin_consistency.py tests/test_compose_config.py
           tests/test_android_release.py tests/test_rust_liquid_release_gate.py
+          tests/test_update_catalog.py
 
   tui:
     name: TUI tests
