@@ -328,6 +328,31 @@ GIGAAM_CTC_VOCAB=/path/v3_e2e_ctc_vocab.txt \
 
 Модели берутся из `istupakov/gigaam-v3-onnx` и `istupakov/silero-vad-onnx`.
 
+### Эталоны распознавания на Apple Silicon
+
+В двух INT8-моделях ONNX Runtime 1.32.0 на macOS ARM64 выдал другие токены
+на тех же входных данных. Для Multilingual CTC и v3 RNN-T тесты на этом Mac
+читают эталоны из `asr/macos-arm64`. Проверка сравнивает каждый токен и текст.
+Для остальных платформ используются исходные файлы в `asr`.
+
+Чтобы повторить независимое декодирование из каталога `android/`, установите
+в тестовое окружение `numpy==2.2.6` и `onnxruntime==1.32.0`, укажите пути
+к весам из `ModelCatalog.kt` и выполните команды ниже. У обоих входных
+файлов признаков должен совпасть SHA-256 с полем `features_sha256`.
+
+```bash
+a=core/asr/src/test/resources/asr
+out=$(mktemp -d)
+python tools/generate_asr_reference.py --kind ctc --name liquid_smoke_ml \
+  --wav "$a/liquid_smoke.wav" --features "$a/liquid_smoke_ml_features.f32" \
+  --model "$GIGAAM_ML_MODEL" --vocab "$GIGAAM_ML_VOCAB" --out "$out"
+python tools/generate_asr_reference.py --kind v3-rnnt \
+  --wav "$a/liquid_smoke.wav" --features "$a/liquid_smoke_features.f32" \
+  --encoder "$GIGAAM_V3_RNNT_ENCODER" --decoder "$GIGAAM_V3_RNNT_DECODER" \
+  --joint "$GIGAAM_V3_RNNT_JOINT" --vocab "$GIGAAM_V3_RNNT_VOCAB" --out "$out"
+diff -ru "$a/macos-arm64" "$out"
+```
+
 ## Устройство проекта
 
 ```

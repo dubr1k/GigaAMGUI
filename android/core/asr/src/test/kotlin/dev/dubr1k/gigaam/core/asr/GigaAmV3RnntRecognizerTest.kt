@@ -47,7 +47,7 @@ class GigaAmV3RnntRecognizerTest {
             modelsPresent(),
         )
 
-        val reference = Json.parseToJsonElement(readText(REFERENCE)).jsonObject
+        val reference = Json.parseToJsonElement(readText(int8Reference(REFERENCE))).jsonObject
         val features = readFeatures(FEATURES, reference["mel_bins"]!!.jsonPrimitive.int)
         val vocabulary = Vocabulary.parse(File(vocabPath).readText())
 

@@ -30,7 +30,7 @@ class MultilingualCtcRecognizerTest {
     fun matchesReferenceTokensAndText() {
         assumeTrue("модель multilingual не задана: GIGAAM_ML_MODEL, GIGAAM_ML_VOCAB", modelsPresent())
 
-        val reference = Json.parseToJsonElement(readText("asr/liquid_smoke_ml_ctc.json")).jsonObject
+        val reference = Json.parseToJsonElement(readText(int8Reference("asr/liquid_smoke_ml_ctc.json"))).jsonObject
         val features = readFeatures("asr/liquid_smoke_ml_features.f32", reference["mel_bins"]!!.jsonPrimitive.int)
         val vocabulary = Vocabulary.parse(File(vocabPath).readText())
 
