@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,7 +12,15 @@ from pathlib import Path
 RELEASES = "https://github.com/dubr1k/GigaAMGUI/releases"
 CATALOG = "gigaam-updates.json"
 MAX_CATALOG = 512 * 1024
-PUBLIC_KEY = Path(__file__).with_name("keys") / "release.pem"
+
+
+def public_key_path() -> Path:
+    if root := getattr(sys, "_MEIPASS", None):
+        return Path(root) / "_gigaam_updates" / "release.pem"
+    return Path(__file__).with_name("keys") / "release.pem"
+
+
+PUBLIC_KEY = public_key_path()
 
 
 class UpdateError(Exception):

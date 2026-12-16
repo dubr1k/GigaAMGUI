@@ -130,6 +130,15 @@ def check_required_modules(executable: Path, modules: tuple[str, ...]) -> int:
     return 0
 
 
+def check_release_key(bundle: Path) -> int:
+    key = bundle / "Contents" / "Resources" / "_gigaam_updates" / "release.pem"
+    reference = Path(__file__).resolve().parents[1] / "src/services/updates/keys/release.pem"
+    if not key.is_file() or key.read_bytes() != reference.read_bytes():
+        print(f"Missing or incorrect release verification key: {key}")
+        return 1
+    return 0
+
+
 def verify_bundle(bundle_path: str, profile_name: str | None = None) -> int:
     profile = PROFILES[profile_name or default_profile()]
 
@@ -173,6 +182,9 @@ def verify_bundle(bundle_path: str, profile_name: str | None = None) -> int:
     out_plist = root / "Contents" / "Info.plist"
     if not out_plist.exists():
         print("Info.plist not found")
+        return 1
+
+    if check_release_key(root):
         return 1
 
     frameworks = root / "Contents" / "Frameworks"
@@ -234,6 +246,8 @@ def verify_bundle(bundle_path: str, profile_name: str | None = None) -> int:
 def verify_modules_only(bundle_path: str, profile_name: str | None = None) -> int:
     """Только проверка PYZ — для GigaAMWorker.app, у которого нет GUI-смоков."""
     profile = PROFILES[profile_name or default_profile()]
+    if check_release_key(Path(bundle_path)):
+        return 1
     exe = Path(bundle_path) / "Contents" / "MacOS"
     candidates = [p for p in exe.iterdir() if p.is_file() and os.access(p, os.X_OK)] if exe.exists() else []
     if not candidates:

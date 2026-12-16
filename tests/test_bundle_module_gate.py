@@ -154,3 +154,21 @@ def test_mac_build_scripts_check_site_packages_before_building():
     for script in ("build_exe_mac.sh", "build_exe_mac_x86_64.sh"):
         text = (ROOT / "packaging" / script).read_text(encoding="utf-8")
         assert "scripts/check_site_packages.py" in text, script
+
+
+def test_public_key_is_packaged_outside_the_forbidden_source_tree(tmp_path, monkeypatch):
+    from scripts import verify_macos_bundle as verifier
+    from src.services.updates import catalog
+
+    bundle = tmp_path / "GigaAMWorker.app"
+    resources = bundle / "Contents" / "Resources"
+    assert verifier.check_release_key(bundle) == 1
+    key = resources / "_gigaam_updates" / "release.pem"
+    key.parent.mkdir(parents=True)
+    key.write_bytes(b"other key")
+    assert verifier.check_release_key(bundle) == 1
+    key.write_bytes(catalog.PUBLIC_KEY.read_bytes())
+    assert verifier.check_release_key(bundle) == 0
+    monkeypatch.setattr(sys, "_MEIPASS", str(resources), raising=False)
+    assert catalog.public_key_path() == key
+    assert not (resources / "src").exists()
