@@ -89,18 +89,22 @@ class LiveDisplayMixin:
             self._live_timer_elapsed_ms = 0
             self._live_timer_active = False
             self.lbl_live_timer.setText("00:00:00")
+            self.lbl_live_waveform.hide()
         elif state == "recording":
             if not self._live_timer_active:
                 self._live_timer_clock.start()
                 self._live_timer_active = True
                 self._live_timer_ticker.start()
             self.lbl_live_waveform.setText(self._t(*LIVE_WAVEFORM_TEXTS["recording"]))
+            self.lbl_live_waveform.show()
         elif state == "paused":
             self._pause_live_recorder_timer()
             self.lbl_live_waveform.setText(self._t(*LIVE_WAVEFORM_TEXTS["paused"]))
+            self.lbl_live_waveform.show()
         elif state in {"stopped", "failed"}:
             self._pause_live_recorder_timer()
             self.lbl_live_waveform.setText(self._t(*LIVE_WAVEFORM_TEXTS["finished"]))
+            self.lbl_live_waveform.show()
 
     def _pause_live_recorder_timer(self) -> None:
         if self._live_timer_active:

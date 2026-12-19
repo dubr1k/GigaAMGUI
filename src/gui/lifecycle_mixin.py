@@ -116,6 +116,9 @@ class LifecycleMixin:
         return True
 
     def closeEvent(self, event):
+        if not self._close_confirmed and not self._confirm_leave_result_edit():
+            event.ignore()
+            return
         if hasattr(self, "_update_task") and self._try_update_on_quit():
             event.ignore()
             return

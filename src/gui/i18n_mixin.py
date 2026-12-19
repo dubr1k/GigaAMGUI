@@ -88,6 +88,7 @@ class I18nMixin:
             self._retranslate_llm_settings_dialog,
             self._retranslate_live_tab,
             self._retranslate_result_page,
+            self._retranslate_transcript_scale,
             self._retranslate_api_tab,
             self._retranslate_menu,
             self._retranslate_maintenance,

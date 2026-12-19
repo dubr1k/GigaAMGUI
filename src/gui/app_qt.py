@@ -45,6 +45,7 @@ from .menu_mixin import MenuActionsMixin
 from .preferences_mixin import PreferencesMixin
 from .processing_mixin import ProcessingMixin
 from .processing_options_ui_mixin import ProcessingOptionsUiMixin
+from .result_player_mixin import ResultPlayerMixin
 from .result_view_mixin import ResultViewMixin
 from .settings_mixin import SettingsMixin
 from .single_instance import (
@@ -56,6 +57,7 @@ from .single_instance import (
 )
 from .style_mixin import StyleMixin
 from .theme_mixin import ThemeMixin
+from .transcript_scale_mixin import TranscriptScaleMixin
 from .ui_build_mixin import UiBuildMixin
 
 
@@ -86,9 +88,9 @@ class WorkerSignals(QObject):
 
 
 class GigaTranscriberQtApp(
-    LlmMixin, LlmUiMixin, LlmToolsMixin, LlmSettingsDialogMixin, DownloadMixin, ProcessingMixin, ResultViewMixin, FilesMixin,
-    I18nMixin, SettingsMixin, JournalMixin, PreferencesMixin, ApiSurfaceMixin, StyleMixin, ThemeMixin, ProcessingOptionsUiMixin,
-    LiveMixin, LiveAssistantMixin, LiveUiMixin, LiveDisplayMixin, LifecycleMixin, MenuActionsMixin,
+    LlmMixin, LlmUiMixin, LlmToolsMixin, LlmSettingsDialogMixin, DownloadMixin, ProcessingMixin, ResultViewMixin, ResultPlayerMixin, FilesMixin,
+    I18nMixin, SettingsMixin, JournalMixin, PreferencesMixin, ApiSurfaceMixin, StyleMixin, ThemeMixin, TranscriptScaleMixin,
+    ProcessingOptionsUiMixin, LiveMixin, LiveAssistantMixin, LiveUiMixin, LiveDisplayMixin, LifecycleMixin, MenuActionsMixin,
     MaintenanceMixin, UiBuildMixin, QMainWindow,
 ):
     """Главное окно приложения для транскрибации на PyQt6"""
@@ -163,6 +165,7 @@ class GigaTranscriberQtApp(
         self._theme = self.user_settings.settings.get("theme", "dark")
         self._lang = self.user_settings.settings.get("language", "ru")
         self._ui_scale = self._effective_ui_scale()
+        self._init_transcript_scale_state()
 
         self.signals = WorkerSignals()
         self._connect_worker_signals()
@@ -186,6 +189,7 @@ class GigaTranscriberQtApp(
             self.llm_transcript_dir = saved_input_dir
 
         self._init_ui()
+        self._install_transcript_scale_shortcuts()
         self._restore_ui_settings()
         self._restore_live_settings()
         self.setAcceptDrops(True)

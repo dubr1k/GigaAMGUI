@@ -360,13 +360,20 @@ def build_stylesheet(
             QLabel#muted_label, QLabel#field_label, QLabel#api_doc_body, QLabel#settings_section_description,
             QLabel#journal_empty {{ color: {c["text_mute2"]}; font-size: {pt_css(10)}pt; }}
             QFrame#glass_panel, QFrame#dense_panel, QFrame#api_status_bar, QFrame#api_examples_panel,
-            QFrame#api_documentation_panel, QFrame#settings_form_panel {{
+            QFrame#api_documentation_panel, QFrame#settings_form_panel,
+            QFrame#live_recorder_card, QFrame#result_details_panel {{
                 background-color: {c["bg_card"]}; border: 1px solid {c["border"]}; border-radius: {px(8)}px;
+            }}
+            QGroupBox#live_transcript_card {{
+                margin-top: {px(12)}px;
+                padding-top: {px(6)}px;
             }}
             /* Compact buttons of the 2.0 pages carry fixed 24–32 px heights; the
                classic 7 px vertical padding would clip their captions. */
             QPushButton#secondary_button, QPushButton#text_button, QPushButton#primary_button,
             QPushButton#live_stop_button, QPushButton#live_record_button,
+            QPushButton#result_details_button, QPushButton#result_scale_button, QPushButton#result_edit_button,
+            QPushButton#live_scale_button,
             QPushButton#llm_upload_button, QPushButton#llm_file_control, QPushButton#llm_result_action,
             QPushButton#llm_settings_button, QPushButton#llm_clear_button, QPushButton#llm_primary_action,
             QPushButton#llm_output_folder_button, QPushButton#api_action_button, QPushButton#api_primary_action,
@@ -374,8 +381,20 @@ def build_stylesheet(
             QPushButton#journal_filter {{
                 padding: {px(2)}px {px(10)}px;
             }}
-            QTabWidget#settings_category_tabs QTabBar::tab {{
-                min-width: 0; padding: {px(4)}px {px(12)}px; font-size: {pt_css(10)}pt;
+            QPushButton#result_scale_button, QPushButton#live_scale_button {{
+                padding: {px(2)}px {px(14)}px {px(2)}px {px(6)}px;
+                font-weight: bold;
+            }}
+            QPushButton#result_scale_button::menu-indicator, QPushButton#live_scale_button::menu-indicator {{
+                subcontrol-origin: padding;
+                subcontrol-position: right center;
+                right: {px(4)}px;
+            }}
+            QTabWidget#result_tabs::tab-bar {{
+                alignment: left;
+            }}
+            QTabWidget#result_tabs QTabBar::tab, QTabWidget#settings_category_tabs QTabBar::tab {{
+                min-width: 0; padding: {px(4)}px {px(10)}px; font-size: {pt_css(10)}pt;
             }}
             QPushButton#text_button {{
                 background-color: transparent; border: none; color: {c["accent"]};
@@ -398,7 +417,8 @@ def build_stylesheet(
             QPushButton#live_record_button:disabled, QPushButton#live_stop_button:disabled {{
                 background-color: {c["input_dis"]}; color: {c["text_mute"]}; border: 1px solid {c["border"]};
             }}
-            QPushButton#journal_filter:checked, QPushButton#api_doc_toggle:checked {{
+            QPushButton#journal_filter:checked, QPushButton#api_doc_toggle:checked,
+            QPushButton#result_details_button:checked, QPushButton#result_edit_button:checked {{
                 background-color: {c["accent_dis"]}; border: 1px solid {c["accent"]}; color: {c["text"]};
             }}
             QComboBox, QDoubleSpinBox {{
@@ -416,6 +436,32 @@ def build_stylesheet(
             QTextEdit#llm_source_editor, QTextEdit#llm_result_editor, QPlainTextEdit#api_code_editor {{
                 border: 1px solid {c["border"]}; border-radius: {px(6)}px; padding: {px(8)}px;
                 background-color: {c["input_bg"]}; color: {c["text"]}; font-size: {pt_css(10)}pt;
+            }}
+            QTextEdit#result_transcript_view {{
+                border: none; border-radius: {px(6)}px; padding: 0px;
+                background-color: {c["bg_card"]}; color: {c["text"]};
+                selection-background-color: {c["input_sel"]}; font-size: {pt_css(10)}pt;
+            }}
+            QFrame#transcript_top_bar {{
+                background-color: {c["bg_card"]}; border: none;
+                border-bottom: 1px solid {c["border"]};
+            }}
+            QFrame#transcript_bottom_bar {{
+                background-color: {c["bg_card"]}; border: none;
+                border-top: 1px solid {c["border"]};
+            }}
+            QLabel#transcript_mode_badge {{
+                background-color: {c["accent_dis"]}; color: {c["text_sub"]};
+                border: 1px solid {c["border"]}; border-radius: {px(10)}px;
+                padding: {px(1)}px {px(8)}px; font-size: {pt_css(9)}pt; font-weight: bold;
+            }}
+            QPushButton#back_to_playback_button {{
+                background-color: {c["accent"]}; color: #ffffff;
+                border: none; border-radius: {px(10)}px;
+                padding: {px(2)}px {px(10)}px; font-size: {pt_css(9)}pt; font-weight: bold;
+            }}
+            QPushButton#back_to_playback_button:hover {{
+                background-color: {c["accent2"]};
             }}
             QTableWidget, QTableView, QTreeView {{
                 background-color: {c["input_bg"]}; border: 1px solid {c["border"]}; border-radius: {px(6)}px;

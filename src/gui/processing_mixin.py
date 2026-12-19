@@ -19,6 +19,7 @@ from ..core.model_preparation import (
     PreparationEvent,
     PreparationState,
 )
+from ..core.playback_timeline import PlaybackTimeline
 from ..core.progress import STAGE_LABELS, coerce_progress, stage_label
 from ..core.subtitles import SubtitleOptions
 from ..services import transcript_formats, transcription_service
@@ -53,6 +54,8 @@ class ProcessingMixin:
         self.start_processing_after_download = False
         self._last_result_dir = ""
         self._last_processing_results = []
+        if hasattr(self, "_detach_result_player"):
+            self._detach_result_player()
         if hasattr(self, "processing_stack"):
             self.processing_stack.setCurrentWidget(self._processing_start_page)
         self.log_text.clear()
@@ -325,7 +328,7 @@ class ProcessingMixin:
                     )
                     if result['success']:
                         files_processed += 1
-                        completed_results.append({
+                        record = {
                             "file_path": result.get("file_path", filepath),
                             "success": True,
                             "file_size": result.get("file_size", 0),
@@ -333,7 +336,13 @@ class ProcessingMixin:
                             "saved_files": list(result.get("saved_files", [])),
                             "diarization": dict(result.get("diarization", {})),
                             **transcript_formats.language_metadata(result),
-                        })
+                        }
+                        raw_utterances = result.get("utterances")
+                        if isinstance(raw_utterances, list) and raw_utterances:
+                            timeline = PlaybackTimeline.from_utterances(raw_utterances)
+                            if timeline.segments:
+                                record["timeline"] = timeline.to_segments_list()
+                        completed_results.append(record)
                         for saved_file in result.get('saved_files', []):
                             if saved_file.lower().endswith(('.txt', '.md', '.srt', '.vtt')):
                                 generated_transcript_files.append(saved_file)

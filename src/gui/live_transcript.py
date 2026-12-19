@@ -23,6 +23,8 @@ class _StreamState:
     visible_words: list[str]
     latest_words: list[str]
     rendered: bool = False
+    last_revision: int = -1
+    finalized: bool = False
 
 
 class LiveTranscriptPresenter:
@@ -65,10 +67,12 @@ class LiveTranscriptPresenter:
         key = self._stream_key(event)
         stream = self._streams.get(key)
         if stream is None:
-            stream = _StreamState([], incoming)
+            stream = _StreamState([], incoming, last_revision=event.revision, finalized=(event.status == "final"))
             self._streams[key] = stream
             delta = incoming
         elif event.status == "final":
+            if stream.finalized and event.revision <= stream.last_revision:
+                return ""
             if self._has_prefix(stream.visible_words, incoming):
                 delta = incoming[len(stream.visible_words):]
             else:
@@ -79,12 +83,17 @@ class LiveTranscriptPresenter:
                 delta = incoming
                 self._forget_pieces(key, stream)
             stream.latest_words = incoming
+            stream.last_revision = max(stream.last_revision, event.revision)
+            stream.finalized = True
         else:
+            if stream.finalized or event.revision < stream.last_revision:
+                return ""
             common = self._common_prefix_length(stream.latest_words, incoming)
             stable_end = min(common, max(0, len(stream.latest_words) - 2))
             stable_words = stream.latest_words[:stable_end]
             delta = stable_words[len(stream.visible_words):] if self._has_prefix(stream.visible_words, stable_words) else []
             stream.latest_words = incoming
+            stream.last_revision = event.revision
         stream.visible_words.extend(delta)
         if stream.visible_words:
             rendered_event = TranscriptEvent(

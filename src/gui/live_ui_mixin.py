@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QElapsedTimer, Qt, QTimer
+from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -37,23 +39,8 @@ class LiveUiMixin:
         tab = QWidget()
         tab.setObjectName("live_workspace")
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(self._px(8), self._px(8), self._px(8), self._px(8))
+        layout.setContentsMargins(self._px(8), self._px(6), self._px(8), self._px(8))
         layout.setSpacing(self._px(6))
-
-        heading = QHBoxLayout()
-        heading.setObjectName("live_workspace_heading")
-        title_block = QVBoxLayout()
-        title_block.setSpacing(self._px(1))
-        title = QLabel(self._t("Live", "Live"))
-        title.setObjectName("page_title")
-        title_block.addWidget(title)
-        subtitle = QLabel()
-        self._bilingual(subtitle.setText, "Запись и расшифровка в реальном времени", "Live capture and transcription")
-        subtitle.setObjectName("page_subtitle")
-        title_block.addWidget(subtitle)
-        heading.addLayout(title_block)
-        heading.addStretch()
-        layout.addLayout(heading)
 
         workspace = QHBoxLayout()
         workspace.setObjectName("live_three_pane_layout")
@@ -188,19 +175,18 @@ class LiveUiMixin:
         return source_pane
 
     def _create_live_capture_pane(self) -> QWidget:
-        """Центр: таймер, статус, кнопки записи и сама расшифровка."""
+        """Центр: компактная панель управления записью и сама расшифровка."""
         capture_pane = QWidget()
         capture_pane.setObjectName("live_capture_pane")
         capture_pane.setMinimumWidth(self._px(235))
         capture_layout = QVBoxLayout(capture_pane)
         capture_layout.setContentsMargins(0, 0, 0, 0)
-        capture_layout.setSpacing(self._px(6))
+        capture_layout.setSpacing(self._px(4))
 
-        recorder = QGroupBox()
-        self._bilingual(recorder.setTitle, "Запись", "Recording")
+        recorder = QFrame()
         recorder.setObjectName("live_recorder_card")
         recorder_layout = QVBoxLayout(recorder)
-        recorder_layout.setContentsMargins(self._px(10), self._px(7), self._px(10), self._px(8))
+        recorder_layout.setContentsMargins(self._px(8), self._px(6), self._px(8), self._px(6))
         recorder_layout.setSpacing(self._px(4))
         self._live_timer_clock = QElapsedTimer()
         self._live_timer_elapsed_ms = 0
@@ -208,80 +194,71 @@ class LiveUiMixin:
         self._live_timer_ticker = QTimer(capture_pane)
         self._live_timer_ticker.setInterval(1000)
         self._live_timer_ticker.timeout.connect(self._refresh_live_recorder_timer)
+
+        self.live_controls_layout = QHBoxLayout()
+        self.live_controls_layout.setSpacing(self._px(4))
+        self.btn_live_start = QPushButton(self._t("НАЧАТЬ ЗАПИСЬ", "START LIVE"))
+        self.btn_live_start.setObjectName("live_record_button")
+        self.btn_live_start.setFixedHeight(self._px(28))
+        self.btn_live_start.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.btn_live_start.clicked.connect(self._start_live_session)
+        self.btn_live_pause = QPushButton(self._t("Пауза", "Pause"))
+        self.btn_live_pause.setObjectName("secondary_button")
+        self.btn_live_pause.setFixedHeight(self._px(28))
+        self.btn_live_pause.clicked.connect(self._pause_live_session)
+        self.btn_live_stop = QPushButton(self._t("Остановить", "Stop"))
+        self.btn_live_stop.setObjectName("live_stop_button")
+        self.btn_live_stop.setFixedHeight(self._px(28))
+        self.btn_live_stop.clicked.connect(self._stop_live_session)
+        self.btn_live_scale = self._create_transcript_scale_button("live_scale_button")
+        self.live_controls_layout.addWidget(self.btn_live_start, 1)
+        self.live_controls_layout.addWidget(self.btn_live_pause)
+        self.live_controls_layout.addWidget(self.btn_live_stop)
+        self.live_controls_layout.addWidget(self.btn_live_scale)
+        recorder_layout.addLayout(self.live_controls_layout)
+
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 0, 0, 0)
+        status_row.setSpacing(self._px(8))
         self.lbl_live_timer = QLabel("00:00:00")
         self.lbl_live_timer.setObjectName("live_timer_display")
-        self.lbl_live_timer.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_live_timer.setFixedHeight(self._px(22))
+        self.lbl_live_timer.setFont(self._font(10, QFont.Weight.Bold, fixed=True))
         self._bilingual(
             self.lbl_live_timer.setToolTip,
             "Таймер отражает длительность активной записи.",
             "The timer reflects active capture duration.",
         )
-        recorder_layout.addWidget(self.lbl_live_timer)
+        status_row.addWidget(self.lbl_live_timer)
+        self.lbl_live_status = QLabel(self._t(*LIVE_READY_TEXT))
+        self.lbl_live_status.setObjectName("live_status_display")
+        self.lbl_live_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        status_row.addWidget(self.lbl_live_status, 1)
         self.lbl_live_waveform = QLabel(self._t(*LIVE_WAVEFORM_TEXTS["idle"]))
         self.lbl_live_waveform.setObjectName("live_waveform_display")
-        self.lbl_live_waveform.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_live_waveform.setWordWrap(True)
-        self.lbl_live_waveform.setMaximumHeight(self._px(40))
+        self.lbl_live_waveform.setStyleSheet(self._transparent_label_style(self._colors()["text_mute2"]))
         self._bilingual(
             self.lbl_live_waveform.setToolTip,
             "Индикатор аудиосигнала ожидает активную сессию.",
             "The audio signal indicator is waiting for an active session.",
         )
-        recorder_layout.addWidget(self.lbl_live_waveform)
-        self.lbl_live_status = QLabel(self._t(*LIVE_READY_TEXT))
-        self.lbl_live_status.setObjectName("live_status_display")
-        self.lbl_live_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_live_status.setWordWrap(True)
-        self.lbl_live_status.setMaximumHeight(self._px(24))
-        recorder_layout.addWidget(self.lbl_live_status)
+        self.lbl_live_waveform.hide()
+        status_row.addWidget(self.lbl_live_waveform)
+        recorder_layout.addLayout(status_row)
+
         self.lbl_live_problem = QLabel("")
         self.lbl_live_problem.setObjectName("live_problem_display")
         self.lbl_live_problem.setWordWrap(True)
         self.lbl_live_problem.setStyleSheet("color: #d9534f;")
         self.lbl_live_problem.hide()
         recorder_layout.addWidget(self.lbl_live_problem)
-
-        self.live_controls_layout = QHBoxLayout()
-        self.live_controls_layout.setSpacing(self._px(4))
-        self.btn_live_start = QPushButton(self._t("НАЧАТЬ ЗАПИСЬ", "START LIVE"))
-        self.btn_live_start.setObjectName("live_record_button")
-        self.btn_live_start.setFixedHeight(self._px(30))
-        self.btn_live_start.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        self.btn_live_start.clicked.connect(self._start_live_session)
-        self.btn_live_pause = QPushButton(self._t("Пауза", "Pause"))
-        self.btn_live_pause.setObjectName("secondary_button")
-        self.btn_live_pause.setFixedHeight(self._px(24))
-        self.btn_live_pause.clicked.connect(self._pause_live_session)
-        self.btn_live_stop = QPushButton(self._t("Остановить", "Stop"))
-        self.btn_live_stop.setObjectName("live_stop_button")
-        self.btn_live_stop.setFixedHeight(self._px(24))
-        self.btn_live_stop.clicked.connect(self._stop_live_session)
-        transport_actions = QVBoxLayout()
-        transport_actions.setSpacing(self._px(2))
-        transport_actions.addWidget(self.btn_live_pause)
-        transport_actions.addWidget(self.btn_live_stop)
-        self.live_controls_layout.addWidget(self.btn_live_start, 1)
-        self.live_controls_layout.addLayout(transport_actions)
-        recorder_layout.addLayout(self.live_controls_layout)
         capture_layout.addWidget(recorder)
 
         transcript_panel = QGroupBox()
         self._bilingual(transcript_panel.setTitle, "Live-расшифровка", "Live transcript")
         transcript_panel.setObjectName("live_transcript_card")
         transcript_layout = QVBoxLayout(transcript_panel)
-        transcript_layout.setContentsMargins(self._px(8), self._px(6), self._px(8), self._px(8))
-        transcript_layout.setSpacing(self._px(3))
-        transcript_hint = QLabel()
-        self._bilingual(
-            transcript_hint.setText,
-            "Таймкоды и мягкие метки спикеров появятся по мере распознавания.",
-            "Timecodes and restrained speaker labels appear as speech is recognized.",
-        )
-        transcript_hint.setObjectName("page_subtitle")
-        transcript_hint.setWordWrap(True)
-        transcript_hint.setMaximumHeight(self._px(28))
-        transcript_layout.addWidget(transcript_hint)
+        transcript_layout.setContentsMargins(self._px(6), self._px(4), self._px(6), self._px(6))
+        transcript_layout.setSpacing(self._px(2))
         self.live_transcript = _GrowingTextEdit()
         self.live_transcript.setObjectName("live_transcript_display")
         self.live_transcript.setReadOnly(True)

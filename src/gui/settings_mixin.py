@@ -177,6 +177,9 @@ class SettingsMixin:
 
         self._restore_asr_settings()
 
+        saved_transcript_scale = self.user_settings.get_value("transcript_scale_percent", 100)
+        self._set_transcript_scale(saved_transcript_scale, persist=False)
+
         self._rebuild_pending_llm_transcripts()
         self._refresh_llm_files_list()
         if hasattr(self, "_restore_support_surface_settings"):
@@ -316,6 +319,10 @@ class SettingsMixin:
         self.user_settings.set_value("llm_custom_prompt", self.txt_llm_custom_prompt.toPlainText())
         self.user_settings.set_value("llm_manual_transcript", self.txt_llm_transcript.toPlainText())
         self.user_settings.set_value("active_tab_index", self.tabs.currentIndex())
+        self.user_settings.set_value(
+            "transcript_scale_percent",
+            getattr(self, "_transcript_scale_percent", 100),
+        )
         self.user_settings.set_value("llm_actions", {k: cb.isChecked() for k, cb in self.llm_action_checkboxes.items()})
         self.user_settings.set_value("llm_export_formats", {k: cb.isChecked() for k, cb in self.llm_export_checkboxes.items()})
         if self.llm_output_dir:

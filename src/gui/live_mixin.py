@@ -545,6 +545,13 @@ class LiveMixin:
         self._report_live_result(result)
         self._update_live_control_state(CaptureState.STOPPED)
         self._sync_live_conversation()
+        if not getattr(self, "_close_pending", False) and hasattr(self, "_show_processing_result"):
+            from .result_playback import build_live_result_record
+
+            record = build_live_result_record(result)
+            if record is not None:
+                self._last_processing_results = [record]
+                self._show_processing_result()
         self._continue_pending_close()
 
     def _update_live_control_state(self, state: CaptureState | None = None) -> None:
