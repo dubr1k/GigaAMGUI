@@ -1,111 +1,307 @@
-# GigaAM v3 Transcriber
+<p align="center">
+  <img src="assets/banner.png" alt="GigaAMGUI: from audio, video and Live recordings to a transcript, subtitles and a summary" width="100%">
+</p>
+
+# GigaAMGUI · GigaAM Transcriber
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Desktop: PyQt6](https://img.shields.io/badge/Desktop-PyQt6-41CD52)](https://www.riverbankcomputing.com/software/pyqt/)
+[![macOS: Swift](https://img.shields.io/badge/macOS-Liquid%20Glass-000000?logo=apple)](#gigaam-liquid--native-macos-app)
 [![API: FastAPI](https://img.shields.io/badge/API-FastAPI-009688)](https://fastapi.tiangolo.com/)
 [![Web: Docker](https://img.shields.io/badge/Web-Docker-2496ED)](https://www.docker.com/)
 [![GitHub stars](https://img.shields.io/github/stars/dubr1k/GigaAMGUI?style=social)](https://github.com/dubr1k/GigaAMGUI/stargazers)
 
 [🇷🇺 Русская версия](README.md) · **🇺🇸 English**
 
-Russian speech-to-text transcription for audio and video powered by **GigaAM-v3**. One shared service layer with five interfaces: Desktop GUI, CLI, REST API, Web GUI, and terminal TUI.
+**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 3.3.1 and Android 3.8.1](docs/RELEASE_NOTES_3.3.1.md#english)
 
-> GigaAM Transcriber is a complete workflow for transcription, export, diarization, and LLM post-processing—not just a model wrapper.
+GigaAMGUI turns a recording of an interview, meeting or lecture into text. Open
+an audio or video file, enable speaker separation and get a transcript with
+each participant's turns. To check a name or number, click a word and listen to
+the original phrase. Save the finished text as TXT or Markdown, and subtitles
+as SRT or VTT.
+
+**Where a recording is processed.** On a computer and on Android, recognition
+runs locally. Downloading models for the first time needs a network connection.
+With the web panel or API, the chosen server processes the recording. If you
+send text to an external language model, its provider receives it.
+
+| Task | Where to start |
+|---|---|
+| Transcribe a file on a computer | [GigaAM Liquid](#gigaam-liquid--native-macos-app) for Mac with Apple Silicon; [Rust Liquid or PyQt](#ready-builds) for Windows and Linux. A separate PyQt build exists for Intel Macs. |
+| Record an interview on a phone | [Android 9 and newer](#android): download a model, enable transcription during recording and start the recorder. |
+| Record a conversation on a computer | In [Live](#live-recording-and-real-time-transcription) choose the microphone, system audio or both. |
+| Process a folder or connect another service | [TUI and CLI](#interfaces), [REST API](docs/API.md), [MCP](docs/MCP.md) or the [web panel in Docker](#web-panel-in-docker). |
+
+This README describes `main`. Playback in the transcript editor requires
+GigaAMGUI 3.3.1 or Android 3.8.1 or later. Check [Releases](https://github.com/dubr1k/GigaAMGUI/releases)
+for the available builds.
 
 ## Contents
 
+- [What it looks like](#what-it-looks-like)
+- [Android](#android)
+- [Check a transcript against the recording](#check-a-transcript-against-the-recording)
 - [Features](#features)
-- [Quick start](#quick-start)
+- [Ready builds](#ready-builds)
 - [Updates and model downloads](#updates-and-model-downloads)
-- [Live desktop](#live-desktop)
+- [Privacy and LLM](#privacy-and-llm)
+- [GigaAM Liquid — native macOS app](#gigaam-liquid--native-macos-app)
+- [Run from source](#run-from-source)
 - [Interfaces](#interfaces)
-- [Configuration](#configuration)
-- [Intelligent audio preprocessing](#intelligent-audio-preprocessing)
+- [Live: recording and real-time transcription](#live-recording-and-real-time-transcription)
+- [LLM: summaries, action items and custom prompts](#llm-summaries-action-items-and-custom-prompts)
+- [Subtitles](#subtitles)
+- [Diarization — who speaks](#diarization--who-speaks)
+- [Audio preprocessing and noise reduction](#audio-preprocessing-and-noise-reduction)
 - [ASR backend](#asr-backend)
+- [Where models and data are stored](#where-models-and-data-are-stored)
 - [Offline builds](#offline-builds)
-- [Project layout](#project-layout)
-- [Screenshots](#screenshots)
+- [Web panel in Docker](#web-panel-in-docker)
+- [Repository layout](#repository-layout)
+- [License](#license)
 - [Credits](#credits)
+
+## What it looks like
+
+### Android
+
+| Recorder | Transcript and player | Models |
+|:---:|:---:|:---:|
+| ![Android recorder](assets/screenshots/android-recording.png) | ![Transcript with playback controls](assets/screenshots/android-transcript.png) | ![Choosing a recognition model on Android](assets/screenshots/android-models.png) |
+
+1. [Install the APK](android/RELEASE.md). In **Models**, download a recognition model — GigaAM v3 suits Russian speech. For speaker separation also download the speaker models.
+2. Pick a saved file or enable **Transcribe while recording** before starting the recorder. In Live the text appears as the conversation goes and may change.
+3. Tap a word in the transcript to hear it. To edit, tap the pencil, put the cursor on a word and choose **From cursor**. **Save** updates the text in the journal. The **Text size** setting changes the on-screen font, not the export.
+
+[Android guide](android/README.md) · [How to fix a transcript](android/README.md#как-исправить-расшифровку) · [What to do if the sound is missing](android/README.md#как-прослушать-фразу)
+
+### GigaAM Liquid (macOS)
+
+| Processing | Live |
+|---|---|
+| ![Liquid — processing](assets/screenshots/liquid-processing-light.png) | ![Liquid — Live](assets/screenshots/liquid-live-light.png) |
+
+| LLM: provider detected automatically | Settings → LLM: discovered CLI tools |
+|---|---|
+| ![Liquid — LLM](assets/screenshots/liquid-llm-light.png) | ![Liquid — LLM tools](assets/screenshots/liquid-settings-llm-light.png) |
+
+Dark theme: [processing](assets/screenshots/liquid-processing-dark.png) ·
+[Live](assets/screenshots/liquid-live-dark.png) ·
+[LLM](assets/screenshots/liquid-llm-dark.png) ·
+[LLM settings](assets/screenshots/liquid-settings-llm-dark.png).
+
+### Classic app (PyQt, Windows / macOS / Linux)
+
+| Processing | LLM |
+|---|---|
+| ![PyQt — processing](assets/screenshots/pyqt-processing-light.png) | ![PyQt — LLM](assets/screenshots/pyqt-llm-light.png) |
+
+| LLM settings: tools table | Dark theme |
+|---|---|
+| ![PyQt — LLM settings](assets/screenshots/pyqt-llm-settings-light.png) | ![PyQt — dark theme](assets/screenshots/pyqt-processing-dark.png) |
+
+### Terminal interface (TUI, macOS / Linux)
+
+| Recognition: a batch of three files | Batch finished: summary and results |
+|---|---|
+| ![TUI — processing](assets/screenshots/tui-processing.png) | ![TUI — batch finished](assets/screenshots/tui-batch-done.png) |
+
+| F9: saved results | F2: summary via Claude Code |
+|---|---|
+| ![TUI — results](assets/screenshots/tui-results.png) | ![TUI — LLM](assets/screenshots/tui-llm.png) |
+
+| F3: detected LLM CLIs with versions | Help: keys and commands |
+|---|---|
+| ![TUI — LLM provider picker](assets/screenshots/tui-settings-llm.png) | ![TUI — help](assets/screenshots/tui-help.png) |
+
+## Android
+
+[GigaAM GUI](android/README.md) recognizes speech right on the device. The
+Android version is numbered separately from the desktop release: **3.8.1**
+(`dev.dubr1k.gigaam`, Android 9 or newer) corresponds to desktop release 3.3.1.
+For most phones use `GigaAM-3.8.1-arm64-v8a.apk`; the separate `armeabi-v7a`,
+`x86_64`, `x86` and universal APKs are listed in
+[how to choose an APK and keep your data](android/RELEASE.md).
+
+- Recognition runs locally with one of six models: GigaAM v3 CTC, GigaAM v3 E2E
+  RNN-T, GigaAM Multilingual CTC (21 languages), GigaAM v4 RNN-T, GigaAM
+  Multilingual v2 RNN-T and TinyASR (RU/EN/UK, about 40 MB).
+- The recorder transcribes as it records; saved files can be transcribed with
+  speaker separation. Results go to the on-device journal and export to `txt`,
+  `txt_timecodes`, `txt_diarize`, `txt_diarize_timecodes`, `md`, `srt` and
+  `vtt`.
+- In **Models**, download, delete or resume a model, import audio and choose
+  where weights are stored: the app's internal storage or a drive. Changing the
+  folder leaves the old files on the drive, and you can return to them in the
+  same menu. One folder is shared by recognition and speaker separation.
+- In the editor, text is split into the original timed fragments: fix the text
+  or the speaker name, remove a speaker label by clearing the field, **Reset**
+  restores one fragment, and **Save** updates the journal without running
+  recognition again. Edits stay only in app memory until saved.
+- In **Settings → App updates**, check for updates from the signed GitHub
+  Releases catalogue and download a matching APK; Android asks for installer
+  permission only for this app and confirms the install in its own dialog. From
+  3.8.0, install 3.8.1 manually once. Finish recording and processing before
+  installing, and export recordings and transcripts before migrating from a
+  preview build: preview data is not transferred automatically.
+
+Data and settings stay on the device; the network is needed only for the first
+model download and for updates.
+
+## Check a transcript against the recording
+
+Open a result and select the file. Click a word with a timestamp to hear it in
+the recording. If the model returned only the time of a turn, playback starts
+at the beginning of the segment. No subtitle export or timestamped TXT is
+needed for this. A plain TXT file alone contains no timing marks and does not
+replace the original recording.
+
+In the editor a click in the text places the cursor but does not start
+playback. To listen to a spot, put the cursor on a word and start playback from
+the cursor. Pause leaves the text open. If an edited word has no reliable
+timing, playback starts at the beginning of the segment.
+
+| Where you edit text | How to hear the phrase | Where edits go |
+|---|---|---|
+| GigaAM Liquid on macOS | In **Result** click the pencil. **⌘↩** plays from the cursor, **⇧⌘↩** pauses or resumes. | **⌘S** saves a separate TXT. |
+| PyQt | **F5** plays from the cursor, **F6** pauses. | A separate TXT. |
+| Rust Liquid | Put the cursor on a word in the editor and start playback. | A separate TXT. |
+| Android | Tap the pencil, touch a word and choose **From cursor**. | **Save** updates the journal entry. |
+
+For a temporary URL import in Rust Liquid, enable **Keep audio until the result
+is closed** before processing to listen afterwards. By default, the app removes
+the temporary file after processing. If the source is unavailable, the text can
+still be read and copied. History after a restart does not restore the audio or
+the text kept in the window's memory.
+
+If processing takes longer than expected, expand **Processing log** below the
+progress bar. It shows when model download, verification, loading into memory
+and recognition started. **Copy log** copies stages and counters, not file
+names, paths or transcript text.
+
+In the terminal, open a result with Enter. The arrow keys select a word, Enter
+plays it, Space pauses it and Esc closes the reader. Playback requires a
+compatible local worker and an audio output device.
+
+Live transcribes incoming audio. Showing intermediate text while processing a
+finished file does not use the microphone. To check a Live session against the
+sound afterwards, enable saving for the desired track before starting.
 
 ## Features
 
-- Batch processing, recursive folder scans, drag & drop, and media downloads through `yt-dlp`.
-- Export to `txt`, `txt_timecodes`, `txt_diarize`, `txt_diarize_timecodes`, `md`, `srt`, and `vtt`.
-- SRT/VTT are split into short phrases using punctuation and word timestamps;
-  line count and line width are configurable without changing TXT/MD output.
-- With diarization, SRT names a speaker only when the speaker changes
-  (`Спикер №1:`), while VTT keeps a standard `<v Спикер №1>` voice span on every
-  cue.
-- Selectable diarization through `pyannote-community`, `pyannote-3.1`, ONNX PyAnnote + WeSpeaker, or NVIDIA Streaming Sortformer v2.1.
-- Automatic quality diagnostics, conservative cleanup, and timeline-safe fallback.
-- MLX RNN-T on Apple Silicon; CPU, CUDA, Intel XPU, and MPS support.
-- LLM summaries, action items, and custom prompts.
-- OpenAI-compatible API, Claude Code, Codex, OpenCode, Pi, oh-my-pi, and arbitrary CLI LLM providers. CLI tools are discovered automatically (PATH + homebrew/npm/bun/nvm); status and version are shown in the settings.
-- RU/EN, light/dark themes, logs, stage-aware progress, and queue cancellation.
-- Authenticated Web UI with SSE progress, restored tasks, and Docker hardening.
+**Recognition**
 
-## Quick start
+- Batch processing of files and whole folders (including subfolders), drag &
+  drop, and downloads from links through `yt-dlp`.
+- Export to `txt`, `txt` with timecodes, `md`, `srt`, `vtt`, and with
+  diarization to text with speaker names (with and without timecodes).
+- GigaAM v3 models for Russian; GigaAM Multilingual and Multilingual v2 for
+  multiple languages; the compact [TinyASR](#tinyasr-ru--en--uk-cpu) recognizes
+  Russian, English and Ukrainian on the CPU.
+- Python clients offer MLX on Apple Silicon, ONNX Runtime and PyTorch for
+  GigaAM. [The backend choice](#asr-backend) depends on the model and hardware.
+- Automatic audio preprocessing: the app evaluates the recording and, when it
+  really helps, normalizes loudness, removes noise with a light filter or
+  DeepFilterNet.
 
-### 1. Install dependencies
+**Speakers and subtitles**
+
+- In PyQt and the CLI, choose pyannote Community-1, pyannote 3.1, ONNX (pyannote
+  + WeSpeaker) or NVIDIA Streaming Sortformer v2.1 for speaker separation.
+- SRT/VTT are split into short phrases by punctuation and word timestamps; the
+  line count and line width are configurable and do not affect TXT/MD.
+
+**Real time**
+
+- On Android the recorder recognizes speech from the microphone. On a computer
+  system audio can be captured too. PyQt offers separate tracks, speaker
+  separation and a floating overlay with text and assistant questions.
+
+**LLM post-processing**
+
+- Ready-made **Summary** and **Action items** modes plus a custom prompt.
+- In the LLM API settings the **Timeout, s** field sets how long to wait for a
+  reply or the next stream chunk; the default is 180 seconds. For a slow local
+  server enter a larger integer and save the settings.
+- Providers: any OpenAI-compatible or Anthropic API, as well as local CLIs —
+  Claude Code, Codex, OpenCode, Pi, oh-my-pi and an arbitrary command.
+- CLI tools are discovered automatically (including from homebrew, npm, bun and
+  nvm, even when the app runs from Finder or Dock); their status and version
+  are shown in the settings.
+
+**Other**
+
+- Russian and English interface, light and dark themes, event log, stage-aware
+  progress, queue cancellation.
+- [GigaAM Liquid](#gigaam-liquid--native-macos-app) and Rust Liquid: updates
+  and model downloads, transcript editing with playback sync.
+- On-device Android app: recorder, journal, editing and on-device updates.
+- Authenticated web panel with SSE progress, restored tasks and a hardened
+  Docker image.
+
+## Ready builds
+
+Download the file for your system from the
+[Releases](https://github.com/dubr1k/GigaAMGUI/releases) page. The classic app
+comes in two variants: **standard** downloads models on first launch, and
+**offline** (`*-offline*`) contains the base ONNX models and needs neither
+network nor a Hugging Face token — see [Offline builds](#offline-builds).
+
+| System | Download |
+|---|---|
+| macOS, Apple Silicon — native app | `GigaAMLiquid-macos-arm64-<version>.zip` |
+| macOS, Apple Silicon — classic PyQt | `GigaAMTranscriber-macos-app-<version>.zip` |
+| macOS, Intel | `GigaAMTranscriber-macos-x86_64-app-offline-<version>.zip` (offline only, ONNX + CoreML, macOS 13+) |
+| Windows x64 — Rust Liquid | `GigaAMGUI-Rust-Liquid-windows-x64-setup.exe` |
+| Linux x64 — Rust Liquid | `GigaAMGUI-Rust-Liquid-linux-x64.AppImage` |
+| Windows x64 — PyQt | `GigaAMTranscriber-windows-x64.exe` or `GigaAMTranscriber-windows-x64-offline.zip` |
+| Linux x64 — PyQt | `GigaAMTranscriber-linux-x64` or `GigaAMTranscriber-linux-x64-offline.zip` |
+| Android 9 and newer | `GigaAM-<APK version>-arm64-v8a.apk` for most phones, `GigaAM-<APK version>-universal.apk` if the architecture is unknown |
+
+**Android.** Install one APK. The separate `armeabi-v7a`, `x86` and `x86_64`
+variants take less space than the universal one. Download the models you need
+in the app. If a preview version is already installed, export recordings and
+transcripts first: data is not transferred automatically. See
+[how to choose an APK and keep your data](android/RELEASE.md).
+
+macOS builds are ad-hoc signed, so Gatekeeper may refuse the first launch. Open
+the app via right-click → Open, or remove the quarantine attribute:
 
 ```bash
-git clone https://github.com/dubr1k/GigaAMGUI.git
-cd GigaAMGUI
-cp .env.example .env
-python -m pip install -r requirements.txt
-ffmpeg -version
+xattr -dr com.apple.quarantine /Applications/GigaAMLiquid.app
 ```
 
-### 2. Set a Hugging Face token for downloading Community-1
-
-```env
-HF_TOKEN=your_huggingface_token_here
-```
-
-Accept the terms for [`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1). A local or already cached model does not require a token; ONNX and Sortformer do not require one.
-
-Community-1 is the normal Python default and installs its runtime separately on first use. Existing `pyannote` settings and commands now select Community-1. Offline builds and Intel macOS retain ONNX by default; automatic Community-1 runtime installation is not supported on Intel macOS. Rust Liquid defaults to Community-1 on Windows and Linux and retains WeSpeaker on other platforms.
-The Python version also offers `pyannote-3.1`, which requires a Hugging Face token, access to the model, and pyannote.audio 3.1 dependencies.
-
-### Optional: live capture
-
-```bash
-# macOS 13+: ScreenCaptureKit for system audio, sounddevice for microphones
-python -m pip install -r requirements-live-macos.txt
-
-# Linux: sounddevice; system audio is available only from a PipeWire/PulseAudio monitor source
-sudo apt install libportaudio2   # the Linux sounddevice wheel does not ship PortAudio
-python -m pip install -r requirements-live-linux.txt
-```
-
-Portable and offline builds already bundle live capture (including PortAudio on
-Linux); the commands above are only needed when running from source.
-
-macOS requires **Microphone** permission for microphone capture and **Screen
-Recording** permission for system audio. ScreenCaptureKit requires macOS 13 or
-newer. Linux does not create a monitor source: enable PipeWire-Pulse or PulseAudio
-and confirm an input device named `Monitor` is available. Missing dependencies,
-permissions, or monitor sources report an error and do not create an audio track.
+On Windows, Rust Liquid has an installer. PyQt runs without installation: for
+the offline build unpack the ZIP first. Model paths must not contain Cyrillic
+characters — some native libraries cannot handle them.
 
 ## Updates and model downloads
 
-In Liquid, go to **Settings → Updates → Check for Updates**. In PyQt, use
-**Help → Check for Updates**. Rust Liquid and Android include update controls
-in Settings. Install the first build with these controls manually if your
-current version predates them.
+In Liquid, open **Settings → Updates → Check for Updates**. In PyQt, use
+**Help → Check for Updates…**. In Rust Liquid and Android, open **App updates**
+in Settings. Builds older than these commands need one manual install of the
+new version.
 
-Application updates use [GitHub Releases](https://github.com/dubr1k/GigaAMGUI/releases)
-only. The client verifies the signed catalog, selects the package for its
-platform and checks its size and SHA-256. In Liquid and PyQt you can choose
-manual checks, daily notifications, downloads with confirmation, or installation
-on quit. Android requires system confirmation to install an APK.
+Application updates come only from
+[GitHub Releases](https://github.com/dubr1k/GigaAMGUI/releases). The client
+verifies the signed catalogue, selects the package for its platform and checks
+its size and SHA-256. If GitHub is unavailable, repeat the check later. In
+Liquid and PyQt you can check manually, get notifications once a day, download
+with install confirmation or install on quit. Android asks for system
+confirmation before installing an APK. Update modes and server installation are
+described in [docs/UPDATES.md](docs/UPDATES.md) (Russian).
 
-In Liquid, open **Settings → Model Downloads**, choose the directory that
-holds the weights and click **Download Model**. In PyQt, use **Settings →
-Download Models**. Liquid, PyQt and the TUI share the selection for the current
-user. If you already have a data root, select its `models` subdirectory.
-Restart clients that were open when the path changed. Existing files stay in
-their original directory. App updates leave model downloads under your control.
+To download a model in advance in Liquid, open **Settings → Model Downloads**.
+In PyQt the entry is in **Settings → Download Models**. Click **Choose
+folder…**, point to the directory that holds the weights, select a model and
+click **Download model**. For a downloaded recognition model in Liquid click
+**Use model**. Application updates do not update the weights.
+
+Liquid, PyQt and the TUI of one user share one folder setting. To pick up
+existing weights from `GIGAAM_DATA_DIR`, select its `models` subdirectory.
+Restart clients that were open. Changing the folder leaves the old files in
+place, so you can return to them.
 
 ```bash
 gigaam --check-update
@@ -114,103 +310,145 @@ gigaam --model-dir "$HOME/GigaAM/models"
 gigaam --download-model mlx:multilingual_v2_rnnt
 ```
 
-MLX requires Apple Silicon. Run `gigaam --models` for the available IDs.
-On Android, use the model screen to choose an app storage volume. The web
-panel offers daily checks and manual model downloads. The host administrator
-sets the Compose data directory and runs `python3 scripts/update_web.py --apply`
-to install a verified server update.
+MLX requires an Apple Silicon Mac. `gigaam --models` shows the IDs for the
+other engines. On Android choose **Models → Folder**. The web panel shows
+**Updates and models**; the server folder is set by the administrator on the
+host.
 
-## Check a transcript against the recording
+## Privacy and LLM
 
-Open a result, select the file and click a timed word to hear it. If only segment times are available, playback starts at the beginning of the segment. This works without subtitle or timestamped TXT export. A plain TXT file alone contains neither word times nor audio.
+- **Recognition runs locally.** On the desktop and on Android, audio and video
+  files are not uploaded anywhere. The network is used to download models and
+  application updates, for `yt-dlp` media downloads and for the web panel, API
+  or LLM provider you choose to use.
+- **LLM post-processing is opt-in.** Only the transcript you send reaches the
+  provider you select: an API endpoint you configure (OpenAI-compatible or
+  Anthropic Messages API) or a local CLI tool (Claude Code, Codex, OpenCode, Pi,
+  oh-my-pi or your own command). Local CLI providers run on your machine.
+- **Safe CLI launch.** Agent CLIs run as an ordinary model request: without
+  tools and without saving a session (`--no-tools --no-session` for pi/omp,
+  `--tools "" --no-session-persistence` for Claude Code, `run --pure` for
+  OpenCode). The **Allow agent tools and sessions** toggle lifts this
+  restriction. The prompt is passed through stdin, not as a command-line
+  argument, so long transcripts do not hit the argument limit.
+- **Keys stay local.** Liquid stores the Hugging Face token and the API key in
+  the macOS Keychain; other clients use their local settings or `.env`. The
+  REST API and `/mcp` store only a hash of the access key in `.api_keys`
+  (override the path with `API_KEYS_FILE`); the raw value is printed once on
+  first start.
 
-For a temporary URL import in Rust Liquid, enable **Keep audio until the result is closed** before processing to listen afterwards. By default, the app removes the temporary file after processing. You can still read and copy the text. Restarting the app does not restore in-memory transcripts or audio from history.
+## GigaAM Liquid — native macOS app
 
-If processing takes longer than expected, expand the processing log below the progress bar. It distinguishes model download, verification, loading into memory and recognition. Copying the log includes stages and counters, not file names, paths or transcript text.
+**GigaAM Liquid** is a separate Swift/AppKit client with a Liquid Glass look
+(macOS 26; macOS 13–15 use plain blur). The archive holds a single
+`GigaAMLiquid.app`: all processing runs in the embedded Python engine in
+`Contents/Resources`, launched as a background process. No separate Python
+install is needed.
 
-In the terminal, open a result with Enter. Use the arrow keys to select a word, Enter to play, Space to pause and Esc to close the reader. Playback requires a compatible local worker and an audio output device.
+What the app has:
 
-Live transcribes incoming audio. Showing intermediate text while processing an existing file does not use the microphone. To play back a Live session later, enable recording for the desired track before starting.
+- **Processing** — drop files or paste a media link; output formats,
+  diarization, speaker count and subtitle settings are on the same page. The
+  finished text and files are on the **Result** page.
+- **Live** — microphone and/or system audio (ScreenCaptureKit), track
+  recording, transcription as you record, questions to the assistant about the
+  current recording.
+- **LLM** — summary, action items or a custom prompt for any transcript; the
+  selected provider shows its status (`● 18.2.5`, `○ not found`).
+- **Settings → LLM** — a table of all CLI tools with status, version and path;
+  **Browse…**, **Check** and **Rescan** buttons; arguments and the inner
+  provider for each CLI; the **Allow agent tools and sessions** toggle.
+- **Journal**, **API** (REST server request examples), **Settings** (model,
+  backend, diarization, audio, paths, theme, language).
 
-## Live desktop
+Permissions: **Microphone** for voice recording, **Screen Recording** for
+system audio (that is how ScreenCaptureKit works). The Hugging Face token and
+the API key are stored in the Keychain.
 
-The Desktop GUI's Live tab captures the microphone, system audio, or both sources
-at once; each source has its own device selection. It can save `mic.wav` and
-`system.wav` independently and, when both sources are captured, `mix.wav` as well.
-After the session stops, it can export `txt`, `txt_timecodes`, `txt_diarize`,
-`txt_diarize_timecodes`, `md`, `srt`, and `vtt`.
-
-Diarization is selectable as off, anonymous live estimates, or after-stop
-processing. Live estimates can change during the most recent 10 seconds; when
-live diarization is unavailable, source labels are retained. After-stop mode adds
-offline speaker labels to the recorded tracks.
-
-The **Overlay** button opens a floating, always-on-top window with final and
-partial transcript text. It accepts LLM questions using final events from the
-current session as context and can cancel answer generation.
-
-Live capture is supported on Windows, macOS, and Linux. On Windows, install
-`requirements-live-windows.txt` (PyAudioWPatch). On macOS 13+, microphone capture
-requires `requirements-live-macos.txt` and Microphone permission; system audio also
-requires Screen Recording permission and ScreenCaptureKit. On Linux, install
-`requirements-live-linux.txt` and the system `libportaudio2`; system audio is
-available only through an existing PipeWire/PulseAudio monitor source, which the
-application does not create. Released builds already bundle all of this.
-
-### Optional: NVIDIA Sortformer
-
-The full macOS `.app` already bundles Sortformer and NeMo. When running from
-source, install Sortformer separately so the heavy NeMo stack does not inflate
-the default installation:
+Build it yourself:
 
 ```bash
-python -m pip install -r requirements-sortformer.txt
-python cli.py --diarize --diarization-backend sortformer -f audio.wav
+# engine (PyInstaller, 5–20 minutes)
+bash packaging/build_exe_mac.sh              # → dist/GigaAMTranscriber.app
+# native client
+swift build -c release --package-path macos/GigaAMLiquid
 ```
 
-This uses `nvidia/diar_streaming_sortformer_4spk-v2.1` with the official
-high-latency model-card settings. The model auto-detects active
-speakers, supports at most four voices, and does not require `HF_TOKEN`.
-ASR-model-independent diarization was verified with `v3_e2e_rnnt`,
-`multilingual_ctc` (220M), and `multilingual_large_ctc` (600M). Both CTC models
-use the PyTorch backend.
-CUDA is recommended; CPU is much slower. On Apple Silicon, Sortformer runs on
-MPS. If a particular NeMo operation fails on MPS, the application retries once
-on CPU and records the fallback reason in the processing log. The model
-(~471 MB) is downloaded after the first **Start processing** click with
-Sortformer selected and remains in the user cache. The Space's NeMo 2.5.3 pin
-is intentionally avoided because later releases fix known vulnerabilities; the
-optional requirements file pins the reviewed 2.7 branch.
-For the Web UI, build the extended image with
-`INSTALL_SORTFORMER=1 docker compose build gigaam-web`.
+The exact bundle assembly (Info.plist, embedding the engine, signing) is
+described in `.github/workflows/build.yml`, step «Assemble and verify app
+bundle». For development, `swift run --package-path macos/GigaAMLiquid` from
+the repository root is enough — the client finds the project's
+`.venv/bin/python` by itself.
+
+## Run from source
+
+You need Python 3.10+ and `ffmpeg` in `PATH`.
+
+```bash
+git clone https://github.com/dubr1k/GigaAMGUI.git
+cd GigaAMGUI
+cp .env.example .env
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m pip install -r requirements.txt
+ffmpeg -version
+python app.py
+```
+
+To download Community-1, accept the terms for
+[`pyannote/speaker-diarization-community-1`](https://huggingface.co/pyannote/speaker-diarization-community-1)
+and put a Hugging Face read token in `.env` (`HF_TOKEN=…`). A local snapshot or
+an already cached model does not need a token. ONNX diarization and Sortformer
+do not require one.
+
+Additional requirement sets:
+
+```bash
+python -m pip install -r requirements-live-macos.txt     # Live on macOS 13+
+python -m pip install -r requirements-live-windows.txt   # Live on Windows (PyAudioWPatch)
+python -m pip install -r requirements-live-linux.txt     # Live on Linux (+ libportaudio2 pulseaudio-utils libasound2-plugins)
+python -m pip install -r requirements-sortformer.txt     # NVIDIA Sortformer (pulls NeMo)
+python -m pip install -r requirements-macos-mlx.txt      # MLX on Apple Silicon
+```
+
+For RTX 50xx (Blackwell) graphics cards install a compatible PyTorch first:
+
+```bash
+python -m pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
+python -m pip install -r requirements.txt
+```
 
 ## Interfaces
 
-| Interface | Start | Use case |
+| Interface | Start | When it helps |
 |---|---|---|
-| Desktop GUI | `python app.py` | Regular interactive work |
-| CLI | `python cli.py -f audio.wav -o output` | Scripts and automation |
+| Android | [Install APK](android/RELEASE.md) | Recorder and file transcription without a computer |
+| GigaAM Liquid (macOS) | `GigaAMLiquid.app` | Everyday work on a Mac |
+| Rust Liquid (Windows, Linux) | Windows installer or the Linux AppImage | File processing and transcript editing with playback |
+| Classic GUI (PyQt) | `python app.py` | Windows, Linux, macOS |
+| CLI | `python cli.py -f audio.wav -o output` | Scripts and batch automation |
 | REST API | `python api.py` | Integrations, OpenAI Audio API compatible: [docs/API.md](docs/API.md) |
 | MCP server | `gigaam mcp` | AI agents (Claude Code, Codex, Cursor): [docs/MCP.md](docs/MCP.md) |
-| Web GUI | `docker compose up -d --build gigaam-web` | Local web panel at `http://127.0.0.1:8001/` |
+| Web GUI | `docker compose up -d --build gigaam-web` | Local network server at `http://127.0.0.1:8001/` |
 | TUI *(preview)* | `cd tui && cargo run --release` | Interactive terminal queue |
 
-### TUI
+Install the TUI in one command:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/dubr1k/GigaAMGUI/main/scripts/install_tui.sh | bash
 gigaam
 ```
 
-In the TUI, `/update` checks for a new release. From the shell, use
-`gigaam --update` to install it or `gigaam --update-mode install` to opt in
-to automatic installation at interactive startup. Run `gigaam --version`
-for the TUI version and `gigaam --check-update` for the core version and
-latest release. When a PyQt or Liquid install is present on the same
-machine (`user_settings.json` found), settings — backend, model, LLM
-provider, formats, diarization, and more — are shared between the TUI and
-that app: whichever program saved last wins, and the other one picks up the
-change on its next start.
+In the interactive TUI, `/update` checks for a new release. From the shell, run
+`gigaam --update` to install it; `gigaam --update-mode install` enables
+automatic installation on a normal TUI start. `gigaam --version` shows the
+client version, and `gigaam --check-update` shows the shared core version and
+release status. If the TUI runs on a machine where a PyQt or Liquid client is
+installed (`user_settings.json` found), settings — backend, model, LLM provider,
+formats, diarization and more — are shared by the two programs. The TUI writes
+only the settings you changed in it: edits made in the other program while the
+TUI is open are not rolled back, and values this TUI build cannot use (such as
+MLX on Linux) are not overwritten. The TUI picks up outside changes on its next
+start.
 
 **TUI 2.2.1.** The interface is Russian by default; `/lang ru|en` (the
 «Language» row in Settings, or `--lang en` at start-up) switches it and stores
@@ -220,9 +458,9 @@ Tab/Shift+Tab or a click on the header. The Processing tab has the file queue
 on the left and the parameter panel (engine, model, formats, diarization,
 speakers, audio, folder) on the right: → moves the cursor into the panel, Enter
 or a click opens the value menu. The «▶ Next:» line under the main area says
-what to do next (paste a path → `s` starts → `L` runs the LLM → F9 saved files /
-F2 answer); `?` opens the help with every key and command. The mouse is on: click
-tabs, buttons, queue and settings rows, scroll lists with the wheel;
+what to do next (paste a path → `s` starts → `L` runs the LLM → F9 saved files
+/ F2 answer); `?` opens the help with every key and command. The mouse is on:
+click tabs, buttons, queue and settings rows, scroll lists with the wheel;
 `/mouse off` (or the «Mouse» row in Settings) hands the mouse back to the
 terminal for text selection — or hold Shift (Linux/Windows) / Option (macOS).
 `/settings` opens the Settings tab (a row list: Enter or a click changes the
@@ -234,7 +472,13 @@ are skipped. A duplicate path selects the existing item without resetting its
 result. Add / Insert / `/add` opens a labelled editor with arrows, Home/End,
 Backspace/Delete and Ctrl+U; Esc closes it. Outside editing, Delete / × removes
 one item, while Undo / Ctrl+Z / `/undo` restores the last removal. Full path
-opens the selected item's path and details. The pet hides in narrow terminals
+opens the selected item's path and details. Paths are read the same way
+everywhere (input field, `/output`, `/llm-file`, headless): `My\ Dir` and
+`"My Dir"` are one folder with a space, `~/…` is the home folder, `file://…` is
+decoded completely. On Windows `\` is a path separator, not an escape.
+`/output <folder>` creates the folder and is remembered between runs;
+`/output -` returns to saving next to each file. `f` / F8 toggles SRT subtitles
+without touching the other selected formats. The pet hides in narrow terminals
 to leave room for the queue.
 
 `s` / F5 starts pending files only. Enter on an item / Actions offers retrying
@@ -249,29 +493,37 @@ Russian aliases; F1–F12 are independent of the keyboard layout.
 **Connection and stopping.** TUI checks worker compatibility and readiness at
 startup without blocking the interface. After a disconnect, use Ctrl+R,
 `/reconnect` or Reconnect: the queue and results stay, and the previous job is
-never automatically repeated. Reconnect waits for confirmed old-worker shutdown.
-During ASR, Esc / Stop interrupts the current file (nothing is saved for it
-and it is marked as interrupted) and stops the queue;
-during LLM, Esc / Cancel request asks for cancellation. Another Esc / Terminate
-now opens confirmation: Yes terminates the owned worker and descendants, while
-No/Esc returns to waiting for cooperative cancellation. Unfinished output may
-be lost; a remote API may continue processing on its server.
-Large answers are not truncated as diagnostic logs: TUI accepts JSON messages up
-to 8 MiB; exceeding that limit reports a connection error instead of waiting
-forever. For ASR, the worker sends TUI only statuses and result paths; full
-transcripts remain in the saved files.
+never automatically repeated. Reconnect is allowed only after the old worker's
+shutdown is confirmed; if shutdown is not confirmed (for example, a child still
+holds the channel), Ctrl+R repeats the stop. Closing the terminal window
+(SIGHUP) and `kill` (SIGTERM) end the TUI like a normal exit: the terminal is
+restored, the worker and the CLIs it started are stopped. Adding files the
+worker has not answered within 120 s is cancelled with a message and the input
+is preserved. During ASR, Esc / Stop interrupts the current file (nothing is
+saved for it and it is marked as interrupted) and stops the queue; during LLM,
+Esc / Cancel request asks for cancellation. Another Esc / Terminate now opens
+confirmation: Yes terminates the owned worker and descendants, while No/Esc
+returns to waiting for cooperative cancellation. Unfinished output may be lost;
+a remote API may continue processing on its server. Large answers are not
+truncated as diagnostic logs: TUI accepts JSON messages up to 8 MiB; exceeding
+that limit reports a connection error instead of waiting forever. For ASR, the
+worker sends TUI statuses and result paths. Timestamps are used for playback in
+the viewer. A folder with too many files for one response is added with a clear
+"add in parts" error instead of dropping the connection; file names that are
+not UTF-8 are shown as an error in the log. The protocol is always UTF-8,
+including Windows paths with Cyrillic.
 
 **Progress and results.** Overall measures the whole batch, with the current
 file's percentage below it; preparation without an estimate displays “—”. The
 summary counts successful, failed, unstarted and interrupted files and elapsed
-time. F9 / Results (also `r` when results exist) opens saved session files, even after
-clearing the queue. Arrows select, PgUp/PgDn scroll the full path, Enter opens a
-text result in the system viewer, O opens its folder, and Esc closes the picker.
-Nothing opens automatically; missing files produce an error. The list currently
-retains ASR outputs and the latest LLM run; earlier LLM-run history is not yet
-implemented. Terminal restoration
-is tested on macOS for normal exit, worker failure and panic unwinding; Windows
-has compile-only verification so far.
+time. F9 / Results (also `r`, when results exist) opens saved session files,
+even after clearing the queue. Arrows select, PgUp/PgDn scroll the full path,
+Enter opens a text result in the system viewer, O opens its folder, and Esc
+closes the picker. Nothing opens automatically; missing files produce an error.
+The list currently retains ASR outputs and the latest LLM run; earlier LLM-run
+history is not yet implemented. Terminal restoration is tested on macOS for
+normal exit, worker failure and panic unwinding (the panic text stays in the
+normal terminal screen); Windows has compile-only verification so far.
 
 **Colour themes.** `/theme` without an argument opens a scrollable list of
 102 schemes, `/theme dark-monokai` switches by name (Tab completes it), the
@@ -288,7 +540,9 @@ light terminal background, `dark-*` a dark one.
 `gigaam llm FILE... --mode summary [options]` run without the interactive UI:
 one line per file on stdout, `--json` for a line-delimited stream of worker
 events, exit codes `0`/`1`/`2`/`3` (`3` means the worker could not start —
-run `gigaam --update`). The agent contract lives in `skills/gigaam/SKILL.md`;
+run `gigaam --update`). Ctrl+C or SIGTERM stop the worker together with the
+CLIs it started; if the worker crashes mid-run the command ends immediately
+with code `3`. The agent contract lives in `skills/gigaam/SKILL.md`;
 `gigaam --install-skill` installs it into `~/.claude/skills`,
 `~/.codex/skills`, `~/.agents/skills`.
 
@@ -309,195 +563,244 @@ The TUI provides `/subtitle-split on|off`, `/subtitle-lines 1..4`, and
 saved transcript), `/llm-path`, `/llm-provider-name`, `/llm-args`,
 `/llm-tools on|off`; F2 opens the LLM answer tab and F9 opens saved files.
 The first Esc during LLM work requests cancellation without terminating the
-worker; another Esc offers confirmed force-stop. Cue boundaries use word timestamps when available, with
-deterministic timing inside the original ASR segment as the fallback. With diarization, SRT names a speaker only when the
+worker; another Esc offers confirmed force-stop. Cue boundaries use word
+timestamps when available, with deterministic timing inside the original ASR
+segment as the fallback. With diarization, SRT names a speaker only when the
 speaker changes, and the width limit charges the label only to those cues — the
 rest use the full configured width. VTT keeps a standard `<v Спикер №1>` voice
 span on every cue: it is invisible in players but carries attribution and
 styling. At extremely narrow widths the visible label is compacted while
 preserving its identifying suffix; the VTT name is never truncated.
 
-## Configuration
+## Live: recording and real-time transcription
 
-### Data and model directory
+On [Android](#android) Live works with the microphone. Do not confuse it with
+the **Show text on the fly** toggle: that one shows intermediate text while a
+finished file is being processed.
 
-Set `GIGAAM_DATA_DIR` to place every large download on a drive of your choice.
-The application creates `runtimes` plus dedicated `models/gigaam`,
-`models/huggingface`, `models/onnx`, `models/torch`, `models/nemo`, and
-`models/deepfilter` subdirectories. This covers the PyTorch runtime, GigaAM,
-ONNX/MLX, Pyannote/Sortformer, NeMo, and DeepFilterNet.
+In GigaAM Liquid and PyQt the sources are the microphone, system audio or both
+at once, with a separate device selected for each. Optionally `mic.wav`,
+`system.wav` and, with both sources, `mix.wav` are saved. After stopping, the
+same export formats as for normal processing are available.
 
-- **Desktop GUI:** use `Settings → Data and model directory…`. Portable builds
-  also offer this choice before the first download. Restart after changing it;
-  existing models are deliberately not moved automatically.
-- **GUI/CLI:** `python app.py --data-dir /mnt/large/GigaAMData` or
-  `python cli.py --data-dir /mnt/large/GigaAMData ...`.
-- **TUI:** `gigaam --data-dir /mnt/large/GigaAMData`.
-- **REST API/Web:** set `GIGAAM_DATA_DIR` before server startup. With Docker
-  Compose it is the selected **host** path:
+Diarization in Live has three modes: off, anonymous real-time estimates (labels
+may change during the last 10 seconds) or full after-stop processing. The
+**Overlay** button opens a floating window above other apps with final and
+partial text; there you can also ask the LLM a question about what has already
+been transcribed.
+
+Platforms:
+
+- **macOS 13+** — microphone through `sounddevice` (Microphone permission),
+  system audio through ScreenCaptureKit (Screen Recording permission).
+- **Windows** — `requirements-live-windows.txt` (PyAudioWPatch, WASAPI
+  loopback).
+- **Linux** — `requirements-live-linux.txt` plus the system `libportaudio2`,
+  `pulseaudio-utils`, `libasound2-plugins`. System audio comes only from an
+  existing PipeWire/PulseAudio monitor source: the app finds it through
+  `pactl`, opens a stream on the ALSA `pulse` aggregate and switches to the
+  selected monitor through `move-source-output`. If switching fails, the
+  session ends with an error instead of recording the microphone in place of
+  system audio.
+
+Portable and offline builds already bundle everything for Live (including
+PortAudio on Linux); the commands above are only needed when running from
+source.
+
+## LLM: summaries, action items and custom prompts
+
+The LLM page accepts finished transcripts (files or pasted text) and runs them
+through the selected model in one of three modes: **Summary**, **Action items**
+or **Custom prompt**. The result is saved as `txt`, `md` or `docx` next to the
+transcript or in the chosen folder.
+
+### Providers
+
+| Provider | How it works |
+|---|---|
+| **API** | Any OpenAI-compatible endpoint or the Anthropic Messages API. The type is detected from the URL. Retries on 429/5xx honour `Retry-After`. Google Gemini connects through `https://generativelanguage.googleapis.com/v1beta/openai/`. |
+| **Claude Code** | `claude -p` — the local Anthropic CLI. |
+| **Codex** | `codex exec` — the OpenAI CLI. The client picks the model. |
+| **OpenCode** | `opencode run`, model as `provider/model`. |
+| **Pi** | `pi -p`; an inner provider (anthropic, openai, google…) can be set. |
+| **oh-my-pi** | `omp -p` — a fork of pi with 60+ providers; the model is given loosely (`opus`, `gpt-5.2`, `openai/gpt-5.2`). |
+| **Other** | Your own command: the prompt is passed as the last argument and on stdin; write `{stdin}` in the arguments to pass it through stdin only. |
+
+### How CLI tools are found
+
+An app launched from Finder, Dock or a shortcut gets an "empty" system `PATH`
+and does not see `claude`, `omp` or `codex` installed through homebrew, npm,
+bun or nvm. The lookup therefore:
+
+1. checks the process `PATH` and the usual install directories —
+   `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`, `~/.bun/bin`,
+   `~/.npm-global/bin`, `~/.volta/bin`, `~/.cargo/bin`, all nvm versions, pnpm;
+   on Windows — `%APPDATA%\npm`, scoop, bun, pnpm;
+2. runs the found binary with `--version`; the settings show status (`●` found,
+   `○` not found, `⚠` fails to start) and version;
+3. gives the CLI the same extended `PATH`, so npm wrappers `claude`/`opencode`
+   find `node`.
+
+An empty path field means automatic lookup. **Browse…** selects a binary
+manually, **Check** rechecks one tool, **Rescan** rechecks all of them. A tool
+that is not found shows its install command.
+
+### Safe launch
+
+By default agent CLIs run as an ordinary model request: without tools and
+without saving a session (`--no-tools --no-session` for pi/omp,
+`--tools "" --no-session-persistence` for Claude Code, `run --pure` for
+OpenCode). Summarizing a transcript is not a coding-agent task and should not
+clutter its history. The **Allow agent tools and sessions** toggle removes this
+restriction. The prompt is passed through stdin, not as a command-line
+argument: long transcripts do not hit the argument limit (128 KiB on Linux).
+
+**Arguments** in the settings are extra command-line flags appended as is, for
+example `--thinking low`. Usually they are not needed. **Provider** for Pi and
+oh-my-pi is the inner model supplier, to override the one configured in the
+CLI itself.
+
+## Subtitles
+
+SRT/VTT settings sit next to the format selection: lines per block, maximum
+line width and sentence splitting. They do not affect TXT and MD. The CLI
+accepts the same options:
 
 ```bash
-GIGAAM_DATA_DIR=/mnt/large/GigaAMData docker compose up -d --build gigaam-web
+python cli.py -f audio.wav --format srt --format vtt \
+  --subtitle-sentence-split --subtitle-max-lines 2 --subtitle-max-width 64
 ```
 
-Specialized variables (`HF_HOME`, `HUGGINGFACE_HUB_CACHE`, `TRANSFORMERS_CACHE`,
-`TORCH_HOME`, `NEMO_HOME`, `ONNX_MODEL_DIR`, `GIGAAM_RUNTIME_DIR`, `GIGAAM_CONFIG_DIR`,
-`GIGAAM_PYTORCH_MODEL_DIR`, and `GIGAAM_DEEPFILTER_DIR`) retain priority for
-advanced layouts. On Windows, keep model/runtime paths free of Cyrillic
-characters because some native DLL loaders cannot handle them reliably.
+In the TUI — `/subtitle-split on|off`, `/subtitle-lines 1..4`,
+`/subtitle-width 20..100`, and also `/audio-mode auto|off|light|denoise`,
+`/llm-file <path>` (LLM on any saved transcript), `/llm-path`,
+`/llm-provider-name`, `/llm-args`, `/llm-tools on|off`; F2 opens the LLM tab
+with answers, F9 opens saved files. The first Esc during LLM work requests
+cancellation without terminating the worker; another Esc offers confirmed
+force-stop.
 
-`ONNX_MODEL_DIR` is a root, not the folder of a single model: recognition, VAD
-and the ONNX diarization models are downloaded into their own sub-folders
-`<root>/<org>--<name>` (for example `istupakov--gigaam-v3-onnx`), and an empty
-or partially downloaded sub-folder is completed. The old layout — one ASR
-model folder with `config.json` inside — is still read; the other models then
-come from the offline bundle or the Hugging Face cache.
+When word timestamps are available each cue gets exact boundaries; otherwise
+time is distributed inside the original recognition segment. With diarization,
+SRT labels a speaker only when the speaker changes (`Спикер №1:`), while VTT
+adds a standard `<v Спикер №1>` to every cue — invisible in players but needed
+for attribution and styling.
 
-Small user settings stay in the system config directory so changing disks does
-not reset language, tokens, or processing preferences. Set `GIGAAM_CONFIG_DIR`
-separately when a fully self-contained configuration is required.
+## Diarization — who speaks
 
-For the Web UI, configure `.env`:
+| Engine | Features |
+|---|---|
+| **pyannote Community-1** | Default in the normal Python build, except Intel macOS; a separate environment is installed on first use. Downloading the model needs `HF_TOKEN` and access to the model; a local model works without a token. |
+| **pyannote 3.1** | The previous engine in the Python version; needs `HF_TOKEN`, access to the model and pyannote.audio 3.1 dependencies. Selected as `pyannote-3.1`. |
+| **ONNX** (PyAnnote + WeSpeaker) | No PyTorch and no token; preserves overlapping speech and clusters embeddings. Used in offline builds. |
+| **NVIDIA Sortformer v2.1** | Detects the number of speakers itself (up to four); no token needed. Best on CUDA, on Apple Silicon it runs through MPS with automatic CPU fallback. The model (~470 MB) is downloaded on first use. |
+
+The old `pyannote` value in settings and commands now selects Community-1.
+Offline builds and Intel macOS keep ONNX by default. Automatic installation of
+a separate Community-1 runtime is not available on Intel macOS; use ONNX or a
+tested compatible Python through `GIGAAM_COMMUNITY_PYTHON`. Rust Liquid uses
+Community-1 by default on Windows and Linux; on other platforms it keeps
+WeSpeaker.
+
+In Rust Liquid on Windows and Linux the WeSpeaker and segmentation models are
+stored in `models/wespeaker` inside the app data directory. When the
+recognition model changes, the program checks checksums and reuses already
+downloaded files. Suitable files from old folders are copied into the shared
+folder, originals stay in place.
+
+On Windows automatic installation looks for a compatible Python through `py`
+and `python` in `PATH`. If the managed Community-1 environment is incomplete,
+the app installs a new one and keeps the old one. The
+`GIGAAM_COMMUNITY_PYTHON` variable takes precedence: the user-specified
+environment is not changed automatically, and on a dependency error the message
+names the selected interpreter. Community-1 requires `pyannote.audio==4.0.7`, so
+do not point at a Python with 3.1 installed. In `auto` mode check the actual
+device in the log. Part of processing runs on the CPU even with CUDA. In the
+child process the thread count does not exceed four by default for each of the
+OpenMP, MKL and OpenBLAS pools. Explicit `OMP_NUM_THREADS`, `MKL_NUM_THREADS`
+and `OPENBLAS_NUM_THREADS` values are not changed by the program.
+
+Sortformer is already included in the full macOS build; from source install it
+with `requirements-sortformer.txt` (NeMo 2.7 — the Space versions are
+deliberately avoided because vulnerabilities were fixed later). On Windows
+Sortformer runs through ONNX Runtime without NeMo. For the web panel build the
+extended image: `INSTALL_SORTFORMER=1 docker compose build gigaam-web`.
+
+```bash
+python cli.py --diarize --diarization-backend sortformer -f audio.wav
+python cli.py --backend onnx --diarize --diarization-backend onnx -f audio.wav
+```
+
+Diarization always gets the original track (without noise reduction), so
+speaker timbre and timecodes are not distorted.
+
+## Audio preprocessing and noise reduction
+
+`AUDIO_PREPROCESSING_MODE=auto` (the default) measures loudness, noise floor,
+estimated SNR, clipping, silence, DC offset and spectral features before
+recognition and chooses one action: change nothing, normalize loudness, apply a
+light FFmpeg filter or enable DeepFilterNet for severe broadband noise. The
+processed variant is checked again and kept only if it is actually better —
+without more clipping, lost speech or changed duration. Pauses are never
+removed.
+
+DeepFilterNet is the official Rust binary `0.5.6`, downloaded from GitHub
+Releases on the first heavy noise case, verified by SHA-256 and stored in the
+cache. No DeepFilterNet Python package is needed. Without network or on an
+unsupported platform, recognition uses the original track.
 
 ```env
-WEB_SECRET=change_me
-WEB_USERNAME=admin
-WEB_PASSWORD=replace_with_strong_password
-```
-
-### Deploying the Web UI with Docker
-
-```bash
-cp .env.example .env
-mkdir -p uploads results logs cache
-docker compose up -d --build gigaam-web
-curl -fsS http://127.0.0.1:8001/health
-```
-
-The container listens on **8000**; Compose publishes it on the host as
-`127.0.0.1:8001`, so point your reverse proxy at 8001. The panel also serves the
-MCP endpoint `/mcp` (Streamable HTTP); its key comes from `API_KEYS_FILE`
-(`/data/.api_keys` under Compose, so it survives container recreation) and is
-printed once on first start:
-
-```bash
-docker compose logs gigaam-web | grep -m1 'gam_'
-```
-
-This container does not serve `/v1/audio/transcriptions` — that is the separate
-`api.py` service. The nginx snippet for `/mcp` (unbuffered SSE, long timeouts,
-`client_max_body_size`) is `deploy/nginx-mcp-location.conf`.
-
-Compose mounts the host-side `GIGAAM_DATA_DIR` at `/data` inside the container.
-Do not put host absolute paths into `HF_HOME`, `TORCH_HOME`, `NEMO_HOME`,
-`ONNX_MODEL_DIR`, or `GIGAAM_RUNTIME_DIR`: container caches must remain below
-`/data`. The container root filesystem is read-only, so moving caches back under
-`/home` will break VAD or diarization-model downloads.
-
-When upgrading, rebuild the container but preserve `GIGAAM_DATA_DIR`, `uploads`,
-`results`, and `logs`. Models and user files live in those mounts, and the new
-container reuses them automatically; they do not need to be copied into a backup
-of the container itself. If root created the bind-mount directories, grant UID
-`1000` write access before starting the service. `src/` and `web/` are mounted
-read-only, so new code reaches the container without a rebuild but new
-dependencies do not: a container that restarts with `ModuleNotFoundError` after
-an update needs `build`, not `restart`.
-
-After an upgrade, check the health endpoint and logs in addition to container
-status:
-
-```bash
-docker compose build gigaam-web && docker compose up -d gigaam-web
-docker compose ps gigaam-web
-docker compose logs --tail=200 gigaam-web
-curl -fsS http://127.0.0.1:8001/health
-```
-
-Confirm that the GPU and the word-timestamp path are alive:
-
-```bash
-docker compose exec gigaam-web python -c "import torch; print(torch.cuda.is_available())"
-docker compose exec gigaam-web python -c "from gigaam.model import GigaAMASR; print(hasattr(GigaAMASR, '_decode'))"
-```
-
-The second command must print `True`. Without `_decode` the ASR returns no word
-timestamps, and speaker labels then collapse to a single speaker per recognition
-block. The GigaAM revision is pinned in the `Dockerfile` and must match CI.
-
-For diarization workloads, also confirm that the log contains neither `Read-only
-file system` nor `VAD unavailable`, and that ASR segmentation uses VAD instead of
-the emergency `overlap_chunks` fallback. You can retain a tag for the previous
-image before upgrading for a quick rollback. Configure nginx or another reverse
-proxy to the container at `127.0.0.1:8001` separately.
-
-For RTX 50xx / Blackwell, install a compatible PyTorch build first:
-
-```bash
-python -m pip install torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
-python -m pip install -r requirements.txt
-```
-
-## Intelligent audio preprocessing
-
-`AUDIO_PREPROCESSING_MODE=auto` is the default. The application measures
-loudness, noise floor, estimated SNR, clipping, silence, DC offset, spectral
-flatness, and low-frequency noise. It then selects pass-through, normalization,
-light FFmpeg cleanup, or neural denoising. A second analysis rejects candidates
-that increase clipping, erase speech, fail to improve measurable noise, or alter
-duration. The enhanced track is used only for ASR; diarization keeps the aligned
-canonical track and pauses are never removed.
-
-For severe broadband noise, the official self-contained DeepFilterNet 0.5.6
-binary is downloaded on demand, verified against a pinned SHA-256, and stored in
-the runtime cache. No DeepFilterNet Python dependency is installed. Any download,
-platform, or inference failure falls back to the canonical audio.
-
-```env
-AUDIO_PREPROCESSING_MODE=auto  # off | auto | light | denoise
-# GIGAAM_DEEPFILTER_DIR=/writable/executable/cache
+AUDIO_PREPROCESSING_MODE=auto   # off | auto | light | denoise
 ```
 
 ```bash
-python cli.py --audio-preprocessing auto -f noisy.wav
+python cli.py --audio-preprocessing off -f studio.wav
 ```
 
 ## ASR backend
 
-On macOS Apple Silicon, `auto` uses [gigaam-mlx](https://github.com/aystream/gigaam-mlx) when supported and falls back to PyTorch; on macOS Intel it uses ONNX, and on other platforms it keeps PyTorch as the validated default. The ONNX backend uses `onnx-asr==0.12.0` for older models and a separate ONNX Runtime adapter for the newer exports; no PyTorch is needed for ONNX.
+| Backend | Where and why |
+|---|---|
+| `auto` | MLX on Apple Silicon, ONNX on Intel macOS, PyTorch elsewhere. |
+| `mlx` | [gigaam-mlx](https://github.com/aystream/gigaam-mlx) for Mac with Apple Silicon. |
+| `onnx` | ONNX Runtime without PyTorch: older models through `onnx-asr`, newer ones through a separate adapter. Providers: CPU, CUDA, TensorRT, CoreML, DirectML. |
+| `pytorch` | The classic engine; CPU, CUDA, Intel XPU, MPS. |
 
-`v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), Russian
-and English) and `multilingual_v2_rnnt`
+`v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), Russian and
+English) and `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
-21 languages) support PyTorch and ONNX. On Apple Silicon, `auto` prefers MLX
-for v3 RNNT, v4 RNNT and Multilingual v2 RNNT. Offline, it uses an available
-local ONNX model if MLX weights are missing.
+21 languages) are available through PyTorch and ONNX. On Apple Silicon `auto`
+prefers MLX for v3 RNNT, v4 RNNT and Multilingual v2 RNNT. Offline, when MLX
+weights are missing, it uses an available local ONNX model.
 
-For Multilingual v2, select `multilingual_v2_rnnt` and `mlx` in Liquid or run
+For Multilingual v2 select `multilingual_v2_rnnt` and the `mlx` engine in
+Liquid. In the terminal run
 `gigaam transcribe recording.wav --model multilingual_v2_rnnt --backend mlx`.
 The first run downloads about 1.56 GB of [MLX weights](https://huggingface.co/aystream/GigaAM-Multilingual-v2-mlx).
-Liquid and the TUI share these weights when configured with the same data
-directory. The model detects the spoken language automatically. Use
-`--backend onnx` to select ONNX explicitly.
+Liquid and the TUI share them when the same data directory is selected. The
+spoken language is detected automatically. For ONNX explicitly use
+`--backend onnx`.
 
-The native Rust Windows/Linux interface uses separate ONNX exports.
+The native Rust interface on Windows/Linux uses separate ONNX exports.
 
 Python ONNX uses third-party INT8 encoder exports
-[guest363 v4](https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx)
-and [DonYin multilingual v2](https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx).
-Revisions and SHA-256 hashes are pinned; multilingual also downloads the pinned
-tokenizer from the original ai-sage repository. The initial downloads are about
-247 MB and 804 MB respectively. Offline use requires all corresponding files to
-be cached beforehand; the standard offline archive does not include them. Both
-exports are MIT licensed (`licenses/GigaAM-MIT.txt`). Only `int8` and the unset
-value of `ONNX_QUANTIZATION` are supported for these exports. The v4 graph does
-not expose word timings, so only segment boundaries are available; multilingual
-provides token timings. Real-weight and frozen-bundle compatibility must still be
-verified on each target platform.
+[guest363 v4](https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx) and
+[DonYin multilingual v2](https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx).
+Their revisions and SHA-256 hashes are pinned in the app; multilingual also
+downloads the pinned tokenizer from the original ai-sage repository. The
+initial downloads are about 247 MB and 804 MB. Offline use requires all files
+of the needed model to be cached beforehand; the standard offline archive does
+not include them. These exports are MIT licensed (`licenses/GigaAM-MIT.txt`).
+Only `int8` and the unset value of `ONNX_QUANTIZATION` are supported for them.
+The v4 export exposes no word times: only segment boundaries are saved;
+multilingual provides token times. Compatibility of real weights and frozen
+builds should be verified on the target platform. Commands for checking real
+models in an isolated temporary cache and through the built portable worker
+are given below.
 
-The PyTorch path loads the original RNN-T weights with formatted `e2e` output:
+PyTorch loading uses the original RNN-T weights with formatted `e2e` output:
 486,276,070 bytes for v4 or 1,574,765,402 bytes for multilingual v2, plus about
 5.4 MB of supporting files. These repositories contain executable Transformers
-code; the application pins both code and weights to specific revisions.
+code; the application pins both code and weight revisions.
 
 **Real-model source and frozen smoke.** From the repository root, with the
 Python runtime requirements and `pytest` installed, use a fresh temporary cache.
@@ -541,7 +844,7 @@ CPU execution, not CUDA/CoreML compatibility. Check accelerated providers
 separately on suitable hardware. Give this CI step an outer job timeout: the
 worker helper's own timeout does not interrupt a blocked stdout read.
 
-Portable 1.3.1 builds align ONNX acceleration with the selected device:
+Portable builds align ONNX acceleration with the selected device:
 
 - Windows/Linux ship one `onnxruntime-gpu` distribution. `auto` resolves
   `CUDAExecutionProvider → CPUExecutionProvider` and reuses CUDA/cuDNN from the
@@ -558,12 +861,8 @@ chain is printed in the model-preparation log.
 
 ```bash
 python cli.py --backend auto -f audio.wav
-python cli.py --backend mlx -f audio.wav
-python cli.py --backend onnx --onnx-provider auto -f audio.wav
-python cli.py --backend pytorch -f audio.wav
+python cli.py --backend onnx --onnx-provider coreml -f audio.wav
 ```
-
-The same settings are available in the Desktop GUI and Web UI.
 
 ### REST API (OpenAI-compatible)
 
@@ -593,6 +892,7 @@ Response formats, streaming, errors and extensions: [docs/API.md](docs/API.md) (
 
 > `api.py` is its own process. `docker compose` starts the **web panel**
 > (`gigaam-web`), which serves the UI and `/mcp` but **not** the `/v1/*` routes.
+> If you need REST inside a container, run `api.py` alongside it (see below).
 
 ### MCP server for agents
 
@@ -621,7 +921,11 @@ ONNX diarization is also available without PyTorch or an HF token:
 python cli.py --backend onnx --diarize --diarization-backend onnx -f audio.wav
 ```
 
-It preserves overlapping-speech powerset classes, extracts WeSpeaker embeddings, and performs constrained clustering. Native Windows always routes Sortformer through ONNX without NeMo. Linux/macOS use native NeMo when it is installed and otherwise select portable ONNX automatically. ONNX Sortformer uses CUDA→CPU on Windows/Linux and CoreML→CPU on macOS.
+It preserves overlapping-speech powerset classes, extracts WeSpeaker
+embeddings, and performs constrained clustering. Native Windows always routes
+Sortformer through ONNX without NeMo. Linux/macOS use native NeMo when it is
+installed and otherwise select portable ONNX automatically. ONNX Sortformer uses
+CUDA→CPU on Windows/Linux and CoreML→CPU on macOS.
 
 Run comparisons on a local licensed corpus:
 
@@ -630,103 +934,221 @@ python scripts/benchmark_asr_backends.py corpus/asr.json --backend onnx --backen
 python scripts/benchmark_diarization_backends.py corpus/diarization.json --backend onnx --backend pyannote-community --output diarization-metrics.json
 ```
 
+### macOS Intel
+
+A separate offline asset is published for Intel Macs: the `.app` plus a
+`models` folder. The build has no torch and no mlx — recognition, VAD and
+diarization run entirely on ONNX Runtime (CoreML/CPU). macOS 13+ is required.
+arm64 builds do not run on Intel: Rosetta works only the other way around.
+
+```bash
+python -m pip install -r requirements-macos-x86_64.txt -r requirements-live-macos.txt
+bash packaging/build_exe_mac_x86_64.sh
+```
+
 ### TinyASR (RU / EN / UK, CPU)
 
-The experimental `tinyasr-en-ru-uk` model supports Russian, English and Ukrainian
-in file and Live recognition. Select a language explicitly or use automatic
-recognition, which verifies the detected language with TinyLID. Manual selection
-is faster for recordings in a known language. The compressed ASR, Silero VAD and
-language identification models total about 37.4 MiB.
+The experimental compact model `tinyasr-en-ru-uk` is available for local files
+and Live. Choose the spoken language automatically or manually (`ru`, `en`,
+`uk`). Automatic mode uses TinyLID to verify the language of recognized
+fragments. A known language can be set manually — it is faster and reduces the
+risk of false switches. The first run needs TinyASR, Silero VAD and TinyLID
+weights (~37.4 MiB gzip).
 
-For Python clients built from source on Windows, macOS, or Linux, run
-`python packaging/tinyasr/build.py` with a Rust toolchain. The released
-applications already include the native engines.
-Example: `gigaam transcribe meeting.wav --model tinyasr-en-ru-uk --language ru`.
-REST and MCP use the `language` parameter. TinyASR and TinyLID use GPLv3. Combined builds are distributed under GPLv3;
-the original project files retain their MIT notices. [Distribution terms and source](licenses/TinyASR-distribution.md).
-[Upstream TinyASR](https://github.com/dkaraush/tinyasr) · [TinyLID](https://github.com/dkaraush/tinylid).
+For Python clients built from source on Windows, macOS or Linux, build the
+native engines: `python packaging/tinyasr/build.py` (a Rust toolchain is
+needed). Released builds already include the engines.
+CLI example: `gigaam transcribe meeting.wav --model tinyasr-en-ru-uk --language ru`.
+REST and MCP use the `language` parameter.
+TinyASR and TinyLID are distributed under GPLv3, weights are pinned by SHA-256.
+See [TinyASR](https://github.com/dkaraush/tinyasr) and
+[TinyLID](https://github.com/dkaraush/tinylid).
+Builds with these libraries are distributed under GPLv3. The original GigaAM
+GUI source files remain under MIT. [Distribution terms and source](licenses/TinyASR-distribution.md).
+
+## Where models and data are stored
+
+All large downloads — the PyTorch runtime, GigaAM, ONNX/MLX, pyannote,
+Sortformer, NeMo, DeepFilterNet — can be directed to a chosen drive with one
+parameter, `GIGAAM_DATA_DIR`. It creates `runtimes` and
+`models/{gigaam,huggingface,onnx,torch,nemo,deepfilter}` inside.
+
+- **PyQt:** Settings → «Data and model directory…». The portable build offers to
+  choose a folder before the first download. Restart after changing it; already
+  downloaded models are not moved automatically.
+- **Liquid:** the `GIGAAM_DATA_DIR` environment variable (for example through
+  `launchctl setenv GIGAAM_DATA_DIR /Volumes/Data/GigaAM`); the embedded engine
+  reads it the same way as the CLI.
+- **CLI/GUI:** `python app.py --data-dir /mnt/large/GigaAMData`,
+  `python cli.py --data-dir …`.
+- **TUI:** `gigaam --data-dir …`.
+- **REST API / Web:** set `GIGAAM_DATA_DIR` before starting the server.
+
+In PyQt the «Hugging Face cache now» line shows where the program writes Hub
+files in the current session. If it still points to the previous drive, check
+`HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE` and `HF_HOME` in the environment and
+`.env`. Choose the folder again in Settings and answer «Yes» to the question
+about separate paths. After a restart models, caches and runtimes use the
+chosen drive. Answering «No» keeps the priority of separate paths. Previous
+settings keep working as before. The program does not change system variables.
+
+The `--data-dir` option in PyQt, CLI and TUI redirects downloads for one run.
+A relative path in the TUI is resolved from the folder where the command was
+started. It takes priority over `GIGAAM_DATA_DIR`, and `GIGAAM_DATA_DIR` over
+the saved choice. Without forced switching, separate variables (`HF_HOME`,
+`HF_HUB_CACHE`, `HUGGINGFACE_HUB_CACHE`, `TRANSFORMERS_CACHE`, `PYANNOTE_CACHE`,
+`TORCH_HOME`, `NEMO_HOME`, `ONNX_MODEL_DIR`, `GIGAAM_RUNTIME_DIR`,
+`GIGAAM_CONFIG_DIR`, `GIGAAM_PYTORCH_MODEL_DIR`, `GIGAAM_DEEPFILTER_DIR`) take
+priority when one component has to live elsewhere. `ONNX_MODEL_DIR` is a root,
+not a single-model folder: recognition, VAD and ONNX diarization models are
+downloaded into their own subfolders `<root>/<org>--<name>` (for example
+`istupakov--gigaam-v3-onnx`); an empty or incomplete subfolder is completed.
+The old layout — one ASR model folder with `config.json` inside — is still
+read; the other models then come from the offline bundle or the Hugging Face
+cache. Small user settings (language, tokens, processing preferences) live in
+the system config directory and survive a drive change.
 
 ## Offline builds
 
-Each release provides two variants:
+To work without a network, download a ZIP marked `offline`. It already contains
+the base ONNX models for speech recognition, speech detection and speaker
+diarization. They need neither a Hugging Face token nor PyTorch. Unpack the
+archive completely. In the portable build do not separate the `models` folder
+from the program. In GigaAM Liquid the models live inside the `.app`.
 
-- the standard build checks the selected ASR, preprocessing, and diarization
-  chain after **Start processing**, logs every cache check/download/load and the
-  selected device/provider, then downloads only missing artifacts;
-- `*-offline.zip` includes the base ONNX ASR, VAD, and
-  Pyannote+WeSpeaker diarization chain in a read-only `models` directory next to
-  the executable. Selecting `GIGAAM_DATA_DIR` still keeps these bundled
-  snapshots in use; it only places writable downloads and runtime data on the
-  selected drive.
+**The extended Liquid build for Apple Silicon** also includes the v4 and
+Multilingual models. If you picked `full-offline`, download all parts of one
+release into one folder, starting from `part000`, and the `partsha256` file.
+Do not unpack the parts separately. Open a terminal in that folder and run:
 
-Sortformer, multilingual/MLX models, and gated pyannote models not present in
-the offline bundle are downloaded to the writable user cache when selected and
-network access is available. Pyannote still requires a valid read `HF_TOKEN`
-and accepted terms for every gated repository. Preparation runs once before the
-first file in a batch; a component-specific error stops the queue before
-processing starts.
+```bash
+shasum -a 256 -c GigaAMLiquid-macos-arm64-full-offline-*.tar.gz.partsha256 &&
+  cat GigaAMLiquid-macos-arm64-full-offline-*.tar.gz.part[0-9][0-9][0-9] | tar -xzf -
+```
 
-## Project layout
+If verification fails, download the damaged or missing part again. For models
+not included in the chosen archive, download the weights in advance through
+the settings. They go to the user cache, not inside the app.
+
+Build a model set yourself:
+
+```bash
+python scripts/build_offline_models.py --output offline/models/hf
+```
+
+## Web panel in Docker
+
+```bash
+cp .env.example .env            # WEB_SECRET, WEB_USERNAME, WEB_PASSWORD
+mkdir -p uploads results logs cache
+docker compose up -d --build gigaam-web
+curl -fsS http://127.0.0.1:8001/health
+```
+
+The container listens on **8000**; Compose publishes it on the host as
+`127.0.0.1:8001` — point your reverse proxy at 8001. The panel also serves the
+MCP endpoint `/mcp` (Streamable HTTP): its key comes from `API_KEYS_FILE`
+(`/data/.api_keys` under Compose, so it survives container recreation) and is
+printed once in the log on first start:
+
+```bash
+docker compose logs gigaam-web | grep -m1 'gam_'
+```
+
+This container has no `/v1/audio/transcriptions` routes — that is the separate
+`api.py` service. The nginx snippet for `/mcp` (unbuffered SSE, long timeouts,
+`client_max_body_size`) is `deploy/nginx-mcp-location.conf`.
+
+`GIGAAM_DATA_DIR` for Compose is a **host** path; inside the container it is
+mounted as `/data`. The container root filesystem is read-only, so caches
+(`HF_HOME`, `TORCH_HOME`, `NEMO_HOME`, `ONNX_MODEL_DIR`, `GIGAAM_RUNTIME_DIR`)
+must stay under `/data`.
+
+When upgrading, rebuild the container but preserve `GIGAAM_DATA_DIR`,
+`uploads`, `results` and `logs` — models and user files live in those volumes.
+If the directories were created by root, grant UID `1000` write access. `src/`
+and `web/` are mounted read-only, so new code reaches the container without a
+rebuild but new dependencies do not: a container that fails after an update
+with `ModuleNotFoundError` is fixed by `build`, not `restart`. After an update
+check `/health` and the log:
+
+```bash
+docker compose build gigaam-web && docker compose up -d gigaam-web
+docker compose ps gigaam-web
+docker compose logs --tail=200 gigaam-web
+```
+
+The log must not contain `Read-only file system` or `VAD unavailable`. Check
+that the GPU and diarization in the container are alive:
+
+```bash
+docker compose exec gigaam-web python -c "import torch; print(torch.cuda.is_available())"
+docker compose exec gigaam-web python -c "from gigaam.model import GigaAMASR; print(hasattr(GigaAMASR, '_decode'))"
+```
+
+The second call must print `True`: without `_decode` ASR returns no word
+timestamps, and speaker labeling then collapses to one speaker per recognition
+block. The GigaAM revision is pinned in the `Dockerfile` and must match CI.
+
+## Repository layout
 
 ```text
 GigaAMGUI/
-├── app.py                 # PyQt desktop app
-├── cli.py                 # scripting CLI
-├── api.py                 # REST API
-├── src/                   # core, services, GUI mixins, utilities
-├── tui/                   # Ratatui frontend
-├── web/                   # FastAPI Web UI
+├── app.py                 # classic PyQt client
+├── cli.py                 # command line
+├── api.py                 # REST API (FastAPI)
+├── src/
+│   ├── core/              # recognition, diarization, subtitles
+│   ├── services/          # shared layer: transcription, LLM, CLI registry (cli_tools.py)
+│   ├── gui/               # PyQt mixins
+│   ├── live/              # capture and live sessions
+│   └── utils/             # ffmpeg, audio preprocessing, LLM HTTP client
+├── macos/GigaAMLiquid/    # native Swift client for macOS
+├── android/               # Android app in Kotlin and Jetpack Compose
+├── desktop/               # Rust Liquid for Windows and Linux (Tauri)
+├── tui/                   # Ratatui client
+├── web/                   # web panel
+├── packaging/             # PyInstaller specs and build scripts
 ├── tests/
-├── packaging/
-├── assets/
-├── Dockerfile
-└── docker-compose.yml
+└── docs/                  # CHANGELOG, release notes, guides
 ```
 
-## Screenshots
+For developers: project rules are in [AGENTS.md](AGENTS.md); the list of
+changes is in [docs/CHANGELOG.md](docs/CHANGELOG.md).
 
-The Russian README carries the full gallery; the UI is bilingual (RU/EN toggle
-in the header).
+## License
 
-**GigaAM Liquid (native macOS app)**
+GigaAMGUI is distributed under the MIT License — see [LICENSE](LICENSE).
+Model authors and licenses are available in the apps and through
+`gigaam --licenses`.
 
-| Processing | Settings → LLM: discovered CLI tools |
-|---|---|
-| ![Liquid — processing](assets/screenshots/liquid-processing-light.png) | ![Liquid — LLM tools](assets/screenshots/liquid-settings-llm-light.png) |
-
-**Classic PyQt app (Windows / macOS / Linux)**
-
-| Processing | LLM settings: tools table |
-|---|---|
-| ![PyQt — processing](assets/screenshots/pyqt-processing-light.png) | ![PyQt — LLM settings](assets/screenshots/pyqt-llm-settings-light.png) |
-
-**Terminal UI (TUI, macOS / Linux)** — the interface is Russian by default (`/lang en`).
-
-| Transcribing a batch of three files | LLM summary via Claude Code |
-|---|---|
-| ![TUI — processing](assets/screenshots/tui-processing.png) | ![TUI — LLM](assets/screenshots/tui-llm.png) |
-
-| F9: saved results | Settings: detected LLM CLIs with versions |
-|---|---|
-| ![TUI — results](assets/screenshots/tui-results.png) | ![TUI — LLM provider picker](assets/screenshots/tui-settings-llm.png) |
-
-### GigaAM Liquid
-
-`GigaAMLiquid-macos-arm64-<version>.zip` is a native Swift/AppKit client with a
-Liquid Glass look on macOS 26 (plain blur on 13–15). The archive holds a single
-`GigaAMLiquid.app`; the frozen Python engine lives in `Contents/Resources` and
-runs as a background worker, so no separate Python install is needed. Pages:
-Processing, Result, Live (microphone and/or system audio via ScreenCaptureKit),
-LLM with a provider status badge, API examples, Journal and Settings, where
-Settings → LLM lists every CLI tool with status, version, path, Browse…, Check
-and Rescan. The build is ad-hoc signed: open it via right-click → Open or run
-`xattr -dr com.apple.quarantine /Applications/GigaAMLiquid.app`.
+- Builds that include TinyASR or TinyLID are distributed as a combined work
+  under GPLv3; the original GigaAMGUI files retain their MIT notices.
+  [Distribution terms and source](licenses/TinyASR-distribution.md).
+- GigaAM model code and the ONNX INT8 exports are MIT licensed
+  (`licenses/GigaAM-MIT.txt`); Silero VAD is MIT (`licenses/Silero-VAD-MIT.txt`);
+  pyannote Community-1 notices are in `licenses/pyannote-community-NOTICES.txt`.
+- The TUI colour palettes from oh-my-pi are MIT
+  (`tui/themes/LICENSE-oh-my-pi`).
+- Third-party components and model assets retain their own licenses and
+  notices; the texts shipped with the project are in `licenses/`.
 
 ## Credits
 
-- [SaluteDevices / GigaAM](https://github.com/salute-developers/GigaAM)
-- [GigaAM-v3 on Hugging Face](https://huggingface.co/ai-sage/GigaAM-v3)
-- [aystream / gigaam-mlx](https://github.com/aystream/gigaam-mlx)
+- [TinyASR](https://github.com/dkaraush/tinyasr) and
+  [TinyLID](https://github.com/dkaraush/tinylid) — speech recognition and
+  language identification
+- [SaluteDevices / GigaAM](https://github.com/salute-developers/GigaAM) and
+  [GigaAM-v3 on Hugging Face](https://huggingface.co/ai-sage/GigaAM-v3)
+- [aystream / gigaam-mlx](https://github.com/aystream/gigaam-mlx) — MLX port
+  for Apple Silicon
+- [istupakov / onnx-asr](https://github.com/istupakov/onnx-asr) — lightweight
+  cross-platform recognition on ONNX
 - [NVIDIA Streaming Sortformer v2.1](https://huggingface.co/nvidia/diar_streaming_sortformer_4spk-v2.1)
-- [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) — MIT, optional neural noise suppression
-- [oh-my-pi](https://github.com/can1357/oh-my-pi) — MIT, the colour palettes of the terminal UI (`tui/themes/`)
+  and the [Scrybl / ONNX export](https://huggingface.co/Scrybl/diar_streaming_sortformer_4spk-v2.1)
+- [parakeet-rs](https://github.com/altunenes/parakeet-rs) — MIT, reference
+  for streaming Sortformer on ONNX
+- [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet) — MIT, neural
+  noise suppression
+- [oh-my-pi](https://github.com/can1357/oh-my-pi) — MIT, colour palettes of
+  the terminal interface (`tui/themes/`)
