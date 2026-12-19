@@ -71,7 +71,11 @@ pub(crate) struct LiveTuiState {
 
 /// Maps UTF-16 code unit offsets `[from_utf16, to_utf16)` into valid UTF-8 byte
 /// indices in `text` (safe for non-BMP characters such as `"🎙 "`).
-pub(crate) fn utf16_to_byte_span(text: &str, from_utf16: usize, to_utf16: usize) -> Option<(usize, usize)> {
+pub(crate) fn utf16_to_byte_span(
+    text: &str,
+    from_utf16: usize,
+    to_utf16: usize,
+) -> Option<(usize, usize)> {
     if to_utf16 <= from_utf16 {
         return None;
     }
@@ -171,7 +175,13 @@ impl TranscriptReader {
 
     /// Consumes a `timeline_chunk` event if it matches this reader's `file_index`.
     /// Merges split segments with the same `id` when `last == true`.
-    pub(crate) fn apply_chunk(&mut self, file_index: usize, seq: usize, raw_segments: &Value, last: bool) -> bool {
+    pub(crate) fn apply_chunk(
+        &mut self,
+        file_index: usize,
+        seq: usize,
+        raw_segments: &Value,
+        last: bool,
+    ) -> bool {
         if self.file_index != Some(file_index) {
             return false;
         }

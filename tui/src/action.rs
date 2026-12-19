@@ -19,7 +19,10 @@ pub(crate) enum Action {
     ReaderPrev,
     ReaderPlay,
     ReaderTogglePause,
-    ReaderSelect { seg_idx: usize, word_idx: Option<usize> },
+    ReaderSelect {
+        seg_idx: usize,
+        word_idx: Option<usize>,
+    },
     StartLive,
     StopLive,
     CloseLive,

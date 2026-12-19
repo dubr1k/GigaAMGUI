@@ -213,7 +213,10 @@ fn run_interactive(
             _ => {}
         }
     }
-    if app.reader.as_ref().is_some_and(|r| r.playback.playing || r.playback.paused)
+    if app
+        .reader
+        .as_ref()
+        .is_some_and(|r| r.playback.playing || r.playback.paused)
         && app.connection.has_capability("playback_v1")
     {
         worker.deliver(&mut app, vec![requests::playback_stop_payload()]);

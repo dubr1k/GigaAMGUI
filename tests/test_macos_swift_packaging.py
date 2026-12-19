@@ -832,8 +832,8 @@ def test_liquid_branding_is_not_tied_to_asr_model_version() -> None:
     assert '"О приложении GigaAM GUI": "About GigaAM GUI"' in localization
     assert '"Скрыть GigaAM GUI": "Hide GigaAM GUI"' in localization
     assert '"Завершить GigaAM GUI": "Quit GigaAM GUI"' in localization
-    assert 'wrappedLabel("Транскрибация русской речи из аудио и видео на базе GigaAM."' in source
-    assert '"Транскрибация русской речи из аудио и видео на базе GigaAM.": "Russian speech transcription from audio and video, powered by GigaAM."' in localization
+    assert 'wrappedLabel("Распознавание речи в аудио и видео с помощью GigaAM и TinyASR."' in source
+    assert '"Распознавание речи в аудио и видео с помощью GigaAM и TinyASR.": "Audio and video transcription with GigaAM and TinyASR."' in localization
 
     # Такая же шапка у Rust Liquid; название конкретной модели остаётся.
     desktop = Path("desktop/ui/index.html").read_text(encoding="utf-8")

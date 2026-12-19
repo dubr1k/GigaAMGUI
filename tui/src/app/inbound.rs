@@ -112,7 +112,9 @@ impl App {
                     }
                 }
                 if !id.is_empty() {
-                    if let Some(existing) = self.live.finals.iter_mut().find(|(eid, _, _)| eid == &id) {
+                    if let Some(existing) =
+                        self.live.finals.iter_mut().find(|(eid, _, _)| eid == &id)
+                    {
                         *existing = (id, text, speaker);
                     } else {
                         self.live.finals.push((id, text, speaker));
@@ -344,7 +346,13 @@ impl App {
                 self.log(tf(self.lang, "log.error", &[("error", &self.status)]));
                 if matches!(
                     command,
-                    Some("get_timeline" | "playback_play" | "playback_pause" | "playback_stop" | "playback_seek")
+                    Some(
+                        "get_timeline"
+                            | "playback_play"
+                            | "playback_pause"
+                            | "playback_stop"
+                            | "playback_seek"
+                    )
                 ) {
                     if let Some(reader) = &mut self.reader {
                         if command == Some("get_timeline") {

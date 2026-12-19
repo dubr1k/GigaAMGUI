@@ -319,10 +319,8 @@ fn reader_open_next_word_enter_plays_950_and_space_pauses() {
 
     // Open Results picker → Enter opens reader and requests timeline on demand.
     dispatch(&mut app, Action::ShowResults(true));
-    let open_cmds = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    );
+    let open_cmds =
+        crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(open_cmds.len(), 1);
     assert_eq!(open_cmds[0]["type"], "get_timeline");
     assert_eq!(open_cmds[0]["file_index"], 0);
@@ -355,18 +353,14 @@ fn reader_open_next_word_enter_plays_950_and_space_pauses() {
     assert_eq!(reader.active_at(1800), None);
 
     // Right → move to second "да" (950 ms).
-    let nav_cmds = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
-    );
+    let nav_cmds =
+        crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
     assert!(nav_cmds.is_empty());
     assert_eq!(app.reader.as_ref().unwrap().selected_start_ms(), Some(950));
 
     // Enter → play(950).
-    let play_cmds = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    );
+    let play_cmds =
+        crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(play_cmds.len(), 1);
     assert_eq!(play_cmds[0]["type"], "playback_play");
     assert_eq!(play_cmds[0]["file_index"], 0);
@@ -392,14 +386,15 @@ fn reader_open_next_word_enter_plays_950_and_space_pauses() {
         let screen = terminal.backend().to_string();
         assert!(screen.contains("Да, да, в пять"), "{screen}");
         assert!(screen.contains("Esc"), "{screen}");
-        assert!(screen.contains(crate::i18n::t(lang, "reader.font_hint")), "{screen}");
+        assert!(
+            screen.contains(crate::i18n::t(lang, "reader.font_hint")),
+            "{screen}"
+        );
     }
 
     // Esc closes reader and sends playback_stop.
-    let close_cmds = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-    );
+    let close_cmds =
+        crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     assert_eq!(close_cmds.len(), 1);
     assert_eq!(close_cmds[0]["type"], "playback_stop");
     assert!(app.reader.is_none());
@@ -419,20 +414,14 @@ fn old_worker_without_new_capabilities_falls_back_gracefully() {
     dispatch(&mut app, Action::ShowResults(true));
 
     // Opening reader does NOT emit get_timeline on old worker, reads file from disk.
-    let cmds = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    );
+    let cmds = crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert!(cmds.is_empty());
     let reader = app.reader.as_ref().unwrap();
     assert!(!reader.loading);
     assert!(reader.plain_fallback.contains("Обычный текст"));
 
     // Pressing Enter does NOT send playback_play; reports unsupported cleanly.
-    let play = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
-    );
+    let play = crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert!(play.is_empty());
     assert!(!app.reader.as_ref().unwrap().notice.is_empty());
 
@@ -459,28 +448,38 @@ fn live_command_starts_local_capture_renders_at_80x24_and_stops_cleanly() {
     assert!(app.live.open);
     assert!(app.live_running());
 
-    app.handle_message(json!({"type": "live_status", "state": "recording", "session_dir": "/tmp/live/s1"}));
-    app.handle_message(json!({"type": "live_partial", "event_id": "e1", "revision": 2, "text": "добрый"}));
-    app.handle_message(json!({"type": "live_partial", "event_id": "e1", "revision": 1, "text": "доб"}));
-    assert_eq!(app.live.partial.as_ref().map(|p| p.2.as_str()), Some("добрый"));
-    app.handle_message(json!({"type": "live_final", "event_id": "e1", "revision": 2, "text": "добрый день"}));
+    app.handle_message(
+        json!({"type": "live_status", "state": "recording", "session_dir": "/tmp/live/s1"}),
+    );
+    app.handle_message(
+        json!({"type": "live_partial", "event_id": "e1", "revision": 2, "text": "добрый"}),
+    );
+    app.handle_message(
+        json!({"type": "live_partial", "event_id": "e1", "revision": 1, "text": "доб"}),
+    );
+    assert_eq!(
+        app.live.partial.as_ref().map(|p| p.2.as_str()),
+        Some("добрый")
+    );
+    app.handle_message(
+        json!({"type": "live_final", "event_id": "e1", "revision": 2, "text": "добрый день"}),
+    );
     assert!(app.live.partial.is_none());
     assert_eq!(app.live.finals.len(), 1);
 
-    let mut terminal =
-        ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
     terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen = terminal.backend().to_string();
     assert!(screen.contains("добрый день"), "{screen}");
 
     // Esc requests live_stop cleanly.
-    let stop_cmds = crate::keys::handle_key(
-        &mut app,
-        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
-    );
+    let stop_cmds =
+        crate::keys::handle_key(&mut app, KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
     assert_eq!(stop_cmds.len(), 1);
     assert_eq!(stop_cmds[0]["type"], "live_stop");
     app.handle_message(json!({"type": "live_stopped", "session_dir": "/tmp/live/s1", "saved_files": ["/tmp/live/s1/transcript.txt"]}));
     assert!(!app.live_running());
-    assert!(app.result_files.contains(&"/tmp/live/s1/transcript.txt".to_owned()));
+    assert!(app
+        .result_files
+        .contains(&"/tmp/live/s1/transcript.txt".to_owned()));
 }

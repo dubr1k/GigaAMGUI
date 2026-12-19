@@ -165,20 +165,36 @@ pub(crate) fn draw_reader(frame: &mut ratatui::Frame, area: Rect, app: &mut App)
     let mut top_spans = vec![
         Span::styled(format!(" {title}"), p.title()),
         Span::styled(" ", Style::default()),
-        Span::styled(play_label.clone(), Style::default().fg(p.accent).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            play_label.clone(),
+            Style::default().fg(p.accent).add_modifier(Modifier::BOLD),
+        ),
     ];
     if !seg_badge.is_empty() {
-        top_spans.push(Span::styled(seg_badge.clone(), Style::default().fg(p.muted)));
+        top_spans.push(Span::styled(
+            seg_badge.clone(),
+            Style::default().fg(p.muted),
+        ));
     }
     top_spans.push(Span::raw(" "));
-    top_spans.push(Span::styled(close_label.clone(), Style::default().fg(p.accent)));
+    top_spans.push(Span::styled(
+        close_label.clone(),
+        Style::default().fg(p.accent),
+    ));
     frame.render_widget(Paragraph::new(Line::from(top_spans)), top);
 
-    let play_x = top.x.saturating_add(1 + Line::from(title.as_str()).width() as u16 + 1);
+    let play_x = top
+        .x
+        .saturating_add(1 + Line::from(title.as_str()).width() as u16 + 1);
     let play_w = Line::from(play_label.as_str()).width() as u16;
     if play_x < top.right() && play_w > 0 {
         app.hits.add(
-            Rect::new(play_x, top.y, play_w.min(top.right().saturating_sub(play_x)), 1),
+            Rect::new(
+                play_x,
+                top.y,
+                play_w.min(top.right().saturating_sub(play_x)),
+                1,
+            ),
             Action::ReaderTogglePause,
         );
     }
@@ -189,7 +205,12 @@ pub(crate) fn draw_reader(frame: &mut ratatui::Frame, area: Rect, app: &mut App)
     let close_w = Line::from(close_label.as_str()).width() as u16;
     if close_x < top.right() && close_w > 0 {
         app.hits.add(
-            Rect::new(close_x, top.y, close_w.min(top.right().saturating_sub(close_x)), 1),
+            Rect::new(
+                close_x,
+                top.y,
+                close_w.min(top.right().saturating_sub(close_x)),
+                1,
+            ),
             Action::CloseReader,
         );
     }
@@ -222,7 +243,9 @@ pub(crate) fn draw_reader(frame: &mut ratatui::Frame, area: Rect, app: &mut App)
                 let style = if seg_is_cursor {
                     p.emphasis()
                 } else if seg_is_active {
-                    Style::default().fg(p.accent).add_modifier(Modifier::UNDERLINED)
+                    Style::default()
+                        .fg(p.accent)
+                        .add_modifier(Modifier::UNDERLINED)
                 } else {
                     Style::default()
                 };
@@ -230,16 +253,21 @@ pub(crate) fn draw_reader(frame: &mut ratatui::Frame, area: Rect, app: &mut App)
             } else {
                 let mut byte_pos = 0usize;
                 for (w_idx, word) in seg.words.iter().enumerate() {
-                    if let Some((start_b, end_b)) = utf16_to_byte_span(&seg.text, word.from_utf16, word.to_utf16) {
+                    if let Some((start_b, end_b)) =
+                        utf16_to_byte_span(&seg.text, word.from_utf16, word.to_utf16)
+                    {
                         if start_b > byte_pos && start_b <= seg.text.len() {
                             spans.push(Span::raw(seg.text[byte_pos..start_b].to_owned()));
                         }
-                        let is_cursor = seg_idx == reader.cursor_seg && reader.cursor_word == Some(w_idx);
+                        let is_cursor =
+                            seg_idx == reader.cursor_seg && reader.cursor_word == Some(w_idx);
                         let is_active = active == Some((seg_idx, Some(w_idx)));
                         let style = if is_cursor {
                             p.emphasis()
                         } else if is_active {
-                            Style::default().fg(p.accent).add_modifier(Modifier::UNDERLINED | Modifier::BOLD)
+                            Style::default()
+                                .fg(p.accent)
+                                .add_modifier(Modifier::UNDERLINED | Modifier::BOLD)
                         } else {
                             Style::default()
                         };
@@ -297,18 +325,23 @@ pub(crate) fn draw_reader(frame: &mut ratatui::Frame, area: Rect, app: &mut App)
             let full_w = prefix_w + Line::from(seg.text.as_str()).width();
             let seg_lines = full_w.div_ceil(width).max(1);
             if row_cursor >= usize::from(scroll_offset) {
-                let screen_y = content_area.y.saturating_add((row_cursor - usize::from(scroll_offset)) as u16);
+                let screen_y = content_area
+                    .y
+                    .saturating_add((row_cursor - usize::from(scroll_offset)) as u16);
                 if screen_y >= content_area.bottom() {
                     break;
                 }
                 if seg_lines == 1 && !seg.words.is_empty() {
                     for (w_idx, word) in seg.words.iter().enumerate() {
-                        if let Some((sb, eb)) = utf16_to_byte_span(&seg.text, word.from_utf16, word.to_utf16) {
+                        if let Some((sb, eb)) =
+                            utf16_to_byte_span(&seg.text, word.from_utf16, word.to_utf16)
+                        {
                             let x_off = prefix_w + Line::from(&seg.text[..sb]).width();
                             let w_len = Line::from(&seg.text[sb..eb]).width().max(1);
                             let wx = content_area.x.saturating_add(x_off as u16);
                             if wx < content_area.right() {
-                                let clamped_w = (w_len as u16).min(content_area.right().saturating_sub(wx));
+                                let clamped_w =
+                                    (w_len as u16).min(content_area.right().saturating_sub(wx));
                                 app.hits.add(
                                     Rect::new(wx, screen_y, clamped_w, 1),
                                     Action::ReaderSelect {
@@ -335,7 +368,10 @@ pub(crate) fn draw_reader(frame: &mut ratatui::Frame, area: Rect, app: &mut App)
 
     // Bottom single-row bar: notice (if any) or concise keys + terminal font-size hint.
     let footer_text = if !reader.notice.is_empty() {
-        format!(" {}", fit_middle(&reader.notice, bottom.width.saturating_sub(2) as usize))
+        format!(
+            " {}",
+            fit_middle(&reader.notice, bottom.width.saturating_sub(2) as usize)
+        )
     } else {
         format!(
             " {} · {}",
