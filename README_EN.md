@@ -120,6 +120,18 @@ panel offers daily checks and manual model downloads. The host administrator
 sets the Compose data directory and runs `python3 scripts/update_web.py --apply`
 to install a verified server update.
 
+## Check a transcript against the recording
+
+Open a result, select the file and click a timed word to hear it. If only segment times are available, playback starts at the beginning of the segment. This works without subtitle or timestamped TXT export. A plain TXT file alone contains neither word times nor audio.
+
+For a temporary URL import in Rust Liquid, enable **Keep audio until the result is closed** before processing to listen afterwards. By default, the app removes the temporary file after processing. You can still read and copy the text. Restarting the app does not restore in-memory transcripts or audio from history.
+
+If processing takes longer than expected, expand the processing log below the progress bar. It distinguishes model download, verification, loading into memory and recognition. Copying the log includes stages and counters, not file names, paths or transcript text.
+
+In the terminal, open a result with Enter. Use the arrow keys to select a word, Enter to play, Space to pause and Esc to close the reader. Playback requires a compatible local worker and an audio output device.
+
+Live transcribes incoming audio. Showing intermediate text while processing an existing file does not use the microphone. To play back a Live session later, enable recording for the desired track before starting.
+
 ## Live desktop
 
 The Desktop GUI's Live tab captures the microphone, system audio, or both sources
