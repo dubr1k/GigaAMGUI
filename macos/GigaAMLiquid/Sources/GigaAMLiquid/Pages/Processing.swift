@@ -517,7 +517,7 @@ extension AppController {
         let stateText = fileStates[url.standardizedFileURL] ?? "выбран, не обработан"
         let state = label(stateText, size: 14, color: stateText == "Ошибка" ? Palette.ink : Palette.body)
         state.widthAnchor.constraint(equalToConstant: selectedFileColumns[2].1 ?? 0).isActive = true
-        let remove = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil) ?? NSImage(),
+        let remove = HoverButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: nil) ?? NSImage(),
                               target: self, action: #selector(removeSelectedFile(_:)))
         remove.isBordered = false
         remove.imagePosition = .imageOnly

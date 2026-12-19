@@ -7,6 +7,8 @@ final class GlassChooserPanel: NSPanel {
 }
 
 final class GlassPopupButton: NSPopUpButton, NSWindowDelegate {
+    fileprivate lazy var feedback = PointerFeedback(self)
+
     override var isEnabled: Bool {
         didSet { needsDisplay = true }
     }
@@ -155,6 +157,7 @@ final class GlassPopupButton: NSPopUpButton, NSWindowDelegate {
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil { closeChooser() }
+        feedback.reset()
         super.viewWillMove(toWindow: newWindow)
     }
 
@@ -201,6 +204,7 @@ final class GlassPopupCell: NSPopUpButtonCell {
         Palette.line.withAlphaComponent(0.65).setStroke()
         outline.lineWidth = 0.5
         outline.stroke()
+        (controlView as? GlassPopupButton)?.feedback.draw(in: cellFrame, radius: 10)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         let text = NSAttributedString(string: L10n.text(title), attributes: [

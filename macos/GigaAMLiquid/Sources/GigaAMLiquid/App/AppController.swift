@@ -401,7 +401,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         capsule.heightAnchor.constraint(equalToConstant: 44).isActive = true
         searchCapsule = capsule
         searchWidth = width
-        let searchButton = NSButton(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: L10n.text("Поиск"))!, target: self, action: #selector(toggleSearch(_:)))
+        let searchButton = HoverButton(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: L10n.text("Поиск"))!, target: self, action: #selector(toggleSearch(_:)))
+        searchButton.toolTip = L10n.text("Поиск разделов")
         searchButton.isBordered = false
         searchButton.imagePosition = .imageOnly
         searchButton.contentTintColor = Palette.ink

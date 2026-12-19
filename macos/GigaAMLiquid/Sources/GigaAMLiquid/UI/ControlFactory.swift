@@ -420,6 +420,7 @@ extension AppController {
         button.contentTintColor = primary ? (Palette.isDark ? .black : .white) : Palette.ink
         button.wantsLayer = true
         button.layer?.cornerRadius = height / 2
+        button.invertedFeedback = primary
         if primary {
             button.isBordered = false
             button.bezelStyle = .regularSquare
