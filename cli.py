@@ -24,6 +24,12 @@ def force_utf8_output() -> None:
 force_utf8_output()
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--licenses"]:
+        from src.model_licenses import license_notice
+
+        print(license_notice(english=False))
+        raise SystemExit(0)
+
     from src.services.updates.source import COMMANDS
     from src.services.updates.source import main as maintenance_main
 
@@ -379,6 +385,10 @@ def main(
     # Проверить GitHub и получить подписанный архив исходников
     python cli.py --check-update
     python cli.py --download-update
+
+    \b
+    # Показать авторов моделей и лицензии
+    python cli.py --licenses
 
     \b
     # Посмотреть модели, выбрать папку, скачать по идентификатору

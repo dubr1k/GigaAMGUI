@@ -22,6 +22,7 @@ from slowapi.errors import RateLimitExceeded
 
 from src import __version__
 from src.config import HF_TOKEN
+from src.model_licenses import license_notice
 from src.services.api_keys import KeyStore
 from src.services.mcp_backend import LocalBackend
 from src.services.mcp_http import backend_options_from_env, mount_mcp
@@ -115,6 +116,7 @@ def _mcp_backend() -> LocalBackend:
 
 app = FastAPI(
     title="GigaAM v3 Transcriber - Web GUI",
+    description="## Models and licenses\n\n" + license_notice(),
     version=__version__,
     lifespan=lifespan,
 )

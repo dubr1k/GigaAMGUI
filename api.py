@@ -32,6 +32,7 @@ warnings.filterwarnings("ignore", category=UserWarning)
 from src import __version__
 from src.config import DIARIZATION_BACKEND, HF_TOKEN, SUPPORTED_FORMATS
 from src.core.model_loader import ModelLoader
+from src.model_licenses import license_notice
 from src.services import (  # noqa: I001
     file_policy,
     openai_errors,
@@ -255,7 +256,7 @@ limiter = Limiter(key_func=get_remote_address, headers_enabled=True)
 
 app = FastAPI(
     title="GigaAM v3 Transcriber API",
-    description="OpenAI-compatible speech-to-text API (POST /v1/audio/transcriptions).",
+    description="OpenAI-compatible speech-to-text API (POST /v1/audio/transcriptions).\n\n## Models and licenses\n\n" + license_notice(),
     version=__version__,
     lifespan=lifespan,
 )

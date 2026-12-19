@@ -132,15 +132,32 @@ extension AppController {
         case "Обновления":
             buildUpdates(into: body)
         case "О приложении":
-            body.spacing = 18
+            body.spacing = 12
             let releaseVersion = (Bundle.main.object(forInfoDictionaryKey: "GigaAMReleaseVersion") as? String)
                 ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
                 ?? "—"
             body.addArrangedSubview(label("GigaAM GUI", size: 22, weight: .medium, color: Palette.ink))
-            body.addArrangedSubview(wrappedLabel("Транскрибация русской речи из аудио и видео на базе GigaAM.", size: 14, color: Palette.body))
+            body.addArrangedSubview(wrappedLabel("Распознавание речи в аудио и видео с помощью GigaAM и TinyASR.", size: 14, color: Palette.body))
             body.addArrangedSubview(divider())
             body.addArrangedSubview(settingsField("Версия приложения", control: label(releaseVersion, size: 15, color: Palette.ink)))
-            body.addArrangedSubview(wrappedLabel("Импорт медиа, распознавание, live-захват и LLM используют встроенные Python-сервисы проекта; звук захватывает само приложение.", size: 13, color: Palette.body))
+            body.addArrangedSubview(divider())
+            body.addArrangedSubview(label("Модели и лицензии", size: 17, weight: .medium, color: Palette.ink))
+            body.addArrangedSubview(vertical([
+                wrappedLabel("SaluteDevices / GigaAM — MIT (код модели)", size: 14, color: Palette.ink),
+                wrappedLabel("TinyASR — GPL-3.0-or-later", size: 14, color: Palette.ink),
+                wrappedLabel("TinyLID — GPL-3.0 (определение языка)", size: 14, color: Palette.ink),
+                wrappedLabel("Авторы TinyASR и TinyLID: dkaraush и соавторы.", size: 13, color: Palette.body),
+                wrappedLabel("Исходный код GigaAM GUI — MIT. Сборки с TinyASR или TinyLID — GPLv3.", size: 13, color: Palette.body)
+            ], spacing: 7))
+            body.addArrangedSubview(horizontal([
+                button("Тексты лицензий", action: #selector(openLicenses(_:))),
+                button("Условия распространения", action: #selector(openDistribution(_:))), flexibleSpace()
+            ], spacing: 10))
+            body.addArrangedSubview(horizontal([
+                button("Проверить обновления…", action: #selector(checkUpdates(_:))),
+                button("Проект на GitHub", action: #selector(openProject(_:))), flexibleSpace()
+            ], spacing: 10))
+            body.addArrangedSubview(divider())
             body.addArrangedSubview(label("Разработчики приложения", size: 12, color: Palette.muted))
             let developers = ["dubr1k", "Baggrisha"].map { name in
                 let link = button(name, action: #selector(openDeveloper(_:)))
@@ -149,11 +166,7 @@ extension AppController {
                 return link
             }
             body.addArrangedSubview(horizontal(developers + [flexibleSpace()], spacing: 12))
-            body.addArrangedSubview(settingsField("Модель распознавания", control: label("SaluteDevices / GigaAM", size: 15, color: Palette.ink)))
-            body.addArrangedSubview(horizontal([
-                button("Проверить обновления…", action: #selector(checkUpdates(_:))),
-                button("Проект на GitHub", action: #selector(openProject(_:))), flexibleSpace()
-            ], spacing: 10))
+            body.addArrangedSubview(wrappedLabel("Импорт медиа, распознавание, live-захват и LLM используют встроенные Python-сервисы проекта; звук захватывает само приложение.", size: 13, color: Palette.body))
         default: break
         }
         // The panel is as tall as the window allows; a body taller than that (the LLM
@@ -191,6 +204,25 @@ extension AppController {
         }
         settingsDetail.subviews.forEach { $0.removeFromSuperview() }
         embed(settingsPage(selectedTitle), in: settingsDetail, inset: 0, fillHeight: true)
+    }
+
+    @objc func openAbout(_ sender: Any?) {
+        guard !isClosing else { return }
+        defaults.set("О приложении", forKey: "settings.category")
+        show(page: .settings)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func openLicenses(_ sender: Any?) {
+        if let url = URL(string: "https://github.com/dubr1k/GigaAMGUI/tree/main/licenses") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    @objc private func openDistribution(_ sender: Any?) {
+        if let url = URL(string: "https://github.com/dubr1k/GigaAMGUI/blob/main/licenses/TinyASR-distribution.md") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func openProject(_ sender: Any?) {

@@ -277,6 +277,7 @@ pre { min-width: 0; max-width: 100%; margin: 0; overflow: auto; padding: 18px; b
 .settings-cards .card { gap: 13px; min-height: 184px; }
 .settings-cards .card[hidden], .maintenance-card [hidden] { display: none; }
 .maintenance-card { grid-column: 1 / -1; overflow-wrap: anywhere; }
+html:lang(en) #model-licenses [lang="ru"], html:not(:lang(en)) #model-licenses [lang="en"] { display: none; }
 .maintenance-card details { font-size: 13px; }
 .maintenance-card summary { cursor: pointer; }
 #update-notes { max-height: 12em; overflow-y: auto; margin-top: 8px; white-space: pre-wrap; }

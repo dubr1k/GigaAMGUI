@@ -180,7 +180,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         let main = NSMenu()
         main.addItem(submenu(appName, [
-            item("О приложении " + appName, #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            item("О приложении " + appName, #selector(openAbout(_:)), target: self),
             item("Проверить обновления…", #selector(checkUpdates(_:)), target: self),
             item("Загрузка моделей…", #selector(openModelLibrary(_:)), target: self),
             .separator(),

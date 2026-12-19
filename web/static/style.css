@@ -178,7 +178,7 @@ body {
 #tab-maintenance .card { grid-template-columns: minmax(0, 1fr); }
 #tab-maintenance summary { cursor: pointer; }
 #tab-maintenance code { display: block; padding: 8px; overflow-wrap: anywhere; }
-#release-link { color: #8db4ff; }
+#tab-maintenance a { color: #8db4ff; }
 
 /* ===== CARD ===== */
 .card {

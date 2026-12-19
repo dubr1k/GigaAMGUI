@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GigaAM v3 Transcriber</title>
-    <link rel="stylesheet" href="/static/style.css?v=20261216-maintenance">
+    <link rel="stylesheet" href="/static/style.css?v=20261219-licenses">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
 </head>
 <body>
@@ -333,6 +333,18 @@
             </div>
             <p class="label-muted" data-i18n="modelFolder">Папку на хосте задаёт администратор. В Docker модели хранятся в /data/models.</p>
         </section>
+        <section class="card">
+            <h2 class="card-title" data-i18n="modelLicenses">Модели и лицензии</h2>
+            <p data-i18n="gigaamLicense">SaluteDevices / GigaAM — MIT (код модели)</p>
+            <p>TinyASR — GPL-3.0-or-later</p>
+            <p data-i18n="tinyLidLicense">TinyLID — GPL-3.0 (определение языка)</p>
+            <p class="label-muted" data-i18n="tinyAuthors">Авторы TinyASR и TinyLID: dkaraush и соавторы.</p>
+            <p data-i18n="buildLicense">Исходный код GigaAM GUI — MIT. Сборки с TinyASR или TinyLID — GPLv3.</p>
+            <div class="row mt-8">
+                <a href="https://github.com/dubr1k/GigaAMGUI/tree/main/licenses" target="_blank" rel="noopener noreferrer" data-i18n="licenseTexts">Тексты лицензий</a>
+                <a href="https://github.com/dubr1k/GigaAMGUI/blob/main/licenses/TinyASR-distribution.md" target="_blank" rel="noopener noreferrer" data-i18n="distributionTerms">Условия распространения</a>
+            </div>
+        </section>
     </div>
 
     <!-- ===== ВКЛАДКА: РЕЗУЛЬТАТЫ ===== -->
@@ -352,6 +364,6 @@
 </div>
 
 <script src="/static/maintenance.js?v=20261216"></script>
-<script src="/static/app.js?v=20261216-maintenance"></script>
+<script src="/static/app.js?v=20261219-licenses"></script>
 </body>
 </html>

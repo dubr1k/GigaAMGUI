@@ -24,6 +24,7 @@ from starlette.applications import Starlette
 from src import __version__
 from src.config import HF_TOKEN
 from src.core.model_loader import ModelLoader
+from src.model_licenses import license_notice
 from src.services.api_keys import KeyStore
 from src.services.mcp_backend import LocalBackend
 from src.services.mcp_http import backend_options_from_env, mount_mcp
@@ -42,7 +43,7 @@ DEFAULT_HTTP_PORT = 8765
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(prog="python -m src.mcp_server",
+    parser = argparse.ArgumentParser(prog="python -m src.mcp_server", formatter_class=argparse.RawDescriptionHelpFormatter,
                                      description="GigaAM MCP server: stdio by default, Streamable HTTP with --http.")
     parser.add_argument("--http", action="store_true", help="serve Streamable HTTP at /mcp instead of stdio")
     parser.add_argument("--host", default="127.0.0.1", help="bind address for --http (default: 127.0.0.1)")
@@ -52,6 +53,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                         help="directory with user_settings.json / tui_settings.json / .env for LLM settings "
                              "(default: the app's config directory or GIGAAM_CONFIG_DIR)")
     parser.add_argument("--version", action="version", version=f"GigaAM MCP {__version__}")
+    parser.add_argument("--licenses", action="version", version=license_notice(), help="show model credits and licenses")
     return parser.parse_args(argv)
 
 

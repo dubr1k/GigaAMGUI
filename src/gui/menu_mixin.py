@@ -4,11 +4,14 @@ Mixin: методы работают со `self` главного окна.
 """
 from __future__ import annotations
 
+from html import escape
+
 from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import QMessageBox
 
 from .. import __version__ as APP_VERSION
 from ..config import APP_TITLE
+from ..model_licenses import DISTRIBUTION_URL, LICENSES_URL, model_credits
 from .asr_backend_dialog import ASRBackendDialog, is_mlx_supported
 
 
@@ -129,19 +132,27 @@ class MenuActionsMixin:
             f"fallback_reason={diag.get('fallback_reason')}",
             f"cache_root={diag.get('cache_root')}",
         ]
-        diagnostics = "<br>".join(diag_lines)
+        diagnostics = "<br>".join(map(escape, diag_lines))
+        credits = "<br>".join(model_credits(english=self._lang != "ru"))
+        licenses = (
+            f"<b>{self._t('Модели и лицензии', 'Models and licenses')}</b><br>{credits}<br>"
+            f'<a href="{LICENSES_URL}">{self._t("Тексты лицензий", "License texts")}</a> · '
+            f'<a href="{DISTRIBUTION_URL}">{self._t("Условия распространения", "Distribution terms")}</a><br><br>'
+        )
         QMessageBox.about(
             self,
             self._t("О программе", "About"),
             (
                 f"<b>{APP_TITLE}</b><br>Версия {APP_VERSION}<br><br>"
-                "Локальная транскрибация аудио и видео на модели <b>GigaAM v3</b> с поддержкой диаризации спикеров.<br><br>"
+                "Локальное распознавание речи в аудио и видео с разделением по говорящим.<br><br>"
+                f"{licenses}"
                 "Возможности: пакетная обработка, загрузка по ссылке, таймкоды, экспорт в TXT / Markdown / SRT / VTT.<br><br>"
                 f"Диагностика ASR:<br>{diagnostics}<br><br>"
                 "Поддерживаемые форматы ввода: mp3, wav, m4a, aac, flac, ogg, mp4, avi, mov, mkv, webm, wma, 3gp."
             ) if self._lang == "ru" else (
                 f"<b>{APP_TITLE}</b><br>Version {APP_VERSION}<br><br>"
-                "Local audio and video transcription powered by <b>GigaAM v3</b> with speaker diarization support.<br><br>"
+                "Local audio and video transcription with speaker diarization.<br><br>"
+                f"{licenses}"
                 "Features: batch processing, URL download, timecodes, export to TXT / Markdown / SRT / VTT.<br><br>"
                 f"ASR diagnostics:<br>{diagnostics}<br><br>"
                 "Supported input formats: mp3, wav, m4a, aac, flac, ogg, mp4, avi, mov, mkv, webm, wma, 3gp."

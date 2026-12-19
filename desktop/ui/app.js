@@ -725,6 +725,10 @@ function setupSettings() {
   document.querySelectorAll("[data-settings-section]").forEach((button) => {
     button.addEventListener("click", () => activateSettingsSection(button.dataset.settingsSection));
   });
+  document.querySelectorAll("[data-license-url]").forEach((button) => {
+    button.addEventListener("click", () => copyText(button.dataset.licenseUrl,
+      document.documentElement.lang === "en" ? "Link copied" : "Ссылка скопирована"));
+  });
 
   document.querySelector("#appearance-button").addEventListener("click", () => {
     settings.theme = settings.theme === "system" ? "light" : settings.theme === "light" ? "dark" : "system";
