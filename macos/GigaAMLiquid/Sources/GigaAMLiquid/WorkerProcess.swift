@@ -11,7 +11,7 @@ struct WorkerFailure: LocalizedError {
 
 /// Which job a worker serves, as its error messages name it.
 enum WorkerRole {
-    case transcription, live, llm, toolsQuery, maintenance
+    case transcription, live, llm, toolsQuery, maintenance, playbackAudio
 
     var name: String {
         switch self {
@@ -20,6 +20,7 @@ enum WorkerRole {
         case .llm: return L10n.text("LLM-воркер")
         case .toolsQuery: return L10n.text("Воркер проверки CLI")
         case .maintenance: return "GigaAMWorker"
+        case .playbackAudio: return L10n.text("Воркер подготовки аудио")
         }
     }
 }

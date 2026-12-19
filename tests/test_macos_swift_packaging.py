@@ -301,7 +301,10 @@ def test_swift_batch_negotiates_compact_completion_and_tolerates_new_events() ->
     # Liquid asks for compact completion first; file_completed stays full. The
     # worker is shared with the TUI, so unknown events and stray stdout are logged.
     job = Path("macos/GigaAMLiquid/Sources/GigaAMLiquid/Transcription.swift").read_text(encoding="utf-8")
-    assert '["type": "hello", "client": "liquid", "features": ["compact_completed"]]' in job
+    assert (
+        '["type": "hello", "client": "liquid", "features": ["compact_completed", "timeline_chunks_v1"]]'
+        in job
+    )
     launch = _swift_block(job, "private func launch() throws {")
     assert launch.index("try send(Self.hello)") < launch.index("try send(command)")
     assert "malformed JSON" not in job and "Unexpected transcription worker event" not in job

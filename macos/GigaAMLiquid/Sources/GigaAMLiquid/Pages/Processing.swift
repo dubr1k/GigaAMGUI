@@ -337,6 +337,7 @@ extension AppController {
                 return
             }
         }
+        detachResultPlayback()
         transcriptionResults.removeAll()
         selectedResultURL = nil
         transcriptionFiles = selectedFileURLs.map(\.standardizedFileURL)

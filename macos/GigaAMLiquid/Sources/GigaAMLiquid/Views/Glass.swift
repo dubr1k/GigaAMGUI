@@ -1,6 +1,8 @@
 import AppKit
 
 final class ApplicationWindow: NSWindow {
+    var keyEquivalentHandler: ((NSEvent) -> Bool)?
+
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask, backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
         // AppController owns the window and still uses it after the close button
@@ -11,6 +13,11 @@ final class ApplicationWindow: NSWindow {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if keyEquivalentHandler?(event) == true { return true }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 final class BlobBackgroundView: NSVisualEffectView {

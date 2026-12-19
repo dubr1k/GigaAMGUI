@@ -48,6 +48,12 @@ offline when its separate runtime and model are already available locally.
 The release app is ad-hoc signed, not notarized. On first launch macOS may ask
 for confirmation in Privacy & Security.
 
+## Transcript playback
+
+Select a file on the Result page and click a timed word in the transcript. When the recognizer supplies only segment times, playback starts at the segment boundary. Exporting plain TXT does not disable playback in the open result, but reopening the TXT alone cannot restore the original audio or word times. Keep the source file accessible. Selecting text in a technical export does not start playback.
+
+Live transcribes incoming audio, unlike the progress display for an existing file. To listen after stopping Live, record the track you want to check. Without a saved track the transcript remains readable.
+
 ## Live capture and LLM
 
 The Live page captures the microphone (AVAudioEngine) and, optionally, system
@@ -56,9 +62,8 @@ the companion worker, which runs the same live pipeline as the PyQt client:
 streaming recognition, optional diarization, exports and assistant questions.
 macOS asks for Microphone access on the first recording and for Screen & System
 Audio Recording when system audio is enabled; the companion never requests
-permissions. Sessions are written under the folder chosen on the Live page
-(`~/Documents/GigaAM/live` by default) as 16 kHz recordings plus the selected
-exports.
+permissions. The selected exports and any enabled 16 kHz recordings go to
+the folder chosen on the Live page (`~/Documents/GigaAM/live` by default).
 
 The Processing log opens at the beginning of the output, with the first line
 fully visible; scroll within the log to inspect later messages.

@@ -22,15 +22,15 @@ enum LiveSessionEvent {
     case loading
     /// `sessionDir` is where this session's transcript and audio are being written.
     case status(state: String, active: [LiveSource], failed: [LiveSource], sessionDir: URL?)
-    case partial(id: String, source: LiveSource, sampleStart: Int, text: String)
-    case final(id: String, source: LiveSource, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, language: String?)
+    case partial(id: String, revision: Int, source: LiveSource, sampleStart: Int, text: String)
+    case final(id: String, revision: Int, source: LiveSource, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, language: String?, words: [BatchUtteranceWord])
     case level(LiveSource, Float)
     case captureEvent(source: LiveSource, kind: String, detail: String)
     case answerChunk(turnID: String, text: String)
     case answer(turnID: String, status: String, text: String)
     /// `recordings` lists every segment of every track; `outcome` says whether a
     /// stage of the stop failed, and if so whether anything was saved.
-    case stopped(sessionDir: URL, exports: [URL], recordings: [URL], outcome: LiveStopOutcome)
+    case stopped(sessionDir: URL, exports: [URL], recordings: [URL], outcome: LiveStopOutcome, playback: LiveStoppedPlayback)
     case failed(String)
     case log(String)
 }
@@ -270,10 +270,11 @@ final class LiveSessionJob {
             if state == "recording" { startCaptures() }
         case .loading:
             emit(.loading)
-        case .partial(let id, let name, let sampleStart, let text):
-            emit(.partial(id: id, source: source(name), sampleStart: sampleStart, text: text))
-        case .final(let id, let name, let sampleStart, let sampleEnd, let text, let speaker, let language):
-            emit(.final(id: id, source: source(name), sampleStart: sampleStart, sampleEnd: sampleEnd, text: text, speaker: speaker, language: language))
+        case .partial(let id, let revision, let name, let sampleStart, let text):
+            emit(.partial(id: id, revision: revision, source: source(name), sampleStart: sampleStart, text: text))
+        case .final(let id, let revision, let name, let sampleStart, let sampleEnd, let text, let speaker, let language, let words):
+            emit(.final(id: id, revision: revision, source: source(name), sampleStart: sampleStart, sampleEnd: sampleEnd,
+                        text: text, speaker: speaker, language: language, words: words))
         case .captureEvent(let name, let kind, let detail):
             // Our own overflow report comes back from the worker; it was shown already.
             guard !(kind == "overflow" && detail == Self.backlogDetail) else { return }
@@ -285,7 +286,7 @@ final class LiveSessionJob {
             // the log redaction would cut it to its last 8 KiB and rewrite prose such
             // as "Bearer token". Only an error message is a diagnostic.
             emit(.answer(turnID: turnID, status: status, text: status == "error" ? safe(text) : text))
-        case .stopped(let sessionDir, let exports, let recordings, let failure):
+        case .stopped(let sessionDir, let exports, let recordings, let failure, let playback):
             let directory = URL(fileURLWithPath: sessionDir ?? settings.sessionRoot.path)
             // The worker reports failed stop stages as live_stopped plus a message;
             // showing it only in the log left the status claiming the session was
@@ -294,7 +295,8 @@ final class LiveSessionJob {
             if let message { emit(.log(message)) }
             finish(.stopped(sessionDir: directory, exports: exports.map { URL(fileURLWithPath: $0) },
                             recordings: recordings.map { URL(fileURLWithPath: $0) },
-                            outcome: LiveStopOutcome(message: message, savedFiles: exports, recordings: recordings)))
+                            outcome: LiveStopOutcome(message: message, savedFiles: exports, recordings: recordings),
+                            playback: playback))
         case .error(let text, let command):
             let raw = text ?? L10n.text("Ошибка Live-воркера.")
             let message = safe(raw)

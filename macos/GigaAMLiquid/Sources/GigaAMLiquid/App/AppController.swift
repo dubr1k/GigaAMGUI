@@ -7,13 +7,25 @@ import UniformTypeIdentifiers
 /// extensions in their own files (Pages/, UI/, MediaImportFlow.swift,
 /// Persistence.swift). Members used across those files are internal.
 final class AppController: NSObject, NSApplicationDelegate {
-    let defaults = UserDefaults.standard
+    let defaults: UserDefaults
     lazy var offlineModelsAvailable = (try? PythonRuntime.resolve())?.environment["HF_HUB_OFFLINE"] == "1"
     var window: NSWindow!
+    private var shellStack: NSStackView?
+    private var sidebarView: NSView?
+    private var sidebarHeightConstraint: NSLayoutConstraint?
+    weak var sidebarToggleButton: NSButton?
+    var sidebarUserCollapsed: Bool?
+    private var lastAutoCollapsedSidebar: Bool?
     private var mainSurface: GlassView!
+    private var headerLeadingConstraint: NSLayoutConstraint?
+    private var headerTopConstraint: NSLayoutConstraint?
+    private var titleTopConstraint: NSLayoutConstraint?
+    private var titleLeadingConstraint: NSLayoutConstraint?
+    private var scrollTopConstraint: NSLayoutConstraint?
+    private var scrollLeadingConstraint: NSLayoutConstraint?
     private var pageTitle: NSTextField!
     private var pageSubtitle: NSTextField!
-    private var pageScroll: NSScrollView!
+    var pageScroll: NSScrollView!
     private var navigationButtons: [Page: NSButton] = [:]
     var selectedFilesLabel: NSTextField?
     var selectedFilesRows: NSStackView?
@@ -24,20 +36,49 @@ final class AppController: NSObject, NSApplicationDelegate {
     var transcriptEditor: NSTextView?
     var promptEditor: NSTextView?
     var apiCodeText: NSTextView?
-    var resultTranscript: NSTextView?
+    weak var resultTranscript: NSTextView?
+    weak var resultTranscriptScroll: EditorScrollView?
     var resultPages: [(key: String, title: String, text: String)] = []
     var selectedResultTab = "transcript"
     var selectedResultURL: URL?
     var selectedOutputFormat: String?
+    weak var resultRowStack: NSStackView?
+    weak var resultToolsPanel: NSView?
+    var resultToolsHeightConstraint: NSLayoutConstraint?
+    weak var resultToolsToggleButton: NSButton?
+    weak var resultTabsPill: PillSelector?
+    weak var resultTabsPopup: NSPopUpButton?
+    weak var resultScaleButton: NSButton?
+    weak var resultDetailsButton: NSButton?
+    var resultDetailsPopover: NSPopover?
+    var resultToolsUserCollapsed: Bool?
+    var lastAutoCollapsedResultTools: Bool?
+    var resultPlayer: TranscriptPlaybackControlling = TranscriptPlayer()
+    var resultEditor: ResultEditor?
+    var resultDocumentLayout: TranscriptDocumentLayout?
+    var resultActivePlayback: PlaybackActive?
+    var resultHighlightedRange: NSRange?
+    var resultAutoFollow = true
+    var isProgrammaticResultScroll = false
+    var resultScrollObserver: NSObjectProtocol?
+    weak var resultPlayPauseButton: NSButton?
+    weak var resultTimeLabel: NSTextField?
+    weak var resultSeekSlider: NSSlider?
+    weak var resultRatePopup: NSPopUpButton?
+    weak var resultFollowButton: NSButton?
+    weak var resultModeBadge: NSTextField?
+    weak var resultPlaybackBar: NSStackView?
+    var isDraggingResultSlider = false
     var transcriptionResults: [NativeTranscriptionResult] = []
     var transcriptionJob: NativeTranscriptionJob?
     var liveJob: LiveSessionJob?
     var liveState = "idle"
-    var liveFinals: [(id: String, text: String, speaker: String?)] = []
+    var liveFinals: [(id: String, revision: Int, source: LiveSource, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, words: [BatchUtteranceWord])] = []
     /// Bumped when a shown final is replaced or the list is reset, so the
     /// transcript view re-renders instead of appending.
     var liveFinalsRevision = 0
     let liveTranscriptRenderer = LiveTranscriptRenderer()
+    var liveDraftTracker = LiveDraftTracker()
     var livePartials: [LiveSource: String] = [:]
     var liveLanguages: [LiveSource: String] = [:]
     weak var liveLanguageLabel: NSTextField?
@@ -60,6 +101,20 @@ final class AppController: NSObject, NSApplicationDelegate {
     weak var liveQuestionField: NSTextField?
     weak var liveAskButton: NSButton?
     weak var liveAskCancelButton: NSButton?
+    weak var liveContentStack: NSStackView?
+    weak var liveParametersPanel: NSStackView?
+    var liveParametersWidthConstraint: NSLayoutConstraint?
+    weak var liveSourceCard: NSView?
+    weak var liveParametersCard: NSView?
+    var liveParametersCardWidthConstraint: NSLayoutConstraint?
+    var liveParametersFullWidthConstraint: NSLayoutConstraint?
+    var liveSourceWidthEqualConstraint: NSLayoutConstraint?
+    weak var liveParametersToggleButton: NSButton?
+    weak var liveScaleButton: NSButton?
+    weak var liveAnswerScroll: NSScrollView?
+    var liveAnswerWidthConstraint: NSLayoutConstraint?
+    var liveParametersUserCollapsed: Bool?
+    var lastAutoCollapsedLiveParameters: Bool?
     /// A question was sent and its answer (or refusal) has not arrived yet.
     var liveAsking = false
     /// Quitting with a Live session: the user agreed to stop it, the work to do
@@ -68,6 +123,19 @@ final class AppController: NSObject, NSApplicationDelegate {
     var liveExitHandler: (() -> Void)?
     var liveExitDeadline: Timer?
     weak var liveAnswerView: NSTextView?
+
+    convenience override init() {
+        self.init(defaults: .standard)
+    }
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        super.init()
+    }
+
+    var isSidebarCollapsed: Bool { sidebarView?.isHidden ?? false }
+    var isResultToolsCollapsed: Bool { resultToolsPanel?.isHidden ?? false }
+    var isLiveParametersCollapsed: Bool { liveParametersPanel?.isHidden ?? false }
     var llmJob: LLMJob?
     var llmToolsQuery: LLMToolsQuery?
     var llmToolChecks: [String: LLMToolsQuery] = [:]
@@ -162,7 +230,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     /// A SwiftPM executable ships no MainMenu.nib, so without this the menu bar shows only the
     /// app name and ⌘Q/⌘W/⌘C/⌘V have no key equivalents. Standard selectors with a nil target
     /// travel the responder chain (text fields, window, NSApp); own actions target self.
-    private func installMainMenu() {
+    func installMainMenu() {
         let appName = "GigaAM GUI"
         func item(_ title: String, _ action: Selector?, keyEquivalent: String = "", modifiers: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
             let item = NSMenuItem(title: L10n.text(title), action: action, keyEquivalent: keyEquivalent)
@@ -205,6 +273,11 @@ final class AppController: NSObject, NSApplicationDelegate {
             item("Вставить", #selector(NSText.paste(_:)), keyEquivalent: "v"),
             item("Выделить всё", #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         ]))
+        main.addItem(submenu("Вид", [
+            item("Увеличить текст", #selector(increaseTranscriptScale(_:)), keyEquivalent: "+", target: self),
+            item("Уменьшить текст", #selector(decreaseTranscriptScale(_:)), keyEquivalent: "-", target: self),
+            item("Сбросить размер текста", #selector(resetTranscriptScale(_:)), keyEquivalent: "0", target: self)
+        ]))
         let windowMenu = submenu("Окно", [
             item("Свернуть", #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
             item("Масштабировать", #selector(NSWindow.performZoom(_:))),
@@ -225,18 +298,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         NSWorkspace.shared.open(URL(string: "https://github.com/dubr1k/GigaAMGUI")!)
     }
 
-    /// The smallest window in which every page fits without scrolling; the tallest
-    /// page, «Обработка», needs ~870 pt of window height. Pages stretch beyond it.
-    private static let minimumWindowSize = NSSize(width: 1100, height: 880)
+    /// Minimum window supports compact reading and narrow windows; pages scroll
+    /// vertically when shorter than their natural minimum.
+    private static let minimumWindowSize = NSSize(width: 640, height: 540)
     private static let defaultWindowSize = NSSize(width: 1240, height: 940)
 
-    private func buildWindow() {
+    func buildWindow() {
         // Clamp to the screen: on a display shorter than the minimum the page falls
         // back to scrolling rather than the window hanging off the screen.
         let screen = NSScreen.main?.visibleFrame.size ?? Self.defaultWindowSize
         let minimum = NSSize(width: min(Self.minimumWindowSize.width, screen.width), height: min(Self.minimumWindowSize.height, screen.height))
         let initial = NSSize(width: min(Self.defaultWindowSize.width, screen.width), height: min(Self.defaultWindowSize.height, screen.height))
-        window = ApplicationWindow(contentRect: NSRect(origin: .zero, size: initial), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        let appWindow = ApplicationWindow(contentRect: NSRect(origin: .zero, size: initial), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        appWindow.keyEquivalentHandler = { [weak self] event in self?.handleWindowKeyEquivalent(event) ?? false }
+        window = appWindow
         window.title = "GigaAM GUI"
         window.delegate = self
         window.titleVisibility = .hidden
@@ -250,7 +325,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         buildWindowContent()
     }
 
-    private func buildWindowContent() {
+    func buildWindowContent() {
         navigationButtons.removeAll()
         selectedFilesLabel = nil
         selectedFilesRows = nil
@@ -266,6 +341,9 @@ final class AppController: NSObject, NSApplicationDelegate {
 
         let shell = NSStackView()
         shell.orientation = .horizontal
+        shell.alignment = .top
+        shell.distribution = .fill
+        shell.detachesHiddenViews = true
         shell.spacing = 12
         shell.translatesAutoresizingMaskIntoConstraints = false
         background.addSubview(shell)
@@ -279,11 +357,16 @@ final class AppController: NSObject, NSApplicationDelegate {
         let sidebar = buildSidebar()
         sidebar.widthAnchor.constraint(equalToConstant: 226).isActive = true
         mainSurface = GlassView(drawsBorder: false, drawsSurface: false)
+        mainSurface.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        mainSurface.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         shell.addArrangedSubview(sidebar)
         shell.addArrangedSubview(mainSurface)
-        sidebar.heightAnchor.constraint(equalTo: shell.heightAnchor).isActive = true
+        let sidebarHeight = sidebar.heightAnchor.constraint(equalTo: shell.heightAnchor)
+        sidebarHeight.isActive = true
         mainSurface.heightAnchor.constraint(equalTo: shell.heightAnchor).isActive = true
-        mainSurface.widthAnchor.constraint(equalTo: shell.widthAnchor, constant: -238).isActive = true
+        shellStack = shell
+        sidebarView = sidebar
+        sidebarHeightConstraint = sidebarHeight
         buildMainSurface()
     }
 
@@ -433,6 +516,9 @@ final class AppController: NSObject, NSApplicationDelegate {
             search.widthAnchor.constraint(equalToConstant: 284),
             search.heightAnchor.constraint(equalToConstant: 20)
         ])
+        let sidebarToggle = compactIconButton("sidebar.left", hint: "Показать или скрыть боковую панель", identifier: "navigation.sidebar.toggle", action: #selector(toggleSidebar(_:)), size: 38)
+        sidebarToggleButton = sidebarToggle
+        header.addArrangedSubview(sidebarToggle)
         header.addArrangedSubview(capsule)
         let flexible = NSView()
         flexible.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -446,6 +532,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         let titleBlock = NSStackView()
         titleBlock.orientation = .vertical
         titleBlock.alignment = .leading
+        titleBlock.detachesHiddenViews = true
         titleBlock.spacing = 5
         // Hug the title tightly: a loosely hugging stack would grow and squeeze the
         // page area down to the page's minimum instead of letting the page fill it.
@@ -467,19 +554,68 @@ final class AppController: NSObject, NSApplicationDelegate {
         pageScroll.translatesAutoresizingMaskIntoConstraints = false
         mainSurface.contentView.addSubview(pageScroll)
 
+        let headerLeading = header.leadingAnchor.constraint(equalTo: mainSurface.leadingAnchor, constant: 26)
+        let headerTop = header.topAnchor.constraint(equalTo: mainSurface.topAnchor, constant: 14)
+        let titleLeading = titleBlock.leadingAnchor.constraint(equalTo: mainSurface.leadingAnchor, constant: 26)
+        let titleTop = titleBlock.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 18)
+        let scrollLeading = pageScroll.leadingAnchor.constraint(equalTo: mainSurface.leadingAnchor, constant: 26)
+        let scrollTop = pageScroll.topAnchor.constraint(equalTo: titleBlock.bottomAnchor, constant: 16)
+        headerLeadingConstraint = headerLeading
+        headerTopConstraint = headerTop
+        titleLeadingConstraint = titleLeading
+        titleTopConstraint = titleTop
+        scrollLeadingConstraint = scrollLeading
+        scrollTopConstraint = scrollTop
         NSLayoutConstraint.activate([
-            header.leadingAnchor.constraint(equalTo: mainSurface.leadingAnchor, constant: 26),
+            headerLeading,
             header.trailingAnchor.constraint(equalTo: mainSurface.trailingAnchor, constant: -20),
-            header.topAnchor.constraint(equalTo: mainSurface.topAnchor, constant: 14),
-            header.heightAnchor.constraint(equalToConstant: 48),
-            titleBlock.leadingAnchor.constraint(equalTo: mainSurface.leadingAnchor, constant: 26),
-            titleBlock.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 18),
+            headerTop,
+            header.heightAnchor.constraint(equalToConstant: 44),
+            titleLeading,
+            titleTop,
             titleBlock.trailingAnchor.constraint(lessThanOrEqualTo: mainSurface.trailingAnchor, constant: -30),
-            pageScroll.leadingAnchor.constraint(equalTo: mainSurface.leadingAnchor, constant: 26),
-            pageScroll.topAnchor.constraint(equalTo: titleBlock.bottomAnchor, constant: 16),
+            scrollLeading,
+            scrollTop,
             pageScroll.trailingAnchor.constraint(equalTo: mainSurface.trailingAnchor),
             pageScroll.bottomAnchor.constraint(equalTo: mainSurface.bottomAnchor, constant: -6)
         ])
+    }
+
+    @objc func toggleSidebar(_ sender: Any?) {
+        let nextCollapsed = !isSidebarCollapsed
+        sidebarUserCollapsed = nextCollapsed
+        applySidebarCollapsed(nextCollapsed)
+        window?.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private func applySidebarCollapsed(_ collapsed: Bool) {
+        guard let sidebar = sidebarView, let shell = shellStack else { return }
+        sidebar.isHidden = collapsed
+        if !collapsed, sidebar.superview === shell {
+            if sidebarHeightConstraint?.isActive != true {
+                let constraint = sidebar.heightAnchor.constraint(equalTo: shell.heightAnchor)
+                constraint.isActive = true
+                sidebarHeightConstraint = constraint
+            }
+        }
+        sidebarToggleButton?.state = collapsed ? .off : .on
+        // Leave room for macOS window controls when the sidebar is collapsed.
+        headerLeadingConstraint?.constant = collapsed ? 64 : 26
+        titleLeadingConstraint?.constant = collapsed ? 12 : 26
+        scrollLeadingConstraint?.constant = collapsed ? 12 : 26
+    }
+
+    func updateResponsiveLayout() {
+        let size = window?.contentLayoutRect.size ?? window?.frame.size ?? Self.defaultWindowSize
+        let width = Double(size.width)
+        let autoSidebar = ReadingLayoutPolicy.shouldCollapseSidebar(windowWidth: width)
+        if lastAutoCollapsedSidebar != autoSidebar {
+            lastAutoCollapsedSidebar = autoSidebar
+            sidebarUserCollapsed = nil
+        }
+        applySidebarCollapsed(sidebarUserCollapsed ?? autoSidebar)
+        updateResultResponsiveLayout(windowSize: size)
+        updateLiveResponsiveLayout(windowSize: size)
     }
 
     @objc private func navigate(_ sender: NSButton) {
@@ -491,9 +627,20 @@ final class AppController: NSObject, NSApplicationDelegate {
         // End editing first: a typed secret is committed before the new page reads
         // it, and no field of the old page is still editing when it is removed.
         window.makeFirstResponder(nil)
+        // Always stop and detach audio playback and its observers BEFORE leaving
+        // Result or rebuilding it for another file.
+        detachResultPlayback()
+        resultDetailsPopover?.close()
+        resultDetailsPopover = nil
         currentPage = page
+        let compactHeader = page == .result || page == .live
+        pageTitle.font = NSFont.systemFont(ofSize: compactHeader ? 20 : 28, weight: .medium)
         pageTitle.stringValue = L10n.text(page.title)
         pageSubtitle.stringValue = L10n.text(page.subtitle)
+        pageSubtitle.isHidden = compactHeader
+        headerTopConstraint?.constant = compactHeader ? 8 : 14
+        titleTopConstraint?.constant = compactHeader ? 4 : 18
+        scrollTopConstraint?.constant = compactHeader ? 8 : 16
         for (candidate, button) in navigationButtons {
             let selected = candidate == page
             button.wantsLayer = true
@@ -520,6 +667,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             document.heightAnchor.constraint(greaterThanOrEqualTo: clip.heightAnchor),
             fill
         ])
+        updateResponsiveLayout()
+        window.contentView?.layoutSubtreeIfNeeded()
         document.needsLayout = true
         document.layoutSubtreeIfNeeded()
         pageScroll.contentView.scroll(to: .zero)
@@ -557,6 +706,10 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if let resultEditor {
+            resultEditor.closeEditor()
+            return .terminateCancel
+        }
         if prepareUpdateOnQuit() { return .terminateCancel }
         window?.makeFirstResponder(nil)  // commit a secret still being typed
         // A Live session is stopped and saved, not killed — and only if the user agrees.
@@ -565,6 +718,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             liveExitConfirmed = true
         }
         stopMaintenance()
+        detachResultPlayback()
         isClosing = true
         guard mediaDownloadJob != nil || transcriptionJob != nil || llmJob != nil || liveJob != nil else { return .terminateNow }
         isTerminating = true
@@ -699,6 +853,10 @@ final class AppController: NSObject, NSApplicationDelegate {
 // Each delegate method lives in the extension that declares its conformance, so
 // the Objective-C runtime sees it as the protocol's witness.
 extension AppController: NSWindowDelegate {
+    func windowDidResize(_ notification: Notification) {
+        updateResponsiveLayout()
+    }
+
     /// Closing the window quits the app; with a Live session running, ask first
     /// and close only once the session has been stopped and saved.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -716,6 +874,7 @@ extension AppController: NSWindowDelegate {
         window.makeFirstResponder(nil)  // commit a secret still being typed
         isClosing = true
         stopMaintenance()
+        detachResultPlayback()
         mediaImportAlert = nil
         mediaDownloadJob?.cancel()
         transcriptionJob?.cancel()

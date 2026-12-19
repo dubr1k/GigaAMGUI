@@ -8,21 +8,21 @@ final class PillSelector: NSControl {
     var selectedSegment = -1 { didSet { updateSelection() } }
     override var isEnabled: Bool { didSet { updateSelection() } }
 
-    init(labels: [String], target: AnyObject?, action: Selector?) {
+    init(labels: [String], target: AnyObject?, action: Selector?, compact: Bool = false) {
         super.init(frame: .zero)
         cell = NSActionCell()
         isEnabled = true
         self.target = target
         self.action = action
         wantsLayer = true
-        layer?.cornerRadius = 16
+        layer?.cornerRadius = compact ? 14 : 16
         layer?.backgroundColor = NSColor.white.withAlphaComponent(Palette.isDark ? 0.06 : 0.30).cgColor
         layer?.borderColor = Palette.line.withAlphaComponent(0.7).cgColor
         layer?.borderWidth = 0.5
         let stack = NSStackView()
         stack.orientation = .horizontal
-        stack.spacing = 4
-        stack.distribution = .fillEqually
+        stack.spacing = compact ? 2 : 4
+        stack.distribution = compact ? .fill : .fillEqually
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -33,13 +33,17 @@ final class PillSelector: NSControl {
         ])
         for (index, title) in labels.enumerated() {
             let button = PaddedButton(title: L10n.text(title), target: self, action: #selector(selectSegment(_:)))
+            if compact {
+                button.horizontalPadding = 14
+                button.setContentHuggingPriority(.required, for: .horizontal)
+            }
             button.tag = index
             button.keyHandler = { [weak self] event in self?.handleSegmentKey(event, from: index) ?? false }
             button.font = .systemFont(ofSize: 12, weight: .medium)
             button.setButtonType(.pushOnPushOff)
             button.isBordered = false
             button.wantsLayer = true
-            button.layer?.cornerRadius = 13
+            button.layer?.cornerRadius = compact ? 11 : 13
             button.setAccessibilityLabel(L10n.text(title))
             button.setAccessibilityElement(true)
             button.setAccessibilityRole(.button)

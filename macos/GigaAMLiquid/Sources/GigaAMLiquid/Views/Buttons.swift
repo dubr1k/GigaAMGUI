@@ -92,6 +92,7 @@ final class NavigationRowButton: HoverButton {
 
 final class PaddedButton: HoverButton {
     var keyHandler: ((NSEvent) -> Bool)?
+    var horizontalPadding: CGFloat = 28
 
     // Layer-backed buttons keep their filled background when disabled; AppKit only
     // greys the title, which is invisible on the black primary button.
@@ -105,7 +106,7 @@ final class PaddedButton: HoverButton {
 
     override var intrinsicContentSize: NSSize {
         let natural = super.intrinsicContentSize
-        return NSSize(width: natural.width + 28, height: natural.height)
+        return NSSize(width: natural.width + horizontalPadding, height: natural.height)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -176,14 +177,23 @@ final class ThemedSwitch: HoverButton {
 }
 
 final class CircularIconButton: HoverButton {
+    override var isEnabled: Bool {
+        didSet { alphaValue = isEnabled ? 1 : 0.45 }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let diameter = min(bounds.width, bounds.height)
         let circleRect = NSRect(x: bounds.midX - diameter / 2, y: bounds.midY - diameter / 2,
                                 width: diameter, height: diameter).insetBy(dx: 0.5, dy: 0.5)
-        NSColor.white.withAlphaComponent(Palette.isDark ? 0.07 : 0.5).setFill()
+        let backgroundAlpha: CGFloat = state == .on
+            ? (Palette.isDark ? 0.18 : 0.80)
+            : (Palette.isDark ? 0.07 : 0.5)
+        NSColor.white.withAlphaComponent(backgroundAlpha).setFill()
         NSBezierPath(ovalIn: circleRect).fill()
         feedback.draw(in: circleRect, radius: circleRect.height / 2)
-        let symbol = image?.withSymbolConfiguration(.init(paletteColors: [Palette.ink]))
-        symbol?.draw(in: NSRect(x: bounds.midX - 9, y: bounds.midY - 9, width: 18, height: 18))
+        let tint = state == .on ? Palette.blue : Palette.ink
+        let glyph: CGFloat = diameter < 34 ? 14 : 18
+        let symbol = image?.withSymbolConfiguration(.init(paletteColors: [tint]))
+        symbol?.draw(in: NSRect(x: bounds.midX - glyph / 2, y: bounds.midY - glyph / 2, width: glyph, height: glyph))
     }
 }

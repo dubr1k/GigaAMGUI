@@ -5,7 +5,11 @@ enum L10n {
     static var isEnglish: Bool { UserDefaults.standard.string(forKey: "settings.language") == "English" }
 
     static func text(_ source: String) -> String {
-        isEnglish ? (english[source] ?? source) : source
+        text(source, english: isEnglish)
+    }
+
+    static func text(_ source: String, english: Bool) -> String {
+        english ? (Self.english[source] ?? source) : source
     }
 
     /// A translated `String(format:)` template: the key keeps its `%@`/`%d` slots.
@@ -158,6 +162,16 @@ enum L10n {
         "Файл не выбран": "No file selected",
         "Нет обработанного файла  •  —  •  —": "No processed file  •  —  •  —",
         "Воспроизвести": "Play",
+        "Редактировать стенограмму": "Edit transcript",
+        "С курсора": "Play from cursor",
+        "Воспроизвести с курсора (⌘↩). Если у слова нет метки, прозвучит вся реплика.": "Play from cursor (⌘↩). Words without timestamps play from the start of the segment.",
+        "Продолжить воспроизведение": "Resume playback",
+        "Сохранить копию…": "Save a copy…",
+        "Закрыть без сохранения правок?": "Close without saving your edits?",
+        "Не сохранять": "Discard changes",
+        "Вернуться к тексту": "Keep editing",
+        "Для копии выберите другое имя файла.": "Choose a different file name for the copy.",
+        "Без меток времени": "No timestamps",
         "Назад на 10 секунд": "Back 10 seconds",
         "Вперёд на 10 секунд": "Forward 10 seconds",
         "Транскрипция": "Transcript",
@@ -190,6 +204,7 @@ enum L10n {
         "Записывать системный звук": "Record system audio",
         "Запись": "Recording",
         "Запись не начата": "Recording not started",
+        "Стенограмма Live": "Live transcript",
         "Начать запись": "Start recording",
         "Остановить запись": "Stop recording",
         "Приостановить запись": "Pause recording",
@@ -380,7 +395,6 @@ enum L10n {
         "Нет файлов": "No files",
         "Открыть файл": "Open file",
         "Показать в Finder": "Show in Finder",
-        "Доступны только фактические результаты. LLM-анализ и воспроизведение не подключены.": "Only actual results are available. LLM analysis and playback are not connected.",
         "Устройство и fallback выбирает backend. ONNX provider применяется только к ONNX. Язык определяется моделью.": "The backend selects the device and fallback. ONNX provider applies only to ONNX. The model determines the language.",
         "Метки спикеров добавляются автоматически при включённой диаризации.": "Speaker labels are added automatically when diarization is enabled.",
         "Community-1 использует отдельный runtime; для загрузки модели нужны токен и доступ, для локальной модели токен не нужен. На Intel Mac автоматическая установка runtime недоступна.": "Community-1 uses a separate runtime; downloading the model requires a token and access, but a local model does not. Automatic runtime installation is unavailable on Intel Mac.",
@@ -524,6 +538,35 @@ enum L10n {
         "Идёт Live-запись": "Live recording in progress",
         "Остановить запись и сохранить сессию перед выходом?": "Stop recording and save the session before quitting?",
         "Остановить и выйти": "Stop and Quit",
-        "Сохраняем сессию перед выходом…": "Saving the session before quitting…"
+        "Сохраняем сессию перед выходом…": "Saving the session before quitting…",
+        "Аа": "Aa",
+        "Вид": "View",
+        "Увеличить текст": "Increase Text Size",
+        "Уменьшить текст": "Decrease Text Size",
+        "Сбросить размер текста": "Reset Text Size",
+        "Размер текста": "Text size",
+        "Размер текста · %@%%": "Text size · %@%%",
+        "Сбросить (100%)": "Reset (100%)",
+        "Показать или скрыть боковую панель": "Toggle sidebar",
+        "Сведения о файле": "File details",
+        "Параметры и файлы": "Parameters and files",
+        "Параметры записи": "Recording parameters",
+        "Формат просмотра": "View format",
+        "Воркер подготовки аудио": "The audio preparation worker",
+        "Воркер прислал неверный ответ prepare_playback_audio.": "The worker sent a malformed prepare_playback_audio reply.",
+        "Не удалось подготовить звук для воспроизведения.": "Could not prepare audio for playback.",
+        "Исходный файл недоступен. Текст и экспорт остаются доступны.": "Source file is unavailable. Transcript and export remain available.",
+        "Исходник недоступен": "Source unavailable",
+        "Подготовка аудио…": "Preparing audio…",
+        "Формат аудио не поддерживается плеером.": "This audio format is not supported by the player.",
+        "По фрагментам": "By segments",
+        "К воспроизведению": "Back to playback",
+        "Скорость воспроизведения": "Playback speed",
+        "Позиция воспроизведения": "Playback position",
+        "Приостановить": "Pause",
+        "Режим подсветки по фрагментам: метки отдельных слов для этой записи недоступны.": "Segment-level highlight mode: word timestamps are unavailable for this recording.",
+        "Режим подсветки по фрагментам: метки слов можно уточнить локальным выравниванием по сохранённой записи.": "Segment-level highlight mode: word timestamps can be refined with local alignment on the saved recording.",
+        "Звук не сохранялся": "Audio was not recorded",
+        "Запись звука была выключена во время Live-сессии. Текст и экспорт остаются доступны.": "Audio recording was disabled during the Live session. Transcript and export remain available."
     ]
 }

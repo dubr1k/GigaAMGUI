@@ -5,6 +5,8 @@ final class AutoLayoutDocumentView: NSView {
 }
 
 final class EditorScrollView: NSScrollView {
+    var onUserScroll: (() -> Void)?
+
     /// A wrapping text view must be exactly as wide as the visible area. Autoresizing
     /// only adds the clip view's size delta to the text view's initial frame width,
     /// which left editors ~240 pt wider than their box and cut long lines off.
@@ -28,6 +30,7 @@ final class EditorScrollView: NSScrollView {
                 return
             }
         }
+        onUserScroll?()
         super.scrollWheel(with: event)
     }
 }

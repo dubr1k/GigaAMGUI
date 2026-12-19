@@ -73,10 +73,10 @@ import Testing
         #expect(try await terminal(in: log) == "stopped")
     }
 
-    private func stopped(in log: EventLog<LiveSessionEvent>) async throws -> (exports: [URL], recordings: [URL], outcome: LiveStopOutcome) {
+    private func stopped(in log: EventLog<LiveSessionEvent>) async throws -> (exports: [URL], recordings: [URL], outcome: LiveStopOutcome, playback: LiveStoppedPlayback) {
         let event = try await log.wait { if case .stopped = $0 { return true } else { return false } }
-        guard case .stopped(_, let exports, let recordings, let outcome) = event else { throw TimeoutError(description: "not stopped") }
-        return (exports, recordings, outcome)
+        guard case .stopped(_, let exports, let recordings, let outcome, let playback) = event else { throw TimeoutError(description: "not stopped") }
+        return (exports, recordings, outcome, playback)
     }
 
     /// stop() finishes even when a stage fails and reports it in `message` next to
@@ -184,5 +184,123 @@ import Testing
         #expect(!result.text.contains("sk-test-secret-123456"))
         #expect(result.text.contains("[redacted]"))
         job.terminate()
+    }
+
+    @Test func rolloverAt1800sResolvesPart2At950MsAndHandlesGapsAndRates() {
+        let rate48k = 48_000
+        let rate44k = 44_100
+        let boundaryFrames48k = 1800 * rate48k
+        let part2Frames48k = 120 * rate48k
+        let manifest = LiveRecordingManifest(tracks: [
+            "mic": LiveRecordingTrack(
+                rate: rate48k,
+                channels: 1,
+                frames: boundaryFrames48k + part2Frames48k,
+                segments: [
+                    LiveRecordingSegment(
+                        path: "/tmp/live/mic.flac",
+                        frames: boundaryFrames48k,
+                        startMs: 0,
+                        endMs: 1_800_000,
+                        spans: [
+                            LiveRecordingSpan(sessionStartSample: 0, sessionEndSample: 100 * rate48k, fileStartFrame: 0, frames: 100 * rate48k),
+                            // 5-second capture gap between 100s and 105s
+                            LiveRecordingSpan(sessionStartSample: 105 * rate48k, sessionEndSample: boundaryFrames48k, fileStartFrame: 100 * rate48k, frames: 1695 * rate48k)
+                        ]
+                    ),
+                    LiveRecordingSegment(
+                        path: "/tmp/live/mic-002.flac",
+                        frames: part2Frames48k,
+                        startMs: 1_800_000,
+                        endMs: 1_920_000,
+                        spans: [
+                            LiveRecordingSpan(sessionStartSample: boundaryFrames48k, sessionEndSample: boundaryFrames48k + part2Frames48k, fileStartFrame: 0, frames: part2Frames48k)
+                        ]
+                    )
+                ]
+            ),
+            "system": LiveRecordingTrack(
+                rate: rate44k,
+                channels: 2,
+                frames: 60 * rate44k,
+                segments: [
+                    LiveRecordingSegment(
+                        path: "/tmp/live/system.flac",
+                        frames: 60 * rate44k,
+                        startMs: 0,
+                        endMs: 60_000,
+                        spans: [
+                            LiveRecordingSpan(sessionStartSample: 0, sessionEndSample: 60 * rate44k, fileStartFrame: 0, frames: 60 * rate44k)
+                        ]
+                    )
+                ]
+            )
+        ])
+
+        // 1800.950s falls into part2 at 950 ms.
+        let hit = manifest.resolve(positionMs: 1_800_950, preferredSource: "mic")
+        #expect(hit?.path == "/tmp/live/mic-002.flac")
+        #expect(hit?.offsetMs == 950)
+        #expect(hit?.partIndex == 1)
+
+        // Reverse mapping restores exact session ms.
+        #expect(manifest.sessionPositionMs(track: "mic", partPath: "/tmp/live/mic-002.flac", localOffsetMs: 950) == 1_800_950)
+
+        // Capture gap returns nil on mic track.
+        #expect(manifest.tracks["mic"]?.resolve(positionMs: 102_000) == nil)
+
+        // Different sample rate track resolves cleanly.
+        let sysHit = manifest.resolve(positionMs: 12_500, preferredSource: "system")
+        #expect(sysHit?.track == "system")
+        #expect(sysHit?.path == "/tmp/live/system.flac")
+        #expect(sysHit?.offsetMs == 12_500)
+
+        // After the system recording ends, the mic has unrelated speech.
+        #expect(manifest.resolve(positionMs: 1_800_950, preferredSource: "system") == nil)
+        let mixed = LiveRecordingManifest(tracks: ["mix": manifest.tracks["mic"]!])
+        #expect(mixed.resolve(positionMs: 1_800_950, preferredSource: "system")?.track == "mix")
+
+        // Empty (no-recording) manifest always returns nil.
+        let empty = LiveRecordingManifest()
+        #expect(empty.resolve(positionMs: 950) == nil)
+    }
+
+    @Test func draftTrackerUpdatesByIdAndRevisionAndDropsDuplicateFinal() {
+        var tracker = LiveDraftTracker()
+        let first = tracker.applyPartial(source: "mic", id: "e1", revision: 1, text: "доб")
+        let second = tracker.applyPartial(source: "mic", id: "e1", revision: 2, text: "добрый")
+        // Stale lower revision must not regress draft.
+        let stalePartial = tracker.applyPartial(source: "mic", id: "e1", revision: 1, text: "доб")
+        let draftAfterStale = tracker.draft(for: "mic")?.text
+        // Final settles id and clears draft.
+        let settled = tracker.applyFinal(source: "mic", id: "e1", revision: 2)
+        let draftAfterFinal = tracker.draft(for: "mic")
+        // Duplicate final with same revision is rejected.
+        let duplicateFinal = tracker.applyFinal(source: "mic", id: "e1", revision: 2)
+        // Late partial for already-finalized id is ignored.
+        let latePartial = tracker.applyPartial(source: "mic", id: "e1", revision: 2, text: "старое")
+
+        #expect(first)
+        #expect(second)
+        #expect(!stalePartial)
+        #expect(draftAfterStale == "добрый")
+        #expect(settled)
+        #expect(draftAfterFinal == nil)
+        #expect(!duplicateFinal)
+        #expect(!latePartial)
+    }
+
+    @Test func stoppedWithoutAudioDecodesNoAudioAndTimelineWords() async throws {
+        let dir = Self.sessionDir
+        let noAudioStopped = #"{"type":"live_stopped","session_dir":"\#(dir)","saved_files":["\#(dir)/transcript.txt"],"recordings":{},"recording_files":{},"recording_manifest":{},"timeline":[{"id":0,"startMs":300,"endMs":1200,"text":"Да, да, в пять","source":"mic","words":[{"startMs":300,"endMs":510,"fromUtf16":0,"toUtf16":2,"origin":"asr"},{"startMs":950,"endMs":1150,"fromUtf16":4,"toUtf16":6,"origin":"asr"}]}],"has_word_timestamps":true,"audio_recorded":false,"can_align_words":false}"#
+        let worker = try FakeWorker(replies: ["live_start": [Self.recording], "live_stop": [noAudioStopped]])
+        let log = EventLog<LiveSessionEvent>()
+        let job = try await startedJob(worker, log: log)
+        job.stop()
+        let result = try await stopped(in: log)
+        #expect(!result.playback.audioRecorded)
+        #expect(result.playback.recordingManifest.isEmpty)
+        #expect(result.playback.timeline?.target(segmentId: 0, wordIndex: 1)?.startMs == 950)
+        #expect(result.playback.segmentSources[0] == "mic")
     }
 }

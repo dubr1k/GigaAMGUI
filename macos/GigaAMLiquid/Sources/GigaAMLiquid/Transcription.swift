@@ -23,6 +23,27 @@ struct NativeTranscriptionResult {
     let outputFiles: [String: URL]
     let error: String?
     let metadataJSON: String
+    let timeline: PlaybackTimeline?
+    let liveManifest: LiveRecordingManifest?
+    let segmentSources: [Int: String]
+    let audioRecorded: Bool
+    let canAlignWords: Bool
+
+    init(inputURL: URL, transcript: String, outputFiles: [String: URL],
+         error: String?, metadataJSON: String, timeline: PlaybackTimeline? = nil,
+         liveManifest: LiveRecordingManifest? = nil, segmentSources: [Int: String] = [:],
+         audioRecorded: Bool = true, canAlignWords: Bool = false) {
+        self.inputURL = inputURL
+        self.transcript = transcript
+        self.outputFiles = outputFiles
+        self.error = error
+        self.metadataJSON = metadataJSON
+        self.timeline = timeline
+        self.liveManifest = liveManifest
+        self.segmentSources = segmentSources
+        self.audioRecorded = audioRecorded
+        self.canAlignWords = canAlignWords
+    }
 }
 
 enum NativeTranscriptionEvent {
@@ -53,6 +74,7 @@ final class NativeTranscriptionJob {
     private var runtimeRoot: URL?
     private var resolvedOutputDirectory: URL?
     private var completedIndices = Set<Int>()
+    private var timelineAssembler = TimelineChunkAssembler()
     private var hadFileError = false
     /// Set once `hello` is sent; the first protocol event is its reply.
     private var awaitingHelloReply = false
@@ -162,7 +184,7 @@ final class NativeTranscriptionJob {
         emit(.progress(nil, "Загружаем модель распознавания речи…"))
     }
 
-    static let hello: [String: Any] = ["type": "hello", "client": "liquid", "features": ["compact_completed"]]
+    static let hello: [String: Any] = ["type": "hello", "client": "liquid", "features": ["compact_completed", "timeline_chunks_v1"]]
 
     private func send(_ command: [String: Any]) throws {
         guard let worker else { throw WorkerFailure(L10n.format("%@ не запущен.", WorkerRole.transcription.name)) }
@@ -208,6 +230,8 @@ final class NativeTranscriptionJob {
             recordLog(text)
         case .fileStarted(let index, let file, let total):
             let index = try fileIndex(index, file: file, total: total)
+            timelineAssembler.discardIncompleteBefore(fileIndex: index)
+            timelineAssembler.discard(fileIndex: index)
             emit(.fileStarted(files[index], index, files.count))
             emit(.progress(Double(index) / Double(files.count), files[index].lastPathComponent))
         case .progress(let index, let file, let total, let stage, let message, let fileProgress):
@@ -219,13 +243,24 @@ final class NativeTranscriptionJob {
             // means the stage is indeterminate; nil leaves the bar where it is.
             let fraction = fileProgress.map { (Double(index) + min(1, max(0, $0))) / Double(files.count) }
             emit(.progress(fraction, text))
+        case .timelineChunk(let chunk):
+            if files.indices.contains(chunk.fileIndex) {
+                _ = timelineAssembler.accept(chunk)
+            }
         case .fileCompleted(let index, let file, let result):
-            try acceptResult(result, index: fileIndex(index, file: file, total: nil, requireTotal: false))
+            let validatedIndex = try fileIndex(index, file: file, total: nil, requireTotal: false)
+            let chunkedTimeline = timelineAssembler.takeTimeline(forFileIndex: validatedIndex)
+            try acceptResult(result, index: validatedIndex, chunkedTimeline: chunkedTimeline)
         case .completed(let success, let cancelled, let results, let message):
             guard results.count <= files.count else { throw WorkerFailure(L10n.text("Воркер прислал неверное событие завершения.")) }
-            // With compact_completed these are metadata only; every file already came
-            // in full through file_completed and is skipped here.
-            for (index, result) in results.enumerated() { try acceptResult(result, index: index) }
+            // With compact_completed / timeline_chunks_v1 these are metadata only; every
+            // file already came through file_completed and is deduplicated here.
+            for (index, result) in BatchFileResult.deduplicated(results).enumerated() {
+                let targetIndex = files.firstIndex(where: { URL(fileURLWithPath: result.filePath).standardizedFileURL == $0 }) ?? index
+                let chunkedTimeline = timelineAssembler.takeTimeline(forFileIndex: targetIndex)
+                try acceptResult(result, index: targetIndex, chunkedTimeline: chunkedTimeline)
+            }
+            timelineAssembler.reset()
             if let message { recordLog(message) }
             if success && completedIndices.count != files.count { throw WorkerFailure(L10n.text("Воркер завершил пакет без результатов для всех файлов.")) }
             if !success && !cancelled && completedIndices.isEmpty {
@@ -233,6 +268,8 @@ final class NativeTranscriptionJob {
             } else {
                 requestTerminal(.completed(success: success && !hadFileError, cancelled: cancelled))
             }
+        case .playbackAudioReady:
+            break
         case .error(let message, let traceback, let command):
             guard let text = message else { throw WorkerFailure(L10n.text("Воркер прислал ошибку без текста.")) }
             switch BatchErrorPolicy.disposition(command: command, helloReply: helloReply) {
@@ -259,7 +296,7 @@ final class NativeTranscriptionJob {
         return index
     }
 
-    private func acceptResult(_ result: BatchFileResult, index: Int) throws {
+    private func acceptResult(_ result: BatchFileResult, index: Int, chunkedTimeline: PlaybackTimeline?) throws {
         guard files.indices.contains(index), URL(fileURLWithPath: result.filePath).standardizedFileURL == files[index] else {
             throw WorkerFailure(L10n.text("Воркер прислал неверный результат файла."))
         }
@@ -306,9 +343,12 @@ final class NativeTranscriptionJob {
         let error = errors.isEmpty ? nil : safeText(errors.joined(separator: "\n"))
         hadFileError = hadFileError || !result.success || error != nil
         completedIndices.insert(index)
+        // Prefer chunked timeline_chunks_v1; fall back to utterances from older workers.
+        let timeline = chunkedTimeline ?? result.timeline
         emit(.fileCompleted(NativeTranscriptionResult(inputURL: files[index], transcript: transcript,
                                                      outputFiles: outputFiles, error: error,
-                                                     metadataJSON: result.metadataJSON)))
+                                                     metadataJSON: result.metadataJSON,
+                                                     timeline: timeline)))
     }
 
     private func emit(_ event: NativeTranscriptionEvent) {
@@ -359,6 +399,7 @@ final class NativeTranscriptionJob {
     private func finish() {
         guard !finished, let event = pendingTerminal else { return }
         finished = true
+        timelineAssembler.reset()
         worker?.close()
         worker = nil
         DispatchQueue.main.async { self.onEvent(event) }

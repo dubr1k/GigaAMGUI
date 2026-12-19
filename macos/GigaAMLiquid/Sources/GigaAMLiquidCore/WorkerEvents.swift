@@ -59,13 +59,61 @@ public enum WorkerDecoded<Event> {
 
 // MARK: - Batch transcription (start → … → completed)
 
-/// One file's result as `file_completed` (full) or a compact `completed` reports it.
+/// One word inside a legacy full `file_completed.result.utterances[].words` payload.
+public struct BatchUtteranceWord: Equatable, Sendable {
+    public let text: String
+    public let start: Double
+    public let end: Double
+    public let origin: WordOrigin
+
+    public init?(_ object: [String: Any]) {
+        guard let text = object["text"] as? String,
+              let start = WorkerJSON.number(object["start"]),
+              let end = WorkerJSON.number(object["end"]) else { return nil }
+        let origin = (object["origin"] as? String).flatMap(WordOrigin.init(rawValue:)) ?? .asr
+        self.text = text
+        self.start = start
+        self.end = end
+        self.origin = origin
+    }
+}
+
+/// One utterance decoded from a full `file_completed.result.utterances[]` payload.
+public struct BatchUtterance: Equatable, Sendable {
+    public let text: String
+    public let start: Double?
+    public let end: Double?
+    public let speaker: String?
+    public let language: String?
+    public let words: [BatchUtteranceWord]
+
+    public init(_ object: [String: Any]) {
+        text = (object["transcription"] as? String) ?? (object["text"] as? String) ?? ""
+        if let boundaries = object["boundaries"] as? [Any], boundaries.count >= 2 {
+            start = WorkerJSON.number(boundaries[0])
+            end = WorkerJSON.number(boundaries[1])
+        } else {
+            start = WorkerJSON.number(object["start"])
+            end = WorkerJSON.number(object["end"])
+        }
+        speaker = (object["speaker"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        language = (object["language"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        words = (object["words"] as? [[String: Any]] ?? []).compactMap(BatchUtteranceWord.init)
+    }
+}
+
+/// One file's result as `file_completed` (full or chunked) or a compact `completed` reports it.
 public struct BatchFileResult {
     public let filePath: String
     public let success: Bool
     public let error: String?
     public let diarizationError: String?
     public let savedFiles: [String]
+    public let mediaDuration: Double?
+    public let utterancesCount: Int?
+    public let hasWordTimestamps: Bool?
+    public let utterances: [BatchUtterance]?
+    public let timeline: PlaybackTimeline?
     private let raw: [String: Any]
 
     public init?(_ object: [String: Any]) {
@@ -76,7 +124,32 @@ public struct BatchFileResult {
         savedFiles = saved
         error = (object["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         diarizationError = ((object["diarization"] as? [String: Any])?["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        mediaDuration = WorkerJSON.number(object["media_duration"])
+        utterancesCount = WorkerJSON.integer(object["utterances_count"])
+        hasWordTimestamps = WorkerJSON.boolean(object["has_word_timestamps"])
+        if let rawUtterances = object["utterances"] as? [[String: Any]] {
+            utterances = rawUtterances.map(BatchUtterance.init)
+            timeline = PlaybackTimeline.fromUtterances(rawUtterances)
+        } else {
+            utterances = nil
+            timeline = nil
+        }
         raw = object
+    }
+
+    /// Deduplicates repeated file results across `file_completed` and `completed.results`
+    /// while preserving the first (full) result for each standardized path.
+    public static func deduplicated(_ results: [BatchFileResult]) -> [BatchFileResult] {
+        var seen = Set<String>()
+        var unique: [BatchFileResult] = []
+        unique.reserveCapacity(results.count)
+        for item in results {
+            let key = URL(fileURLWithPath: item.filePath).standardizedFileURL.path
+            if seen.insert(key).inserted {
+                unique.append(item)
+            }
+        }
+        return unique
     }
 
     /// The result as the worker sent it, for the Result page's JSON tab. Computed on
@@ -96,8 +169,10 @@ public enum BatchEvent {
     case fileStarted(index: Int, file: String, totalFiles: Int?)
     /// `fileProgress` is nil when the worker sent none or null.
     case progress(index: Int, file: String, totalFiles: Int?, stage: String, message: String?, fileProgress: Double?)
+    case timelineChunk(TimelineChunk)
     case fileCompleted(index: Int, file: String, result: BatchFileResult)
     case completed(success: Bool, cancelled: Bool, results: [BatchFileResult], message: String?)
+    case playbackAudioReady(sourcePath: String, playablePath: String)
     /// `command` names the command the error answers; an older worker sends none.
     case error(message: String?, traceback: String?, command: String?)
 }
@@ -133,6 +208,14 @@ public enum BatchEventDecoder {
             guard fileProgress != nil || WorkerJSON.isAbsent(object["file_progress"]) else { return .invalid(type: type) }
             return .event(.progress(index: index, file: file, totalFiles: WorkerJSON.integer(object["total_files"]),
                                     stage: stage, message: object["message"] as? String, fileProgress: fileProgress))
+        case "timeline_chunk":
+            guard let index,
+                  let seq = WorkerJSON.integer(object["seq"]),
+                  let last = WorkerJSON.boolean(object["last"]),
+                  let rawSegments = object["segments"] as? [[String: Any]] else { return .invalid(type: type) }
+            let segments = rawSegments.compactMap(PlaybackSegment.init)
+            guard segments.count == rawSegments.count else { return .invalid(type: type) }
+            return .event(.timelineChunk(TimelineChunk(fileIndex: index, seq: seq, segments: segments, last: last)))
         case "file_completed":
             guard let index, let file, let raw = object["result"] as? [String: Any],
                   let result = BatchFileResult(raw) else { return .invalid(type: type) }
@@ -143,6 +226,12 @@ public enum BatchEventDecoder {
             let results = raws.compactMap(BatchFileResult.init)
             guard results.count == raws.count else { return .invalid(type: type) }
             return .event(.completed(success: success, cancelled: cancelled, results: results, message: object["message"] as? String))
+        case "playback_audio_ready":
+            guard let sourcePath = object["source_path"] as? String, !sourcePath.isEmpty,
+                  let playablePath = object["playable_path"] as? String, !playablePath.isEmpty else {
+                return .invalid(type: type)
+            }
+            return .event(.playbackAudioReady(sourcePath: sourcePath, playablePath: playablePath))
         case "error":
             return .event(.error(message: object["message"] as? String, traceback: object["traceback"] as? String,
                                  command: object["command"] as? String))
@@ -157,14 +246,15 @@ public enum BatchEventDecoder {
 public enum LiveWorkerEvent {
     case loading
     case status(state: String, active: [String], failed: [String], sessionDir: String?)
-    case partial(id: String, source: String, sampleStart: Int, text: String)
-    case final(id: String, source: String, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, language: String?)
+    case partial(id: String, revision: Int, source: String, sampleStart: Int, text: String)
+    case final(id: String, revision: Int, source: String, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, language: String?, words: [BatchUtteranceWord])
     case captureEvent(source: String, kind: String, detail: String)
     case answerChunk(turnID: String, text: String)
     case answer(turnID: String, status: String, text: String)
     /// `recordings`: every recording segment, tracks by name, segments in order.
     /// `message` is set when a stage of the stop failed — with files saved or none.
-    case stopped(sessionDir: String?, savedFiles: [String], recordings: [String], message: String?)
+    /// `playback` carries manifest/timeline/audio flags from newer workers.
+    case stopped(sessionDir: String?, savedFiles: [String], recordings: [String], message: String?, playback: LiveStoppedPlayback)
     /// `command` names the live_* command the error answers; an older worker sends none.
     case error(message: String?, command: String?)
     case log(String)
@@ -208,12 +298,18 @@ public enum LiveEventDecoder {
             return .status(state: object["state"] as? String ?? "", active: object["active_sources"] as? [String] ?? [],
                            failed: object["failed_sources"] as? [String] ?? [], sessionDir: object["session_dir"] as? String)
         case "live_partial":
-            return .partial(id: object["event_id"] as? String ?? "", source: source,
+            return .partial(id: object["event_id"] as? String ?? "",
+                            revision: WorkerJSON.integer(object["revision"]) ?? 0,
+                            source: source,
                             sampleStart: object["sample_start"] as? Int ?? 0, text: object["text"] as? String ?? "")
         case "live_final":
-            return .final(id: object["event_id"] as? String ?? "", source: source,
+            let words = (object["words"] as? [[String: Any]] ?? []).compactMap(BatchUtteranceWord.init)
+            return .final(id: object["event_id"] as? String ?? "",
+                          revision: WorkerJSON.integer(object["revision"]) ?? 0,
+                          source: source,
                           sampleStart: object["sample_start"] as? Int ?? 0, sampleEnd: object["sample_end"] as? Int ?? 0,
-                          text: object["text"] as? String ?? "", speaker: object["speaker"] as? String, language: object["language"] as? String)
+                          text: object["text"] as? String ?? "", speaker: object["speaker"] as? String,
+                          language: object["language"] as? String, words: words)
         case "live_capture_event":
             return .captureEvent(source: source, kind: object["kind"] as? String ?? "", detail: object["detail"] as? String ?? "")
         case "live_answer_chunk":
@@ -231,9 +327,32 @@ public enum LiveEventDecoder {
             } else {
                 recordings = (object["recordings"] as? [String: String] ?? [:]).sorted { $0.key < $1.key }.map(\.value)
             }
+            let manifest = LiveRecordingManifest(raw: object["recording_manifest"] as? [String: Any] ?? [:])
+            var segmentSources: [Int: String] = [:]
+            let timeline: PlaybackTimeline?
+            if let rawTimeline = object["timeline"] as? [[String: Any]] {
+                let parsed = rawTimeline.compactMap(PlaybackSegment.init)
+                for item in rawTimeline {
+                    if let segId = WorkerJSON.integer(item["id"]), let segSource = item["source"] as? String, !segSource.isEmpty {
+                        segmentSources[segId] = segSource
+                    }
+                }
+                timeline = PlaybackTimeline(segments: parsed)
+            } else {
+                timeline = nil
+            }
+            let audioRecorded = WorkerJSON.boolean(object["audio_recorded"]) ?? (!recordings.isEmpty || !manifest.isEmpty)
+            let canAlignWords = WorkerJSON.boolean(object["can_align_words"]) ?? false
+            let playback = LiveStoppedPlayback(
+                recordingManifest: manifest,
+                timeline: timeline,
+                segmentSources: segmentSources,
+                audioRecorded: audioRecorded,
+                canAlignWords: canAlignWords
+            )
             let message = (object["message"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             return .stopped(sessionDir: object["session_dir"] as? String, savedFiles: object["saved_files"] as? [String] ?? [],
-                            recordings: recordings, message: message)
+                            recordings: recordings, message: message, playback: playback)
         case "error":
             return .error(message: object["message"] as? String, command: object["command"] as? String)
         case "log":
@@ -343,6 +462,38 @@ public enum LLMToolsDecoder {
             case "llm_tool_check":
                 guard let tool = (object["tool"] as? [String: Any]).flatMap(LLMToolStatus.init) else { return .invalid(type: type) }
                 return .event(.tool(tool))
+            case "error":
+                return .event(.error(object["message"] as? String))
+            case "log":
+                return .event(.log(object["message"] as? String ?? ""))
+            default:
+                return .unknown(type: type)
+            }
+        }
+    }
+}
+
+// MARK: - Playback audio preparation (prepare_playback_audio)
+
+public enum PlaybackAudioEvent: Equatable {
+    case ready(sourcePath: String, playablePath: String)
+    case error(String?)
+    case log(String)
+}
+
+public enum PlaybackAudioDecoder {
+    public static func decode(_ line: Data) -> WorkerDecoded<PlaybackAudioEvent>? {
+        switch WorkerLine.decode(line) {
+        case nil: return nil
+        case .text(let text): return .text(text)
+        case .message(let type, let object):
+            switch type {
+            case "playback_audio_ready":
+                guard let sourcePath = object["source_path"] as? String, !sourcePath.isEmpty,
+                      let playablePath = object["playable_path"] as? String, !playablePath.isEmpty else {
+                    return .invalid(type: type)
+                }
+                return .event(.ready(sourcePath: sourcePath, playablePath: playablePath))
             case "error":
                 return .event(.error(object["message"] as? String))
             case "log":

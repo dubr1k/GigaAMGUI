@@ -14,76 +14,103 @@ extension AppController {
     }
 
     func buildLive(into content: NSStackView) {
+        content.detachesHiddenViews = true
+        liveContentStack = content
+
+        // Compact recording strip always visible above the transcript.
+        let recorderBar = GlassView(radius: 16)
+        recorderBar.translatesAutoresizingMaskIntoConstraints = false
+        let start = compactIconButton("record.circle", hint: "Начать запись", identifier: "live.start", action: #selector(startLive(_:)), size: 34)
+        liveStartButton = start
+        let pause = compactIconButton("pause.fill", hint: "Приостановить запись", identifier: "live.pause", action: #selector(pauseLive(_:)), size: 34)
+        livePauseButton = pause
+        let stop = compactIconButton("stop.fill", hint: "Остановить запись", identifier: "live.stop", action: #selector(stopLive(_:)), size: 34)
+        liveStopButton = stop
+        let reveal = compactIconButton("folder", hint: "Открыть папку сессии", identifier: "live.reveal", action: #selector(revealLiveSession(_:)), size: 34)
+        liveRevealButton = reveal
+        let transport = horizontal([start, pause, stop, reveal], spacing: 6)
+        transport.detachesHiddenViews = true
+        transport.setContentHuggingPriority(.required, for: .horizontal)
+        transport.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let clock = label("00:00:00", size: 20, weight: .medium, color: Palette.ink)
+        clock.font = NSFont.monospacedDigitSystemFont(ofSize: 20, weight: .medium)
+        clock.identifier = NSUserInterfaceItemIdentifier("live.clock")
+        clock.setContentHuggingPriority(.required, for: .horizontal)
+        clock.setContentCompressionResistancePriority(.required, for: .horizontal)
+        liveClockLabel = clock
+
+        let status = label("Запись не начата", size: 12, color: Palette.body)
+        status.identifier = NSUserInterfaceItemIdentifier("live.status")
+        liveStatusLabel = status
+        let folderPath = label("", size: 11, color: Palette.muted)
+        folderPath.identifier = NSUserInterfaceItemIdentifier("live.folderPath")
+        folderPath.lineBreakMode = .byTruncatingMiddle
+        folderPath.isSelectable = true
+        liveFolderLabel = folderPath
+        let statusStack = vertical([status, folderPath], spacing: 2)
+        statusStack.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        statusStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let meter = LiveWaveformView()
+        meter.heightAnchor.constraint(equalToConstant: 28).isActive = true
+        let minMeter = meter.widthAnchor.constraint(greaterThanOrEqualToConstant: 64)
+        minMeter.priority = .defaultHigh
+        minMeter.isActive = true
+        let maxMeter = meter.widthAnchor.constraint(lessThanOrEqualToConstant: 150)
+        maxMeter.priority = .defaultHigh
+        maxMeter.isActive = true
+        meter.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        meter.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        meter.setAccessibilityLabel(L10n.text("Уровень сигнала"))
+        liveLevelView = meter
+
+        let paramsToggle = compactIconButton("slider.horizontal.3", hint: "Параметры записи", identifier: "live.parameters.toggle", action: #selector(toggleLiveParameters(_:)), size: 32)
+        liveParametersToggleButton = paramsToggle
+
+        let barRow = NSStackView(views: [transport, clock, statusStack, meter, paramsToggle])
+        barRow.orientation = .horizontal
+        barRow.alignment = .centerY
+        barRow.distribution = .fill
+        barRow.detachesHiddenViews = true
+        barRow.spacing = 10
+        barRow.translatesAutoresizingMaskIntoConstraints = false
+        recorderBar.contentView.addSubview(barRow)
+        NSLayoutConstraint.activate([
+            barRow.leadingAnchor.constraint(equalTo: recorderBar.leadingAnchor, constant: 14),
+            barRow.trailingAnchor.constraint(equalTo: recorderBar.trailingAnchor, constant: -14),
+            barRow.topAnchor.constraint(equalTo: recorderBar.topAnchor, constant: 10),
+            barRow.bottomAnchor.constraint(equalTo: recorderBar.bottomAnchor, constant: -10)
+        ])
+        content.addArrangedSubview(recorderBar)
+
+        // Collapsible audio source and export parameters drawer.
         let source = card("Источник аудио", dense: true)
         let sourceBody = contentStack(source)
-        sourceBody.spacing = 5
+        sourceBody.spacing = 6
         let devices = MicrophoneCapture.devices()
         liveDeviceIDs = ["default"] + devices.map(\.id)
         let microphone = popup([L10n.text("По умолчанию")] + devices.map(\.name), key: "live.microphone")
         if let stored = defaults.string(forKey: "live.microphone"), let index = liveDeviceIDs.firstIndex(of: stored) { microphone.selectItem(at: index) }
-        sourceBody.addArrangedSubview(compactField("Микрофон", control: microphone))
-        sourceBody.addArrangedSubview(toggleRow("Системный звук", key: "live.systemAudio", defaultValue: false))
-        sourceBody.addArrangedSubview(toggleRow("Записывать микрофон", key: "live.recordMic", defaultValue: true))
-        sourceBody.addArrangedSubview(toggleRow("Записывать системный звук", key: "live.recordSystem", defaultValue: false))
+        sourceBody.addArrangedSubview(equalColumns([
+            compactField("Микрофон", control: microphone),
+            compactField("Модель", control: popup(SettingsSchema.availableModels, key: "settings.model"))
+        ], spacing: 8))
         // Live speaker estimates are not offered: no backend implements them, and a
         // session started with them had no speakers at all.
         let diarizationMode = popup(SettingsSchema.liveDiarizationModes.map(\.title), key: "live.diarizationMode")
         diarizationMode.toolTip = L10n.text("Оценка спикеров во время записи пока недоступна: спикеры размечаются после остановки.")
-        sourceBody.addArrangedSubview(compactField("Диаризация", control: diarizationMode))
-        sourceBody.addArrangedSubview(compactField("Движок", control: popup(SettingsSchema.availableDiarizationEngines, key: "live.diarizationEngine")))
-        sourceBody.addArrangedSubview(compactField("Модель", control: popup(SettingsSchema.availableModels, key: "settings.model")))
+        sourceBody.addArrangedSubview(equalColumns([
+            compactField("Диаризация", control: diarizationMode),
+            compactField("Движок", control: popup(SettingsSchema.availableDiarizationEngines, key: "live.diarizationEngine"))
+        ], spacing: 8))
         sourceBody.addArrangedSubview(compactField("Язык речи (TinyASR)", control: asrLanguagePopup()))
+        sourceBody.addArrangedSubview(toggleRow("Системный звук", key: "live.systemAudio", defaultValue: false))
+        sourceBody.addArrangedSubview(toggleRow("Записывать микрофон", key: "live.recordMic", defaultValue: true))
+        sourceBody.addArrangedSubview(toggleRow("Записывать системный звук", key: "live.recordSystem", defaultValue: false))
         let languageLabel = label(liveLanguageStatus(), size: 11, color: Palette.muted)
         liveLanguageLabel = languageLabel
         sourceBody.addArrangedSubview(languageLabel)
-        source.heightAnchor.constraint(equalToConstant: 408).isActive = true
-
-        let recorder = card("Запись")
-        let recorderBody = contentStack(recorder)
-        recorderBody.spacing = 9
-        let clock = label("00:00:00", size: 28, weight: .medium, color: Palette.ink)
-        clock.identifier = NSUserInterfaceItemIdentifier("live.clock")
-        liveClockLabel = clock
-        recorderBody.addArrangedSubview(centered(clock))
-        let status = wrappedLabel("Запись не начата", size: 12, color: Palette.body)
-        status.identifier = NSUserInterfaceItemIdentifier("live.status")
-        status.maximumNumberOfLines = 3
-        status.alignment = .center
-        liveStatusLabel = status
-        recorderBody.addArrangedSubview(status)
-        // Where the transcript goes, always in view: before recording the root and
-        // the folder name pattern, then the actual session folder.
-        let folderPath = wrappedLabel("", size: 11, color: Palette.muted)
-        folderPath.identifier = NSUserInterfaceItemIdentifier("live.folderPath")
-        folderPath.maximumNumberOfLines = 2
-        folderPath.alignment = .center
-        // Caption and path on their own lines; a long path loses its middle,
-        // never its tail (the session folder name).
-        folderPath.lineBreakMode = .byTruncatingMiddle
-        folderPath.isSelectable = true
-        liveFolderLabel = folderPath
-        recorderBody.addArrangedSubview(folderPath)
-        let meter = LiveWaveformView()
-        meter.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        meter.setAccessibilityLabel(L10n.text("Уровень сигнала"))
-        liveLevelView = meter
-        recorderBody.addArrangedSubview(meter)
-        let start = iconButton("record.circle", hint: "Начать запись", action: #selector(startLive(_:)))
-        start.identifier = NSUserInterfaceItemIdentifier("live.start")
-        liveStartButton = start
-        let pause = iconButton("pause.fill", hint: "Приостановить запись", action: #selector(pauseLive(_:)))
-        pause.identifier = NSUserInterfaceItemIdentifier("live.pause")
-        livePauseButton = pause
-        let stop = iconButton("stop.fill", hint: "Остановить запись", action: #selector(stopLive(_:)))
-        stop.identifier = NSUserInterfaceItemIdentifier("live.stop")
-        liveStopButton = stop
-        let reveal = iconButton("folder", hint: "Открыть папку сессии", action: #selector(revealLiveSession(_:)))
-        reveal.identifier = NSUserInterfaceItemIdentifier("live.reveal")
-        liveRevealButton = reveal
-        let transport = horizontal([start, pause, stop, reveal], spacing: 8)
-        transport.detachesHiddenViews = true
-        recorderBody.addArrangedSubview(centered(transport))
-        recorder.heightAnchor.constraint(equalToConstant: 306).isActive = true
 
         let parameters = card("Параметры", dense: true)
         let parametersBody = contentStack(parameters)
@@ -111,51 +138,155 @@ extension AppController {
         folder.font = NSFont.systemFont(ofSize: 12)
         folder.setContentHuggingPriority(.defaultLow, for: .horizontal)
         liveRootField = folder
-        let chooseRoot = button("Выбрать", action: #selector(chooseLiveSessionRoot(_:)), height: 30)
+        let chooseRoot = button("Выбрать", action: #selector(chooseLiveSessionRoot(_:)), height: 28)
         chooseRoot.identifier = NSUserInterfaceItemIdentifier("live.chooseRoot")
         chooseRoot.widthAnchor.constraint(equalToConstant: 76).isActive = true
         parametersBody.addArrangedSubview(compactField("Папка сессий", control: horizontal([folder, chooseRoot], spacing: 6)))
-        size(parameters, width: 270, height: 306)
-        content.addArrangedSubview(horizontal([source, recorder, parameters], spacing: 16))
-        // Source and recorder share the width left after the fixed parameters card.
-        recorder.widthAnchor.constraint(equalTo: source.widthAnchor).isActive = true
+
+        let parametersPanel = NSStackView(views: [source, parameters])
+        parametersPanel.orientation = .horizontal
+        parametersPanel.alignment = .top
+        parametersPanel.distribution = .fill
+        parametersPanel.spacing = 12
+        parametersPanel.identifier = NSUserInterfaceItemIdentifier("live.parameters.panel")
+        parametersPanel.setContentHuggingPriority(.required, for: .vertical)
+        parametersPanel.setContentCompressionResistancePriority(.required, for: .vertical)
+        source.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        source.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let paramsWidth = parameters.widthAnchor.constraint(equalToConstant: 290)
+        paramsWidth.isActive = true
+        liveParametersPanel = parametersPanel
+        liveSourceCard = source
+        liveParametersCard = parameters
+        liveParametersCardWidthConstraint = paramsWidth
+        content.addArrangedSubview(parametersPanel)
+        liveParametersWidthConstraint = content.constraints.first {
+            ($0.firstItem === parametersPanel || $0.secondItem === parametersPanel) && $0.firstAttribute == .width
+        }
         refreshLiveFolderLabel()
 
-        let transcript = card("Live transcript")
+        let scaleButton = transcriptScaleButton(identifier: "live.textScale")
+        liveScaleButton = scaleButton
+        let transcript = card("Стенограмма Live", trailing: scaleButton, dense: true)
         let transcriptBody = contentStack(transcript)
-        transcriptBody.spacing = 10
-        let editor = stretchy(textEditor("", key: nil, height: nil, minHeight: 120))
+        transcriptBody.detachesHiddenViews = true
+        transcriptBody.spacing = 8
+        let editor = stretchy(textEditor("", key: nil, height: nil, minHeight: 160))
         liveTranscriptView = editor.documentView as? NSTextView
         liveTranscriptRenderer.reset()  // a new view: render everything once
         liveTranscriptView?.isEditable = false
+        liveTranscriptView?.isSelectable = true
         liveTranscriptView?.identifier = NSUserInterfaceItemIdentifier("live.transcript")
-        liveTranscriptView?.setAccessibilityLabel(L10n.text("Live transcript"))
+        liveTranscriptView?.setAccessibilityLabel(L10n.text("Стенограмма Live"))
+        applyTranscriptFont(to: liveTranscriptView, preserveScroll: false)
         transcriptBody.addArrangedSubview(editor)
         renderLiveTranscript()
         let question = editableText("", key: "live.question", placeholder: "Вопрос ассистенту по текущей записи")
-        question.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        question.heightAnchor.constraint(equalToConstant: 34).isActive = true
         question.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        question.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         liveQuestionField = question
-        let ask = button("Спросить", primary: true, action: #selector(askLive(_:)), height: 36)
+        let ask = button("Спросить", primary: true, action: #selector(askLive(_:)), height: 34)
         ask.identifier = NSUserInterfaceItemIdentifier("live.ask")
-        ask.widthAnchor.constraint(equalToConstant: 120).isActive = true
+        ask.setContentHuggingPriority(.required, for: .horizontal)
+        ask.setContentCompressionResistancePriority(.required, for: .horizontal)
         liveAskButton = ask
         // Not «Отменить»: that key is the Edit menu's Undo.
-        let cancelAsk = button("Отменить вопрос", action: #selector(cancelAskLive(_:)), height: 36)
+        let cancelAsk = button("Отменить вопрос", action: #selector(cancelAskLive(_:)), height: 34)
         cancelAsk.identifier = NSUserInterfaceItemIdentifier("live.askCancel")
-        cancelAsk.widthAnchor.constraint(equalToConstant: 160).isActive = true
+        cancelAsk.setContentHuggingPriority(.required, for: .horizontal)
+        cancelAsk.setContentCompressionResistancePriority(.required, for: .horizontal)
         liveAskCancelButton = cancelAsk
-        transcriptBody.addArrangedSubview(horizontal([question, ask, cancelAsk], spacing: 12))
+        let askRow = horizontal([question, ask, cancelAsk], spacing: 8)
+        askRow.detachesHiddenViews = true
+        transcriptBody.addArrangedSubview(askRow)
         let answer = textEditor(liveAnswerText, key: nil, height: 96)
+        liveAnswerScroll = answer
         liveAnswerView = answer.documentView as? NSTextView
         liveAnswerView?.isEditable = false
         liveAnswerView?.identifier = NSUserInterfaceItemIdentifier("live.answer")
         liveAnswerView?.setAccessibilityLabel(L10n.text("Ответ ассистента"))
         transcriptBody.addArrangedSubview(answer)
-        transcriptBody.bottomAnchor.constraint(equalTo: transcript.bottomAnchor, constant: -16).isActive = true
+        liveAnswerWidthConstraint = transcriptBody.constraints.first {
+            ($0.firstItem === answer || $0.secondItem === answer) && $0.firstAttribute == .width
+        }
+        transcriptBody.bottomAnchor.constraint(equalTo: transcript.bottomAnchor, constant: -12).isActive = true
         content.addArrangedSubview(stretchy(transcript))
+
+        let size = window?.contentLayoutRect.size ?? NSSize(width: 1280, height: 720)
+        updateLiveResponsiveLayout(windowSize: size)
         refreshLiveControls()
         refreshLiveClock()
+    }
+
+    func updateLiveResponsiveLayout(windowSize: NSSize) {
+        guard let panel = liveParametersPanel else { return }
+        let width = Double(windowSize.width)
+        let height = Double(windowSize.height)
+        let autoCollapsed = ReadingLayoutPolicy.shouldCollapseLiveParameters(windowWidth: width, windowHeight: height)
+        if lastAutoCollapsedLiveParameters != autoCollapsed {
+            lastAutoCollapsedLiveParameters = autoCollapsed
+            liveParametersUserCollapsed = nil
+        }
+        let collapsed = liveParametersUserCollapsed ?? autoCollapsed
+        applyLiveParametersCollapsed(collapsed)
+
+        let stackVertically = windowSize.width < 960
+        panel.orientation = stackVertically ? .vertical : .horizontal
+        liveParametersCardWidthConstraint?.isActive = !stackVertically
+        if stackVertically {
+            if let source = liveSourceCard, let parameters = liveParametersCard,
+               source.superview === panel, parameters.superview === panel {
+                if liveSourceWidthEqualConstraint?.isActive != true {
+                    let equal = source.widthAnchor.constraint(equalTo: panel.widthAnchor)
+                    equal.isActive = true
+                    liveSourceWidthEqualConstraint = equal
+                }
+                if liveParametersFullWidthConstraint?.isActive != true {
+                    let equal = parameters.widthAnchor.constraint(equalTo: panel.widthAnchor)
+                    equal.isActive = true
+                    liveParametersFullWidthConstraint = equal
+                }
+            }
+        } else {
+            liveSourceWidthEqualConstraint?.isActive = false
+            liveParametersFullWidthConstraint?.isActive = false
+        }
+        liveLevelView?.isHidden = windowSize.width < 740
+    }
+
+    private func applyLiveParametersCollapsed(_ collapsed: Bool) {
+        guard let panel = liveParametersPanel else { return }
+        panel.isHidden = collapsed
+        if !collapsed, let content = liveContentStack, panel.superview === content {
+            if liveParametersWidthConstraint?.isActive != true {
+                let constraint = panel.widthAnchor.constraint(equalTo: content.widthAnchor)
+                constraint.isActive = true
+                liveParametersWidthConstraint = constraint
+            }
+        }
+        liveParametersToggleButton?.state = collapsed ? .off : .on
+    }
+
+    @objc func toggleLiveParameters(_ sender: Any?) {
+        guard let panel = liveParametersPanel else { return }
+        let nextCollapsed = !panel.isHidden
+        liveParametersUserCollapsed = nextCollapsed
+        applyLiveParametersCollapsed(nextCollapsed)
+        window?.contentView?.layoutSubtreeIfNeeded()
+    }
+
+    private func refreshLiveAnswerVisibility() {
+        guard let answer = liveAnswerScroll else { return }
+        let hidden = liveAnswerText.isEmpty && !liveAsking
+        answer.isHidden = hidden
+        if !hidden, let body = answer.superview as? NSStackView {
+            if liveAnswerWidthConstraint?.isActive != true {
+                let constraint = answer.widthAnchor.constraint(equalTo: body.widthAnchor)
+                constraint.isActive = true
+                liveAnswerWidthConstraint = constraint
+            }
+        }
     }
 
     // MARK: - Session
@@ -247,6 +378,7 @@ extension AppController {
         refreshLiveFolderLabel()
         liveFinals = []
         liveFinalsRevision += 1
+        liveDraftTracker.reset()
         livePartials = [:]
         liveAnswerText = ""
         liveAnswerView?.string = ""
@@ -268,9 +400,9 @@ extension AppController {
         func short(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
         let text: String
         if let directory = liveSessionDir {
-            text = L10n.text(liveJob == nil ? "Сохранено в " : "Запись в ") + "\n" + short(directory)
+            text = L10n.text(liveJob == nil ? "Сохранено в " : "Запись в ") + short(directory)
         } else if let root = liveSessionRoot {
-            text = L10n.text("Сохраняется в ") + "\n" + short(root)
+            text = L10n.text("Сохраняется в ") + short(root)
         } else {
             text = L10n.text("Укажите абсолютный путь к папке сессий.")
         }
@@ -369,21 +501,27 @@ extension AppController {
                 liveStatusLabel?.stringValue = L10n.text(titles[state] ?? state)
             }
             refreshLiveControls()
-        case .partial(_, let source, _, let text):
+        case .partial(let id, let revision, let source, _, let text):
+            guard liveDraftTracker.applyPartial(source: source.rawValue, id: id, revision: revision, text: text) else { return }
             livePartials[source] = text
             renderLiveTranscript()
-        case .final(let id, let source, _, _, let text, let speaker, let language):
+        case .final(let id, let revision, let source, let sampleStart, let sampleEnd, let text, let speaker, let language, let words):
+            guard liveDraftTracker.applyFinal(source: source.rawValue, id: id, revision: revision) else { return }
             if let language {
                 liveLanguages[source] = language
                 liveLanguageLabel?.stringValue = liveLanguageStatus()
             }
             // Only this source's draft is settled; the other source may still be talking.
-            livePartials.removeValue(forKey: source)
+            if liveDraftTracker.draft(for: source.rawValue) == nil {
+                livePartials.removeValue(forKey: source)
+            }
             let firstFinal = liveFinals.isEmpty
+            let entry = (id: id, revision: revision, source: source, sampleStart: sampleStart, sampleEnd: sampleEnd,
+                         text: text, speaker: speaker, words: words)
             if let index = liveFinals.firstIndex(where: { $0.id == id }) {
-                liveFinals[index] = (id, text, speaker)
+                liveFinals[index] = entry
                 liveFinalsRevision += 1
-            } else { liveFinals.append((id, text, speaker)) }
+            } else { liveFinals.append(entry) }
             renderLiveTranscript()
             if firstFinal { refreshLiveControls() }  // the assistant needs at least one final
         case .level(_, let rms):
@@ -415,7 +553,7 @@ extension AppController {
             liveAnswerView?.string = liveAnswerText
             liveAsking = false
             refreshLiveControls()
-        case .stopped(let directory, let exports, let recordings, let outcome):
+        case .stopped(let directory, let exports, let recordings, let outcome, let playback):
             liveSessionDir = directory
             // Every file in the log — each recording segment of a long session too;
             // the status line names them as far as it reaches.
@@ -423,6 +561,13 @@ extension AppController {
             saved.forEach { appendLogLine(L10n.format("Сохранён файл: %@", $0.path)) }
             let names = saved.map(\.lastPathComponent).joined(separator: ", ")
             let list = names.isEmpty ? "" : " · " + names
+            let liveResult = buildLiveTranscriptionResult(
+                directory: directory,
+                exports: exports,
+                recordings: recordings,
+                outcome: outcome,
+                playback: playback
+            )
             switch outcome {
             case .saved:
                 finishLive(status: L10n.text("Сессия сохранена") + list)
@@ -432,12 +577,111 @@ extension AppController {
             case .failed(let message):
                 finishLive(status: L10n.text("Сессия остановлена с ошибкой: ") + message)
             }
+            if let liveResult, !isClosing, !isTerminating {
+                transcriptionResults.removeAll { $0.inputURL == liveResult.inputURL }
+                transcriptionResults.insert(liveResult, at: 0)
+                selectedResultURL = liveResult.inputURL
+                selectedResultTab = "transcript"
+                show(page: .result)
+            }
         case .failed(let message):
             appendLogLine(message)
             finishLive(status: message)
         case .log(let message):
             appendProcessingLog(message)
         }
+    }
+
+    private func buildLiveTranscriptionResult(
+        directory: URL,
+        exports: [URL],
+        recordings: [URL],
+        outcome: LiveStopOutcome,
+        playback: LiveStoppedPlayback
+    ) -> NativeTranscriptionResult? {
+        var outputFiles: [String: URL] = [:]
+        for url in exports {
+            let name = url.lastPathComponent.lowercased()
+            let ext = url.pathExtension.lowercased()
+            let key: String
+            if name.contains("diarize") && name.contains("time") { key = "txt_diarize_timecodes" }
+            else if name.contains("diarize") { key = "txt_diarize" }
+            else if name.contains("time") { key = "txt_timecodes" }
+            else if ext == "md" { key = "md" }
+            else if ext == "srt" { key = "srt" }
+            else if ext == "vtt" { key = "vtt" }
+            else { key = "txt" }
+            outputFiles[key] = url
+        }
+
+        let resolvedTimeline: PlaybackTimeline?
+        let segmentSources: [Int: String]
+        if let workerTimeline = playback.timeline, !workerTimeline.segments.isEmpty {
+            resolvedTimeline = workerTimeline
+            segmentSources = playback.segmentSources
+        } else if !liveFinals.isEmpty {
+            var rawUtterances: [[String: Any]] = []
+            var sources: [Int: String] = [:]
+            for (idx, item) in liveFinals.enumerated() {
+                var dict: [String: Any] = [
+                    "transcription": item.text,
+                    "boundaries": [Double(item.sampleStart) / 16_000.0, Double(item.sampleEnd) / 16_000.0]
+                ]
+                if let speaker = item.speaker { dict["speaker"] = speaker }
+                if !item.words.isEmpty {
+                    dict["words"] = item.words.map { w in
+                        ["text": w.text, "start": w.start, "end": w.end, "origin": w.origin.rawValue] as [String: Any]
+                    }
+                }
+                rawUtterances.append(dict)
+                sources[idx] = item.source.rawValue
+            }
+            resolvedTimeline = PlaybackTimeline.fromUtterances(rawUtterances)
+            segmentSources = sources
+        } else {
+            resolvedTimeline = nil
+            segmentSources = [:]
+        }
+
+        let transcriptText: String = {
+            if let txtURL = outputFiles["txt"], let text = try? String(contentsOf: txtURL, encoding: .utf8), !text.isEmpty {
+                return text
+            }
+            return liveFinals.map { ($0.speaker.map { "\($0): " } ?? "") + $0.text }.joined(separator: "\n")
+        }()
+
+        guard !transcriptText.isEmpty || !(resolvedTimeline?.segments.isEmpty ?? true) else { return nil }
+
+        let primaryAudioURL: URL = {
+            if playback.audioRecorded {
+                if let preferred = playback.recordingManifest.preferredTrackName(),
+                   let firstPath = playback.recordingManifest.tracks[preferred]?.segments.first?.path {
+                    return URL(fileURLWithPath: firstPath)
+                }
+                if let first = recordings.first { return first }
+            }
+            return directory.appendingPathComponent(directory.lastPathComponent + ".live")
+        }()
+
+        let warningError: String? = {
+            switch outcome {
+            case .saved: return nil
+            case .savedWithWarning(let msg), .failed(let msg): return msg
+            }
+        }()
+
+        return NativeTranscriptionResult(
+            inputURL: primaryAudioURL,
+            transcript: transcriptText,
+            outputFiles: outputFiles,
+            error: warningError,
+            metadataJSON: "",
+            timeline: resolvedTimeline,
+            liveManifest: playback.recordingManifest.isEmpty ? nil : playback.recordingManifest,
+            segmentSources: segmentSources,
+            audioRecorded: playback.audioRecorded,
+            canAlignWords: playback.canAlignWords
+        )
     }
 
     private func finishLive(status: String) {
@@ -451,6 +695,7 @@ extension AppController {
         liveStatusLabel?.stringValue = status
         // A draft whose final never came (too short, low confidence) is not in
         // the exports; leaving it on screen after stop misrepresented the session.
+        liveDraftTracker.clearDrafts()
         livePartials.removeAll()
         liveLanguages.removeAll()
         liveLanguageLabel?.stringValue = liveLanguageStatus()
@@ -468,15 +713,19 @@ extension AppController {
         refreshProcessingControls()
     }
 
-    private func renderLiveTranscript() {
+    func renderLiveTranscript() {
         guard let view = liveTranscriptView, let storage = view.textStorage else { return }
+        var attrs = view.typingAttributes
+        attrs[.font] = transcriptFont()
+        if attrs[.foregroundColor] == nil { attrs[.foregroundColor] = Palette.ink }
+        view.typingAttributes = attrs
         let finals = liveFinals.map { ($0.speaker.map { "\($0): " } ?? "") + $0.text }
         let drafts = livePartials.sorted(by: { $0.key.rawValue < $1.key.rawValue }).map { "[\($0.key.rawValue) …] \($0.value)" }
         // Appends new finals and swaps the drafts at the end; the whole text is
         // laid out again only when a shown final changes.
         liveTranscriptRenderer.render(finals: finals, revision: liveFinalsRevision, drafts: drafts,
                                       placeholder: L10n.text("Нет фрагментов. Начните запись."),
-                                      into: storage, attributes: view.typingAttributes)
+                                      into: storage, attributes: attrs)
         scrollToTail(view)
     }
 
@@ -503,9 +752,11 @@ extension AppController {
         // worker rejected it, and the old answer's chunks kept arriving.
         liveAskButton?.isEnabled = running && !stopping && !liveFinals.isEmpty && !liveAsking
         liveAskCancelButton?.isEnabled = running && !stopping && liveAsking
+        liveAskCancelButton?.isHidden = !liveAsking
+        refreshLiveAnswerVisibility()
         func update(_ view: NSView) {
             if let control = view as? NSControl, let key = control.identifier?.rawValue,
-               key.hasPrefix("live."), !["live.question", "live.start", "live.pause", "live.stop", "live.ask", "live.askCancel", "live.reveal", "live.folderPath"].contains(key) {
+               key.hasPrefix("live."), !["live.question", "live.start", "live.pause", "live.stop", "live.ask", "live.askCancel", "live.reveal", "live.folderPath", "live.textScale", "live.parameters.toggle"].contains(key) {
                 control.isEnabled = !running
             }
             view.subviews.forEach(update)
