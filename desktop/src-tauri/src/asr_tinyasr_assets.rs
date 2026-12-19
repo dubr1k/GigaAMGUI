@@ -8,6 +8,8 @@ use std::time::Duration;
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 
+use crate::asr::ModelProgress;
+
 pub(crate) const REVISION: &str = "8ca4715e57fce38e7e48a3fc2558776dd29b1d53";
 const LID_REVISION: &str = "3aa39d3ffd3fd25c15be35de1fbc8c2646fef238";
 
@@ -59,19 +61,20 @@ fn regular_file(path: &Path, size: usize) -> bool {
     fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file() && m.len() == size as u64)
 }
 
-fn matches(bytes: &[u8], size: usize, digest: &str) -> bool {
+fn digest_matches(digest: &[u8], expected: &str) -> bool {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    if bytes.len() != size || digest.len() != 64 {
+    if digest.len() != 32 || expected.len() != 64 {
         return false;
     }
-    let expected = digest.as_bytes();
-    Sha256::digest(bytes)
-        .iter()
-        .enumerate()
-        .all(|(index, byte)| {
-            expected[index * 2] == HEX[(byte >> 4) as usize]
-                && expected[index * 2 + 1] == HEX[(byte & 15) as usize]
-        })
+    let expected = expected.as_bytes();
+    digest.iter().enumerate().all(|(index, byte)| {
+        expected[index * 2] == HEX[(byte >> 4) as usize]
+            && expected[index * 2 + 1] == HEX[(byte & 15) as usize]
+    })
+}
+
+fn matches(bytes: &[u8], size: usize, digest: &str) -> bool {
+    bytes.len() == size && digest_matches(&Sha256::digest(bytes), digest)
 }
 
 /// Быстрая подсказка интерфейса, полная проверка перед загрузкой обязательна.
@@ -81,10 +84,13 @@ pub(crate) fn installed_hint(root: &Path) -> bool {
         .all(|asset| regular_file(&root.join(asset.name), asset.size))
 }
 
-fn verified_bytes(
+fn verified_bytes_with(
     root: &Path,
     asset: &Asset,
     cancelled: &AtomicBool,
+    offset: u64,
+    total: u64,
+    on_progress: &mut impl FnMut(ModelProgress),
 ) -> Result<Option<Vec<u8>>, String> {
     crate::asr::check_cancelled(cancelled)?;
     let path = root.join(asset.name);
@@ -96,6 +102,7 @@ fn verified_bytes(
     let mut data = Vec::with_capacity(asset.size);
     let mut reader = file.take((asset.size + 1) as u64);
     let mut buf = [0; 64 * 1024];
+    let mut hashed = 0u64;
     loop {
         crate::asr::check_cancelled(cancelled)?;
         let n = reader
@@ -105,8 +112,21 @@ fn verified_bytes(
             break;
         }
         data.extend_from_slice(&buf[..n]);
+        hashed = hashed.saturating_add(n as u64);
+        on_progress(ModelProgress::Verify {
+            bytes_done: offset.saturating_add(hashed).min(total),
+            bytes_total: total,
+        });
     }
     Ok(matches(&data, asset.size, asset.hash).then_some(data))
+}
+
+fn verified_bytes(
+    root: &Path,
+    asset: &Asset,
+    cancelled: &AtomicBool,
+) -> Result<Option<Vec<u8>>, String> {
+    verified_bytes_with(root, asset, cancelled, 0, asset.size as u64, &mut |_| {})
 }
 
 pub(crate) fn load_bytes(root: &Path, cancelled: &AtomicBool) -> Result<[Vec<u8>; 3], String> {
@@ -144,33 +164,52 @@ async fn cancellable<F: std::future::Future>(
     }
 }
 
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub(crate) async fn ensure(
     root: &Path,
     cancelled: &AtomicBool,
-    mut on_download: impl FnMut(),
+    mut on_progress: impl FnMut(ModelProgress),
 ) -> Result<PathBuf, String> {
     fs::create_dir_all(root).map_err(|e| format!("Не удалось создать каталог TinyASR: {e}"))?;
     if !fs::symlink_metadata(root).is_ok_and(|m| m.file_type().is_dir()) {
         return Err("Каталог TinyASR должен быть обычным каталогом".into());
     }
+    let verify_total: u64 = ASSETS.iter()
+        .filter(|asset| regular_file(&root.join(asset.name), asset.size))
+        .map(|asset| asset.size as u64)
+        .sum();
+    let mut verify_offset = 0u64;
+    let mut missing = Vec::new();
+    for asset in &ASSETS {
+        let existed = regular_file(&root.join(asset.name), asset.size);
+        if verified_bytes_with(root, asset, cancelled, verify_offset, verify_total, &mut on_progress)?.is_some() {
+            if existed { verify_offset = verify_offset.saturating_add(asset.size as u64); }
+            continue;
+        }
+        if existed { verify_offset = verify_offset.saturating_add(asset.size as u64); }
+        missing.push(asset);
+    }
+    if missing.is_empty() {
+        return Ok(root.to_path_buf());
+    }
+    if offline() {
+        return Err(format!(
+            "TinyASR: автономный режим; нет проверенного файла {}",
+            missing[0].name
+        ));
+    }
     let client = reqwest::Client::builder()
         .https_only(true)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(120))
+        .read_timeout(READ_TIMEOUT)
         .build()
         .map_err(|e| format!("Не удалось создать клиент TinyASR: {e}"))?;
-    for asset in &ASSETS {
-        if verified_bytes(root, asset, cancelled)?.is_some() {
-            continue;
-        }
-        if offline() {
-            return Err(format!(
-                "TinyASR: автономный режим; нет проверенного файла {}",
-                asset.name
-            ));
-        }
-        on_download();
+    let download_total: u64 = missing.iter().map(|asset| asset.gzip_size as u64).sum();
+    let mut download_done = 0u64;
+    on_progress(ModelProgress::Download { bytes_done: 0, bytes_total: download_total });
+    for asset in missing {
         let url = format!(
             "https://raw.githubusercontent.com/dkaraush/{}/{}/{}{}.gz",
             asset.repository, asset.revision, asset.prefix, asset.name
@@ -201,6 +240,10 @@ pub(crate) async fn ensure(
                 return Err(format!("Архив {} имеет неверный размер", asset.name));
             }
             compressed.extend_from_slice(&chunk);
+            on_progress(ModelProgress::Download {
+                bytes_done: download_done.saturating_add(compressed.len() as u64).min(download_total),
+                bytes_total: download_total,
+            });
         }
         if !matches(&compressed, asset.gzip_size, asset.gzip_hash) {
             return Err(format!(
@@ -209,16 +252,29 @@ pub(crate) async fn ensure(
             ));
         }
         let mut data = Vec::with_capacity(asset.size);
-        GzDecoder::new(&compressed[..])
-            .take((asset.size + 1) as u64)
-            .read_to_end(&mut data)
-            .map_err(|e| format!("Не удалось распаковать {}: {e}", asset.name))?;
-        if !matches(&data, asset.size, asset.hash) {
+        let mut decoder = GzDecoder::new(&compressed[..]).take((asset.size + 1) as u64);
+        let mut file_hash = Sha256::new();
+        let mut buf = [0u8; 64 * 1024];
+        let mut unpacked = 0u64;
+        loop {
+            crate::asr::check_cancelled(cancelled)?;
+            let n = decoder.read(&mut buf).map_err(|e| format!("Не удалось распаковать {}: {e}", asset.name))?;
+            if n == 0 { break; }
+            data.extend_from_slice(&buf[..n]);
+            file_hash.update(&buf[..n]);
+            unpacked = unpacked.saturating_add(n as u64);
+            on_progress(ModelProgress::Verify {
+                bytes_done: unpacked.min(asset.size as u64),
+                bytes_total: asset.size as u64,
+            });
+        }
+        if data.len() != asset.size || !digest_matches(&file_hash.finalize(), asset.hash) {
             return Err(format!(
                 "Контрольная сумма файла {} не совпадает",
                 asset.name
             ));
         }
+        download_done = download_done.saturating_add(asset.gzip_size as u64);
         crate::asr::check_cancelled(cancelled)?;
         // Никаких опубликованных неполных файлов и отдельных gzip-копий.
         let mut temporary = tempfile::NamedTempFile::new_in(root)
@@ -262,5 +318,25 @@ mod tests {
         assert!(verified_bytes(root.path(), &asset, &cancelled)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn verification_reports_actual_hashed_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let asset = Asset {
+            name: "test",
+            repository: "",
+            revision: "",
+            prefix: "",
+            gzip_size: 0,
+            gzip_hash: "",
+            size: 3,
+            hash: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        };
+        let cancelled = AtomicBool::new(false);
+        fs::write(root.path().join("test"), b"abc").unwrap();
+        let mut events = Vec::new();
+        verified_bytes_with(root.path(), &asset, &cancelled, 1, 4, &mut |progress| events.push(progress)).unwrap();
+        assert_eq!(events.last(), Some(&ModelProgress::Verify { bytes_done: 4, bytes_total: 4 }));
     }
 }

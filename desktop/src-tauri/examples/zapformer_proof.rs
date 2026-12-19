@@ -7,6 +7,14 @@
 //! Streaming packet length is in samples, defaults to 1600, and may be 1..=160000.
 
 #[cfg(any(target_os = "windows", target_os = "linux"))]
+#[path = "../src/model_progress.rs"]
+mod model_progress;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod asr {
+    #[allow(unused_imports)]
+    pub(crate) use crate::model_progress::ModelProgress;
+}
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 #[path = "../src/asr_zapformer.rs"]
 mod asr_zapformer;
 #[cfg(any(target_os = "windows", target_os = "linux"))]

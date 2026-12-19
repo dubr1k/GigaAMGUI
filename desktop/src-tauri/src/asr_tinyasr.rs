@@ -16,9 +16,9 @@ pub(crate) const CONTEXT: usize = 2 * RATE;
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct LanguageSegment {
-    start: f64,
-    end: f64,
-    language: &'static str,
+    pub(crate) start: f64,
+    pub(crate) end: f64,
+    pub(crate) language: &'static str,
 }
 
 struct Piece {

@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 use tempfile::{NamedTempFile, TempDir};
 
 use crate::asr_zapformer::ZapformerModel;
+use crate::asr::ModelProgress;
 
 const V4_METADATA: &str = include_str!(concat!(env!("OUT_DIR"), "/gigaam_v4_assets.json"));
 const MULTILINGUAL_METADATA: &str = include_str!(concat!(env!("OUT_DIR"), "/gigaam_multilingual_v2_assets.json"));
@@ -142,7 +143,13 @@ fn parse_metadata(raw: &str, model: ZapformerModel) -> Result<Manifest, String> 
     Ok(manifest)
 }
 
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn client() -> Result<Client, String> {
+    client_with_read_timeout(READ_TIMEOUT)
+}
+
+fn client_with_read_timeout(read_timeout: Duration) -> Result<Client, String> {
     let redirects = Policy::custom(|attempt| {
         let url = attempt.url();
         if attempt.previous().len() < 5 && url.scheme() == "https"
@@ -156,7 +163,7 @@ fn client() -> Result<Client, String> {
         }
     });
     Client::builder().https_only(true).redirect(redirects)
-        .connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(3600))
+        .connect_timeout(Duration::from_secs(20)).read_timeout(read_timeout)
         .build().map_err(|_| "Не удалось создать клиент загрузки модели".into())
 }
 
@@ -175,8 +182,14 @@ fn regular_file(path: &Path, size: u64) -> bool {
     fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file() && metadata.len() == size)
 }
 
-fn verified_directory(directory: &Path, manifest: &Manifest, cancelled: &AtomicBool) -> Result<bool, String> {
+fn manifest_size(manifest: &Manifest) -> u64 {
+    manifest.parts.iter().map(|part| part.size).sum()
+}
+
+fn verified_directory(directory: &Path, manifest: &Manifest, cancelled: &AtomicBool, on_progress: &mut impl FnMut(ModelProgress)) -> Result<bool, String> {
     if !fs::symlink_metadata(directory).is_ok_and(|m| m.file_type().is_dir()) { return Ok(false); }
+    let total = manifest_size(manifest);
+    let mut hashed = 0u64;
     let mut buffer = vec![0u8; 128 * 1024];
     for part in &manifest.parts {
         let mut part_hash = Sha256::new();
@@ -198,6 +211,8 @@ fn verified_directory(directory: &Path, manifest: &Manifest, cancelled: &AtomicB
                 if length > entry.size { return Ok(false); }
                 part_hash.update(&buffer[..count]);
                 file_hash.update(&buffer[..count]);
+                hashed = hashed.saturating_add(count as u64);
+                on_progress(ModelProgress::Verify { bytes_done: hashed.min(total), bytes_total: total });
             }
             if length != entry.size || hex_hash(&file_hash.finalize()) != entry.sha256 { return Ok(false); }
         }
@@ -207,7 +222,7 @@ fn verified_directory(directory: &Path, manifest: &Manifest, cancelled: &AtomicB
     Ok(true)
 }
 
-fn cached_directory(root: &Path, manifest: &Manifest, cancelled: &AtomicBool) -> Result<Option<PathBuf>, String> {
+fn cached_directory(root: &Path, manifest: &Manifest, cancelled: &AtomicBool, on_progress: &mut impl FnMut(ModelProgress)) -> Result<Option<PathBuf>, String> {
     let marker = root.join("current");
     if !fs::symlink_metadata(&marker).is_ok_and(|m| m.file_type().is_file() && m.len() <= 100) {
         return Ok(None);
@@ -215,7 +230,7 @@ fn cached_directory(root: &Path, manifest: &Manifest, cancelled: &AtomicBool) ->
     let Ok(name) = fs::read_to_string(marker) else { return Ok(None) };
     if !name.starts_with("bundle-") || !valid_name(&name) { return Ok(None); }
     let directory = root.join(name);
-    if verified_directory(&directory, manifest, cancelled)? { Ok(Some(directory)) } else { Ok(None) }
+    if verified_directory(&directory, manifest, cancelled, on_progress)? { Ok(Some(directory)) } else { Ok(None) }
 }
 /// Cheap UI hint only. `ensure` verifies every hash before loading the model.
 pub(crate) fn installed_hint(root: &Path, model: ZapformerModel) -> Option<bool> {
@@ -240,18 +255,18 @@ pub(crate) fn installed_hint(root: &Path, model: ZapformerModel) -> Option<bool>
 /// Ensure the pinned complete bundle is available. Incomplete staging dirs are
 /// private to this attempt and removed on error, cancellation or future drop.
 /// A previous published directory is retained for another process using it.
-pub(crate) async fn ensure(root: &Path, model: ZapformerModel, cancelled: &AtomicBool, on_download: impl FnOnce()) -> Result<PathBuf, String> {
+pub(crate) async fn ensure(root: &Path, model: ZapformerModel, cancelled: &AtomicBool, mut on_progress: impl FnMut(ModelProgress)) -> Result<PathBuf, String> {
     let manifest = metadata(model)?;
-    ensure_with_manifest(root, &manifest, cancelled, on_download).await
+    ensure_with_manifest(root, &manifest, cancelled, &mut on_progress).await
 }
 
-async fn ensure_with_manifest(root: &Path, manifest: &Manifest, cancelled: &AtomicBool, on_download: impl FnOnce()) -> Result<PathBuf, String> {
+async fn ensure_with_manifest(root: &Path, manifest: &Manifest, cancelled: &AtomicBool, on_progress: &mut impl FnMut(ModelProgress)) -> Result<PathBuf, String> {
     check_cancelled(cancelled)?;
     fs::create_dir_all(root).map_err(|error| format!("Не удалось создать каталог модели: {error}"))?;
     if !fs::symlink_metadata(root).is_ok_and(|m| m.file_type().is_dir()) {
         return Err("Каталог модели должен быть обычным каталогом".into());
     }
-    if let Some(path) = cached_directory(root, manifest, cancelled)? { return Ok(path); }
+    if let Some(path) = cached_directory(root, manifest, cancelled, on_progress)? { return Ok(path); }
     let needed = manifest.parts.iter().try_fold(DISK_RESERVE, |sum, part| sum.checked_add(part.size))
         .ok_or("Переполнение размера модели")?;
     let available = fs2::available_space(root).map_err(|error| format!("Не удалось проверить свободное место: {error}"))?;
@@ -259,8 +274,9 @@ async fn ensure_with_manifest(root: &Path, manifest: &Manifest, cancelled: &Atom
     let stage = tempfile::Builder::new().prefix("bundle-").tempdir_in(root)
         .map_err(|error| format!("Не удалось создать временный каталог модели: {error}"))?;
     check_cancelled(cancelled)?;
-    on_download();
-    let result = install(&client()?, &stage, manifest, cancelled).await;
+    let total = manifest_size(manifest);
+    on_progress(ModelProgress::Download { bytes_done: 0, bytes_total: total });
+    let result = install(&client()?, &stage, manifest, cancelled, on_progress).await;
     if let Err(error) = result {
         return match stage.close() {
             Ok(()) => Err(error),
@@ -284,7 +300,9 @@ async fn ensure_with_manifest(root: &Path, manifest: &Manifest, cancelled: &Atom
     Ok(directory)
 }
 
-async fn install(client: &Client, stage: &TempDir, manifest: &Manifest, cancelled: &AtomicBool) -> Result<(), String> {
+async fn install(client: &Client, stage: &TempDir, manifest: &Manifest, cancelled: &AtomicBool, on_progress: &mut impl FnMut(ModelProgress)) -> Result<(), String> {
+    let total = manifest_size(manifest);
+    let mut completed = 0u64;
     for part in &manifest.parts {
         check_cancelled(cancelled)?;
         let request = client.get(&part.url).header(header::ACCEPT_ENCODING, "identity").send();
@@ -337,12 +355,17 @@ async fn install(client: &Client, stage: &TempDir, manifest: &Manifest, cancelle
                     index += 1;
                 }
             }
+            on_progress(ModelProgress::Download {
+                bytes_done: completed.saturating_add(part_length).min(total),
+                bytes_total: total,
+            });
         }
         if part_length != part.size || index != part.files.len() || current.is_some()
             || hex_hash(&part_hash.finalize()) != part.sha256
         {
             return Err("Размер или контрольная сумма части модели не совпадает".into());
         }
+        completed = completed.saturating_add(part.size);
     }
     Ok(())
 }
@@ -403,11 +426,13 @@ mod tests {
             }],
         };
         let cancelled = AtomicBool::new(false);
-        assert!(verified_directory(directory.path(), &manifest, &cancelled).unwrap());
+        let mut verified = Vec::new();
+        assert!(verified_directory(directory.path(), &manifest, &cancelled, &mut |progress| verified.push(progress)).unwrap());
+        assert_eq!(verified.last(), Some(&ModelProgress::Verify { bytes_done: 7, bytes_total: 7 }));
         fs::write(directory.path().join("two"), b"DEFG").unwrap();
-        assert!(!verified_directory(directory.path(), &manifest, &cancelled).unwrap());
+        assert!(!verified_directory(directory.path(), &manifest, &cancelled, &mut |_| {}).unwrap());
         cancelled.store(true, Ordering::Release);
-        assert!(verified_directory(directory.path(), &manifest, &cancelled).is_err());
+        assert!(verified_directory(directory.path(), &manifest, &cancelled, &mut |_| {}).is_err());
     }
 
     #[tokio::test]
@@ -427,9 +452,30 @@ mod tests {
         };
         let cancelled = AtomicBool::new(false);
         for _ in 0..2 {
-            let path = ensure_with_manifest(root.path(), &manifest, &cancelled, || panic!("cached bundle must not download")).await.unwrap();
+            let mut events = Vec::new();
+            let path = ensure_with_manifest(root.path(), &manifest, &cancelled, &mut |progress| events.push(progress)).await.unwrap();
+            assert_eq!(events.last(), Some(&ModelProgress::Verify { bytes_done: 14, bytes_total: 14 }));
             assert_eq!(path, bundle);
             assert_eq!(fs::read(path.join("model")).unwrap(), b"verified model");
         }
+    }
+
+    #[tokio::test]
+    async fn stalled_read_is_bounded_by_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            drop(stream);
+        });
+        let client = client_with_read_timeout(Duration::from_millis(100)).unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(3), client.get(format!("https://{address}/model")).send())
+            .await
+            .expect("read timeout did not fire");
+        assert!(result.is_err());
+        release.send(()).unwrap();
+        server.join().unwrap();
     }
 }

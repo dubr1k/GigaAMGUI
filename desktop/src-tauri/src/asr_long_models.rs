@@ -20,9 +20,12 @@ use reqwest::{header, redirect::Policy, Client, StatusCode};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 
+use crate::asr::ModelProgress;
+
 const MODEL_NAME: &str = "powerset_fp32_tract.onnx";
 const TEMP_PREFIX: &str = ".segmentation-";
 const CANCEL_INTERVAL: Duration = Duration::from_millis(100);
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 // Polyvoice 1.0.0's models.powerset_fp32_tract manifest entry:
 // https://raw.githubusercontent.com/ekhodzitsky/polyvoice/v1.0.0/src/models/manifest.toml
@@ -95,19 +98,19 @@ fn directory(path: &Path) -> bool {
 // A legacy file must remain intact. Never hard-link mutable cache entries.
 // Verify the actual temporary file before publishing; a concurrent writer can
 // win only if its copy is also valid.
-fn copy_verified(source: &Path, dest: &Path, spec: ModelSpec<'_>, cancel: &AtomicBool) -> Result<(), String> {
+fn copy_verified(source: &Path, dest: &Path, spec: ModelSpec<'_>, cancel: &AtomicBool, on_progress: &mut impl FnMut(ModelProgress)) -> Result<(), String> {
     let parent = dest.parent().filter(|dir| directory(dir)).ok_or("Недоступен каталог модели")?;
     let mut tmp = NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     let mut input = File::open(source).map_err(|e| e.to_string())?.take(spec.size + 1);
     std::io::copy(&mut input, &mut tmp).map_err(|e| e.to_string())?;
     tmp.rewind().map_err(|e| e.to_string())?;
-    if !verify_contents(&mut tmp, spec, cancel).map_err(|e| e.to_string())? {
+    if !verify_contents(&mut tmp, spec, cancel, on_progress).map_err(|e| e.to_string())? {
         return Err("Не совпадает SHA-256 копии модели диаризации".into());
     }
     tmp.as_file().sync_all().map_err(|e| e.to_string())?;
     super::super::check_cancelled(cancel)?;
     if let Err(error) = tmp.persist_noclobber(dest) {
-        if !cached_model_is_valid(dest, spec, cancel).map_err(|e| e.to_string())? {
+        if !cached_model_is_valid(dest, spec, cancel, on_progress).map_err(|e| e.to_string())? {
             return Err(format!("Не удалось сохранить модель {}: {}", dest.display(), error.error));
         }
     }
@@ -116,19 +119,19 @@ fn copy_verified(source: &Path, dest: &Path, spec: ModelSpec<'_>, cancel: &Atomi
 
 // The ASR directory may not exist (TinyASR has a separate data root).
 // Search only known sibling directories, never arbitrary user paths.
-fn shared_path(asr: &Path, name: &str, spec: ModelSpec<'_>, cancel: &AtomicBool) -> Result<PathBuf, String> {
+fn shared_path(asr: &Path, name: &str, spec: ModelSpec<'_>, cancel: &AtomicBool, on_progress: &mut impl FnMut(ModelProgress)) -> Result<PathBuf, String> {
     super::super::check_cancelled(cancel)?;
     let root = asr.parent().ok_or("Нет каталога моделей")?;
     let shared = root.join("wespeaker");
     fs::create_dir_all(&shared).map_err(|e| e.to_string())?;
     if !directory(&shared) { return Err("Недопустимый каталог WeSpeaker".into()); }
     let dest = shared.join(name);
-    if cached_model_is_valid(&dest, spec, cancel).map_err(|e| e.to_string())? {
+    if cached_model_is_valid(&dest, spec, cancel, on_progress).map_err(|e| e.to_string())? {
         return Ok(dest);
     }
     if dest.exists() {
         // A concurrent process may have just published its verified copy.
-        if cached_model_is_valid(&dest, spec, cancel).map_err(|e| e.to_string())? {
+        if cached_model_is_valid(&dest, spec, cancel, on_progress).map_err(|e| e.to_string())? {
             return Ok(dest);
         }
         return Err(format!("Повреждён файл {}. Переместите его и повторите загрузку", dest.display()));
@@ -139,8 +142,8 @@ fn shared_path(asr: &Path, name: &str, spec: ModelSpec<'_>, cancel: &AtomicBool)
         super::super::check_cancelled(cancel)?;
         let old = root.join(id);
         let file = old.join(name);
-        if directory(&old) && matches!(cached_model_is_valid(&file, spec, cancel), Ok(true)) {
-            copy_verified(&file, &dest, spec, cancel)?;
+        if directory(&old) && matches!(cached_model_is_valid(&file, spec, cancel, on_progress), Ok(true)) {
+            copy_verified(&file, &dest, spec, cancel, on_progress)?;
             break;
         }
     }
@@ -149,42 +152,69 @@ fn shared_path(asr: &Path, name: &str, spec: ModelSpec<'_>, cancel: &AtomicBool)
 }
 
 pub(crate) async fn ensure_speaker_model(
-    asr: &Path, cancel: &AtomicBool, on_download: impl FnOnce(),
+    asr: &Path, cancel: &AtomicBool, mut on_progress: impl FnMut(ModelProgress),
 ) -> Result<(), String> {
-    use gigastt_core::model::{self, SPEAKER_MODEL_FILE};
-    let path = shared_path(asr, SPEAKER_MODEL_FILE, SPEAKER, cancel)?;
+    use gigastt_core::model::SPEAKER_MODEL_FILE;
+    let path = shared_path(asr, SPEAKER_MODEL_FILE, SPEAKER, cancel, &mut on_progress)?;
     if !path.is_file() {
-        on_download();
         // Keep the shared destination private until a no-clobber publication.
         let shared = path.parent().ok_or("Нет каталога WeSpeaker")?;
         let staging = tempfile::tempdir_in(shared).map_err(|e| e.to_string())?;
-        let dir = staging.path().to_str().ok_or("Недопустимый путь к модели WeSpeaker")?;
-        model::ensure_speaker_model(dir).await.map_err(|e| format!("Не удалось загрузить WeSpeaker: {e:#}"))?;
-        copy_verified(&staging.path().join(SPEAKER_MODEL_FILE), &path, SPEAKER, cancel)?;
+        let destination = staging.path().join(SPEAKER_MODEL_FILE);
+        let client = speaker_client()?;
+        download_and_install(&client, staging.path(), &destination, SPEAKER, cancel, &mut on_progress)
+            .await
+            .map_err(|e| format!("Не удалось загрузить WeSpeaker: {e}"))?;
+        copy_verified(&destination, &path, SPEAKER, cancel, &mut on_progress)?;
     }
     // Only the short-form core engine requires an adjacent speaker file.
     if super::super::MODELS.iter().any(|m| asr.ends_with(m.0)) {
         let adjacent = asr.join(SPEAKER_MODEL_FILE);
-        if !cached_model_is_valid(&adjacent, SPEAKER, cancel).map_err(|e| e.to_string())? {
-            copy_verified(&path, &adjacent, SPEAKER, cancel)?;
+        if !cached_model_is_valid(&adjacent, SPEAKER, cancel, &mut on_progress).map_err(|e| e.to_string())? {
+            copy_verified(&path, &adjacent, SPEAKER, cancel, &mut on_progress)?;
         }
     }
     Ok(())
 }
 
 pub(crate) async fn ensure_segmentation_model(
-    asr: &Path, cancelled: &AtomicBool, on_download: impl FnOnce(),
+    asr: &Path, cancelled: &AtomicBool, mut on_progress: impl FnMut(ModelProgress),
 ) -> Result<PathBuf, String> {
-    let path = shared_path(asr, MODEL_NAME, OFFICIAL_MODEL, cancelled)?;
+    let path = shared_path(asr, MODEL_NAME, OFFICIAL_MODEL, cancelled, &mut on_progress)?;
     if path.is_file() { return Ok(path); }
     let shared = path.parent().ok_or("Нет каталога сегментации")?;
-    ensure_model(shared, cancelled, OFFICIAL_MODEL, || {
-        on_download();
-        official_client()
-    }).await.map_err(|error| error.to_string())
+    ensure_model(shared, cancelled, OFFICIAL_MODEL, official_client, &mut on_progress)
+        .await.map_err(|error| error.to_string())
+}
+
+fn speaker_client() -> Result<Client, String> {
+    let policy = Policy::custom(|attempt| {
+        let url = attempt.url();
+        if attempt.previous().len() < 5
+            && url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.port().map_or(true, |port| port == 443)
+        {
+            attempt.follow()
+        } else {
+            attempt.error("untrusted speaker model redirect")
+        }
+    });
+    Client::builder()
+        .https_only(true)
+        .redirect(policy)
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(READ_TIMEOUT)
+        .build()
+        .map_err(|_| "Не удалось создать клиент загрузки модели диаризации".into())
 }
 
 fn official_client() -> Result<Client, InstallError> {
+    official_client_with_read_timeout(READ_TIMEOUT)
+}
+
+fn official_client_with_read_timeout(read_timeout: Duration) -> Result<Client, InstallError> {
     let policy = Policy::custom(|attempt| {
         let url = attempt.url();
         let allowed = attempt.previous().len() < 5
@@ -203,7 +233,7 @@ fn official_client() -> Result<Client, InstallError> {
         .https_only(true)
         .redirect(policy)
         .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(600))
+        .read_timeout(read_timeout)
         .build()
         .map_err(|_| InstallError::Failed("Не удалось создать клиент загрузки модели сегментации".into()))
 }
@@ -213,12 +243,13 @@ async fn ensure_model<F>(
     cancelled: &AtomicBool,
     spec: ModelSpec<'_>,
     make_client: F,
+    mut on_progress: impl FnMut(ModelProgress),
 ) -> Result<PathBuf, InstallError>
 where
     F: FnOnce() -> Result<Client, InstallError>,
 {
     let destination = model_dir.join(MODEL_NAME);
-    if cached_model_is_valid(&destination, spec, cancelled)? {
+    if cached_model_is_valid(&destination, spec, cancelled, &mut on_progress)? {
         return Ok(destination);
     }
     check_cancelled(cancelled)?;
@@ -226,11 +257,11 @@ where
         InstallError::Failed(format!("Не удалось создать каталог модели сегментации: {error}"))
     })?;
     // Another instance may have completed installation while the directory was created.
-    if cached_model_is_valid(&destination, spec, cancelled)? {
+    if cached_model_is_valid(&destination, spec, cancelled, &mut on_progress)? {
         return Ok(destination);
     }
     let client = make_client()?;
-    let result = download_and_install(&client, model_dir, &destination, spec, cancelled).await;
+    let result = download_and_install(&client, model_dir, &destination, spec, cancelled, &mut on_progress).await;
     match result {
         Ok(()) => {
             check_cancelled(cancelled)?;
@@ -241,7 +272,7 @@ where
         Err(error) => {
             // A concurrent process may have published a complete model even if
             // this download failed. Never treat its mere existence as success.
-            match cached_model_is_valid(&destination, spec, cancelled) {
+            match cached_model_is_valid(&destination, spec, cancelled, &mut on_progress) {
                 Ok(true) => Ok(destination),
                 Ok(false) => Err(error),
                 Err(InstallError::Cancelled) => Err(InstallError::Cancelled),
@@ -255,6 +286,7 @@ fn cached_model_is_valid(
     path: &Path,
     spec: ModelSpec<'_>,
     cancelled: &AtomicBool,
+    on_progress: &mut impl FnMut(ModelProgress),
 ) -> Result<bool, InstallError> {
     check_cancelled(cancelled)?;
     let metadata = match fs::symlink_metadata(path) {
@@ -279,13 +311,14 @@ fn cached_model_is_valid(
     if !opened.is_file() || opened.len() != spec.size {
         return Ok(false);
     }
-    verify_contents(&mut file, spec, cancelled)
+    verify_contents(&mut file, spec, cancelled, on_progress)
 }
 
 fn verify_contents(
     reader: &mut impl Read,
     spec: ModelSpec<'_>,
     cancelled: &AtomicBool,
+    on_progress: &mut impl FnMut(ModelProgress),
 ) -> Result<bool, InstallError> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
@@ -303,6 +336,7 @@ fn verify_contents(
             return Ok(false);
         }
         hasher.update(&buffer[..count]);
+        on_progress(ModelProgress::Verify { bytes_done: size.min(spec.size), bytes_total: spec.size });
     }
     check_cancelled(cancelled)?;
     Ok(size == spec.size && hasher.finalize()[..] == spec.sha256[..])
@@ -329,6 +363,7 @@ async fn download_and_install(
     destination: &Path,
     spec: ModelSpec<'_>,
     cancelled: &AtomicBool,
+    on_progress: &mut impl FnMut(ModelProgress),
 ) -> Result<(), InstallError> {
     let request = client.get(spec.url).header(header::ACCEPT_ENCODING, "identity").send();
     let mut response = cancellable(request, cancelled).await?
@@ -342,13 +377,14 @@ async fn download_and_install(
         return Err(InstallError::Failed("Неверный размер ответа модели сегментации".into()));
     }
     check_cancelled(cancelled)?;
+    on_progress(ModelProgress::Download { bytes_done: 0, bytes_total: spec.size });
     let mut temporary = tempfile::Builder::new()
         .prefix(TEMP_PREFIX)
         .suffix(".part")
         .rand_bytes(16)
         .tempfile_in(model_dir)
         .map_err(|error| InstallError::Failed(format!("Не удалось создать временный файл модели: {error}")))?;
-    if let Err(error) = receive_and_verify(&mut response, &mut temporary, spec, cancelled).await {
+    if let Err(error) = receive_and_verify(&mut response, &mut temporary, spec, cancelled, on_progress).await {
         return Err(close_failed_download(temporary, error));
     }
     if let Err(error) = check_cancelled(cancelled) {
@@ -368,6 +404,7 @@ async fn receive_and_verify(
     temporary: &mut NamedTempFile,
     spec: ModelSpec<'_>,
     cancelled: &AtomicBool,
+    on_progress: &mut impl FnMut(ModelProgress),
 ) -> Result<(), InstallError> {
     let mut size = 0u64;
     loop {
@@ -383,6 +420,7 @@ async fn receive_and_verify(
                 InstallError::Failed(format!("Не удалось записать модель сегментации: {error}"))
             })?;
             size += block.len() as u64;
+            on_progress(ModelProgress::Download { bytes_done: size.min(spec.size), bytes_total: spec.size });
             #[cfg(test)]
             if let Some(partial_written) = spec.partial_written {
                 partial_written.notify_one();
@@ -395,7 +433,7 @@ async fn receive_and_verify(
     temporary.flush().and_then(|_| temporary.seek(SeekFrom::Start(0))).map_err(|error| {
         InstallError::Failed(format!("Не удалось проверить загруженную модель сегментации: {error}"))
     })?;
-    if !verify_contents(temporary, spec, cancelled)? {
+    if !verify_contents(temporary, spec, cancelled, on_progress)? {
         return Err(InstallError::Failed("SHA-256 загруженной модели сегментации не совпадает".into()));
     }
     check_cancelled(cancelled)?;
@@ -520,20 +558,20 @@ mod tests {
         let selected = root.path().join("multilingual_v2_rnnt");
         fs::create_dir(&old).unwrap();
         fs::write(old.join(MODEL_NAME), b"bad").unwrap();
-        let shared = shared_path(&selected, MODEL_NAME, spec, &cancel).unwrap();
+        let shared = shared_path(&selected, MODEL_NAME, spec, &cancel, &mut |_| {}).unwrap();
         assert!(!shared.exists());
         fs::write(old.join(MODEL_NAME), FIXTURE).unwrap();
-        assert_eq!(shared_path(&selected, MODEL_NAME, spec, &cancel).unwrap(), shared);
+        assert_eq!(shared_path(&selected, MODEL_NAME, spec, &cancel, &mut |_| {}).unwrap(), shared);
         assert_eq!(fs::read(&shared).unwrap(), FIXTURE);
         // An older copy must never replace a user file that appeared mid-copy.
         let occupied = selected.with_file_name("occupied");
         fs::write(&occupied, b"user data").unwrap();
-        assert!(copy_verified(&shared, &occupied, spec, &cancel).is_err());
+        assert!(copy_verified(&shared, &occupied, spec, &cancel, &mut |_| {}).is_err());
         assert_eq!(fs::read(&occupied).unwrap(), b"user data");
         assert_eq!(fs::read(old.join(MODEL_NAME)).unwrap(), FIXTURE);
         fs::remove_dir_all(&old).unwrap();
-        assert_eq!(shared_path(&old, MODEL_NAME, spec, &cancel).unwrap(), shared);
-        assert!(shared_path(&old, MODEL_NAME, spec, &AtomicBool::new(true)).is_err());
+        assert_eq!(shared_path(&old, MODEL_NAME, spec, &cancel, &mut |_| {}).unwrap(), shared);
+        assert!(shared_path(&old, MODEL_NAME, spec, &AtomicBool::new(true), &mut |_| {}).is_err());
     }
 
     #[cfg(unix)]
@@ -543,7 +581,7 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(outside.path(), root.path().join("wespeaker")).unwrap();
         let selected = root.path().join("v4_rnnt");
-        assert!(shared_path(&selected, MODEL_NAME, fixture_spec("unused"), &AtomicBool::new(false)).is_err());
+        assert!(shared_path(&selected, MODEL_NAME, fixture_spec("unused"), &AtomicBool::new(false), &mut |_| {}).is_err());
         assert!(fs::read_dir(outside.path()).unwrap().next().is_none());
     }
 
@@ -559,10 +597,11 @@ mod tests {
         fs::create_dir(&first).unwrap();
         fs::copy(std::env::var_os("POWERSET_MODEL").unwrap(), first.join(MODEL_NAME)).unwrap();
         fs::copy(std::env::var_os("WESPEAKER_MODEL").unwrap(), first.join(speaker)).unwrap();
+        let mut offline = |progress| assert!(matches!(progress, ModelProgress::Verify { .. }),
+            "a model switch must not start a download");
         for dir in [&second, &first] {
-            let offline = || panic!("a model switch must not start a download");
-            assert_eq!(ensure_segmentation_model(dir, &cancel, offline).await.unwrap(), shared.join(MODEL_NAME));
-            ensure_speaker_model(dir, &cancel, offline).await.unwrap();
+            assert_eq!(ensure_segmentation_model(dir, &cancel, &mut offline).await.unwrap(), shared.join(MODEL_NAME));
+            ensure_speaker_model(dir, &cancel, &mut offline).await.unwrap();
             assert_eq!(fs::read(shared.join(speaker)).unwrap(), fs::read(first.join(speaker)).unwrap());
         }
         assert!(first.join(MODEL_NAME).is_file() && first.join(speaker).is_file());
@@ -570,7 +609,7 @@ mod tests {
         fs::remove_dir_all(&first).unwrap();
         let core = root.path().join("v3_e2e_rnnt");
         fs::create_dir(&core).unwrap();
-        ensure_speaker_model(&core, &cancel, || panic!("network")).await.unwrap();
+        ensure_speaker_model(&core, &cancel, offline).await.unwrap();
         assert_eq!(fs::read(core.join(speaker)).unwrap(), fs::read(shared.join(speaker)).unwrap());
     }
 
@@ -582,17 +621,49 @@ mod tests {
         let cancelled = AtomicBool::new(false);
         let result = ensure_model(dir.path(), &cancelled, fixture_spec("http://127.0.0.1:1/model"), || {
             panic!("a verified cache must not construct a client")
-        }).await.unwrap();
+        }, |_| {}).await.unwrap();
         assert_eq!(result, path);
         assert_eq!(fs::read(result).unwrap(), FIXTURE);
         assert_only_model(dir.path());
     }
 
     #[tokio::test]
+    async fn stalled_read_is_bounded_by_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, wait) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            drop(stream);
+        });
+        let client = official_client_with_read_timeout(Duration::from_millis(100)).unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(3), client.get(format!("https://{address}/model")).send())
+            .await
+            .expect("read timeout did not fire");
+        assert!(result.is_err());
+        release.send(()).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn progress_reports_download_and_verified_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (url, worker) = server(vec![response(FIXTURE, FIXTURE.len())]);
+        let mut events = Vec::new();
+        ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client, |progress| events.push(progress)).await.unwrap();
+        worker.join().unwrap();
+        let size = FIXTURE.len() as u64;
+        assert_eq!(events.first(), Some(&ModelProgress::Download { bytes_done: 0, bytes_total: size }));
+        assert!(events.contains(&ModelProgress::Download { bytes_done: size, bytes_total: size }));
+        assert_eq!(events.last(), Some(&ModelProgress::Verify { bytes_done: size, bytes_total: size }));
+    }
+
+    #[tokio::test]
     async fn downloads_verifies_and_atomically_installs() {
         let dir = tempfile::tempdir().unwrap();
         let (url, worker) = server(vec![response(FIXTURE, FIXTURE.len())]);
-        let path = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client).await.unwrap();
+        let path = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client, |_| {}).await.unwrap();
         worker.join().unwrap();
         assert_eq!(path, dir.path().join(MODEL_NAME));
         assert_eq!(fs::read(path).unwrap(), FIXTURE);
@@ -604,7 +675,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(MODEL_NAME);
         fs::write(&path, b"bad").unwrap();
-        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec("http://127.0.0.1:1/model"), test_client).await;
+        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec("http://127.0.0.1:1/model"), test_client, |_| {}).await;
         assert!(result.is_err());
         assert_eq!(fs::read(path).unwrap(), b"bad");
         assert_only_model(dir.path());
@@ -615,7 +686,7 @@ mod tests {
         let path = dir.path().join(MODEL_NAME);
         fs::write(&path, b"bad").unwrap();
         let (url, worker) = server(vec![response(FIXTURE, FIXTURE.len())]);
-        let installed = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client).await.unwrap();
+        let installed = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client, |_| {}).await.unwrap();
         worker.join().unwrap();
         assert_eq!(installed, path);
         assert_eq!(fs::read(path).unwrap(), FIXTURE);
@@ -627,7 +698,7 @@ mod tests {
     async fn corrupt_download_is_rejected_and_partial_file_is_removed() {
         let dir = tempfile::tempdir().unwrap();
         let (url, worker) = server(vec![response(b"bad", FIXTURE.len())]);
-        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client).await;
+        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client, |_| {}).await;
         worker.join().unwrap();
         assert!(result.unwrap_err().to_string().contains("SHA-256"));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -639,7 +710,7 @@ mod tests {
         let path = dir.path().join(MODEL_NAME);
         fs::write(&path, b"bad").unwrap();
         let (url, worker) = server(vec![response(b"a", FIXTURE.len())]);
-        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client).await;
+        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client, |_| {}).await;
         worker.join().unwrap();
         assert!(result.is_err());
         assert_eq!(fs::read(path).unwrap(), b"bad");
@@ -651,7 +722,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n4\r\nabcd\r\n0\r\n\r\n".to_vec();
         let (url, worker) = server(vec![reply]);
-        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client).await;
+        let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec(&url), test_client, |_| {}).await;
         worker.join().unwrap();
         assert!(result.is_err());
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
@@ -662,8 +733,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (url, worker) = server(vec![response(FIXTURE, FIXTURE.len()), response(FIXTURE, FIXTURE.len())]);
         let cancelled = AtomicBool::new(false);
-        let first = ensure_model(dir.path(), &cancelled, fixture_spec(&url), test_client);
-        let second = ensure_model(dir.path(), &cancelled, fixture_spec(&url), test_client);
+        let first = ensure_model(dir.path(), &cancelled, fixture_spec(&url), test_client, |_| {});
+        let second = ensure_model(dir.path(), &cancelled, fixture_spec(&url), test_client, |_| {});
         let (first, second) = tokio::join!(first, second);
         worker.join().unwrap();
         assert_eq!(first.unwrap(), second.unwrap());
@@ -678,7 +749,7 @@ mod tests {
         let cancelled = AtomicBool::new(false);
         let partial_written = tokio::sync::Notify::new();
         let spec = ModelSpec { partial_written: Some(&partial_written), ..fixture_spec(&url) };
-        let mut install = Box::pin(ensure_model(dir.path(), &cancelled, spec, test_client));
+        let mut install = Box::pin(ensure_model(dir.path(), &cancelled, spec, test_client, |_| {}));
         tokio::time::timeout(Duration::from_secs(4), async {
             tokio::select! {
                 biased;
@@ -702,7 +773,7 @@ mod tests {
         let cancelled = AtomicBool::new(false);
         let partial_written = tokio::sync::Notify::new();
         let spec = ModelSpec { partial_written: Some(&partial_written), ..fixture_spec(&url) };
-        let mut install = Box::pin(ensure_model(dir.path(), &cancelled, spec, test_client));
+        let mut install = Box::pin(ensure_model(dir.path(), &cancelled, spec, test_client, |_| {}));
         tokio::time::timeout(Duration::from_secs(4), async {
             tokio::select! {
                 biased;
@@ -725,7 +796,7 @@ mod tests {
         let cancelled = AtomicBool::new(true);
         let result = ensure_model(dir.path(), &cancelled, fixture_spec("http://127.0.0.1:1/model"), || {
             panic!("cancelled work must not construct a client")
-        }).await;
+        }, |_| {}).await;
         assert!(matches!(result, Err(InstallError::Cancelled)));
         assert_only_model(dir.path());
     }
@@ -739,7 +810,7 @@ mod tests {
         std::os::unix::fs::symlink(target.path(), dir.path().join(MODEL_NAME)).unwrap();
         let result = ensure_model(dir.path(), &AtomicBool::new(false), fixture_spec("http://127.0.0.1:1/model"), || {
             panic!("a symlink must not be accepted or downloaded over")
-        }).await;
+        }, |_| {}).await;
         assert!(result.is_err());
         assert_eq!(fs::read(target.path()).unwrap(), FIXTURE);
     }

@@ -15,6 +15,9 @@ mod llm;
 mod live;
 mod media_import;
 mod model_storage;
+mod playback;
+mod save_copy;
+mod transcript;
 mod updater;
 
 #[cfg(target_os = "windows")]
@@ -52,10 +55,18 @@ fn main() {
     tauri::Builder::default()
         .manage(asr::AsrState::default())
         .manage(updater::UpdateState::default())
-        .on_window_event(updater::on_window_event)
+        .on_window_event(|window, event| {
+            updater::on_window_event(window, event);
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                use tauri::Manager;
+                window.state::<playback::PlaybackState>().shutdown();
+                window.state::<media_import::MediaImportState>().shutdown();
+            }
+        })
         .manage(llm::LlmState::default())
         .manage(live::LiveState::default())
         .manage(media_import::MediaImportState::default())
+        .manage(playback::PlaybackState::default())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             api_schema::api_schema_download,
@@ -77,6 +88,14 @@ fn main() {
             media_import::import_media,
             media_import::cancel_media_import,
             media_import::release_media_import,
+            media_import::retain_media_import,
+            transcript::get_transcript_page,
+            save_copy::save_transcript_copy,
+            playback::play_at,
+            playback::pause_playback,
+            playback::stop_playback,
+            playback::rebind_playback_source,
+            playback::close_playback,
         ])
         .run(context)
         .expect("failed to run GigaAMGUI desktop application");

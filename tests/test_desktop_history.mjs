@@ -131,6 +131,27 @@ test("clear is unavailable during a job and does not retain in-memory results", 
   assert.equal(storage.contents(), "");
 });
 
+test("eviction on clear notifies playback cleanup with the stored file ids", () => {
+  const evicted = [];
+  const storage = new MemoryStorage();
+  let elapsed = 0;
+  const history = createHistoryStore({ storage, now: () => 1735689600000, monotonicNow: () => elapsed, onEvict: (results) => evicted.push(results) });
+  const input = "/private/voice.wav";
+  const result = {
+    files: [{
+      input_path: input, transcript: "text", outputs: [{ format: "txt", path: "/out/voice.txt" }], file_id: "job-file-0",
+    }],
+  };
+  history.start("job", [input]);
+  history.complete("job", result);
+  assert.equal(history.result("job"), result);
+  assert.equal(history.result("job").files[0].file_id, "job-file-0");
+  assert.equal(evicted.length, 0);
+  assert.equal(history.clear(), true);
+  assert.equal(evicted.length, 1);
+  assert.equal(evicted[0][0].files[0].file_id, "job-file-0");
+});
+
 test("storage failures leave the processing outcome available in the window", () => {
   const storage = {
     getItem() { return null; },

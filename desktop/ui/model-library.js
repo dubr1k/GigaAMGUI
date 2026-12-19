@@ -1,4 +1,6 @@
-export function setupModelLibrary({ document, invoke, refresh, showToast }) {
+import { logEntry } from "./processing-log.js";
+
+export function setupModelLibrary({ document, invoke, refresh, showToast, listen, logs }) {
   const field = (name) => document.querySelector("#library-" + name);
   const select = field("select");
   const path = field("path");
@@ -45,22 +47,50 @@ export function setupModelLibrary({ document, invoke, refresh, showToast }) {
     if (models.some(({ id }) => id === selected)) select.value = selected;
   }
 
+  function updateProgress(payload) {
+    if (!payload || payload.job_id !== "model-library") return;
+    const entry = logEntry(payload, document.documentElement?.lang === "en");
+    if (!entry) return;
+    status.textContent = entry;
+    const progress = field("progress");
+    if (Number.isFinite(payload.percent)) {
+      progress.max = 100;
+      progress.value = Math.max(0, Math.min(100, payload.percent));
+    } else if (typeof progress.removeAttribute === "function") {
+      progress.removeAttribute("value");
+    }
+    logs?.update?.(payload);
+  }
+
   async function run(chooseFolder = false, fetchModel = false) {
     if (busy || !invoke) return;
     busy = true;
     loading = fetchModel;
     render(fetchModel ? "Скачивание и проверка файлов…" : "Проверка каталога…");
     let message = "";
+    let unlisten = null;
     try {
-      if (fetchModel) await invoke("download_model", { model: select.value, directory: location.directory });
+      if (fetchModel) {
+        const progress = field("progress");
+        if (typeof progress.removeAttribute === "function") progress.removeAttribute("value");
+        logs?.start?.();
+        if (typeof listen === "function") {
+          const stop = await listen("transcription-progress", ({ payload }) => updateProgress(payload));
+          unlisten = typeof stop === "function" ? stop : null;
+        }
+        await invoke("download_model", { model: select.value, directory: location.directory });
+      }
       await load(chooseFolder);
     } catch (error) {
       message = String(error);
       showToast(message);
       if (fetchModel) {
+        logs?.update({ stage: message === "Задание отменено" ? "cancelled" : "failed" });
         try { await load(); } catch { models = []; }
       }
     } finally {
+      if (typeof unlisten === "function") unlisten();
+      if (fetchModel) logs?.finish();
       loading = busy = false;
       render(message);
     }

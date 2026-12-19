@@ -175,8 +175,12 @@ export function createHistoryStore(options = {}) {
     storageProblem() { return storageProblem; },
     clear() {
       if (active.size) return false;
+      const evicted = [...results.values()];
       entries = [];
       results.clear();
+      if (evicted.length && typeof options.onEvict === "function") {
+        try { options.onEvict(evicted); } catch { /* playback cleanup must not block clearing */ }
+      }
       try {
         if (!storage) throw new Error("Storage unavailable");
         storage.removeItem(STORAGE_KEY);
@@ -191,7 +195,7 @@ export function createHistoryStore(options = {}) {
   };
 }
 
-export function setupHistory({ onOpenResult, showToast } = {}) {
+export function setupHistory({ onOpenResult, showToast, onEvict } = {}) {
   let store;
   let render;
   function reportFailure() {
@@ -202,7 +206,7 @@ export function setupHistory({ onOpenResult, showToast } = {}) {
     }
   }
   try {
-    store = createHistoryStore();
+    store = createHistoryStore({ onEvict });
     render = mountHistory(store, { onOpenResult, showToast });
     render();
   } catch {

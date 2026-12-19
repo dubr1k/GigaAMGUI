@@ -1,6 +1,9 @@
 //! Выполняет настоящий CPU inference теми же нативными модулями, что Liquid.
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
+#[path = "../src/model_progress.rs"]
+mod model_progress;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "../src/asr_tinyasr.rs"]
 mod asr_tinyasr;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -13,6 +16,9 @@ mod asr_tinyasr_language;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod asr {
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[allow(unused_imports)]
+    pub(crate) use crate::model_progress::ModelProgress;
 
     pub(crate) fn check_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
         if cancelled.load(Ordering::Relaxed) {
@@ -70,8 +76,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("expected model directory and fixture directory")?;
     let cancelled = AtomicBool::new(false);
     let model_dir = Path::new(&model_dir);
-    tauri::async_runtime::block_on(asr_tinyasr_assets::ensure(model_dir, &cancelled, || {
-        println!("Downloading pinned TinyASR/TinyLID assets")
+    tauri::async_runtime::block_on(asr_tinyasr_assets::ensure(model_dir, &cancelled, |progress| {
+        if let asr::ModelProgress::Download { bytes_done, bytes_total } = progress {
+            println!("Downloading pinned TinyASR/TinyLID assets: {bytes_done}/{bytes_total}");
+        }
     }))?;
     let model = TinyAsr::load(model_dir, &cancelled)?;
     let fixture_dir = Path::new(&fixture_dir);

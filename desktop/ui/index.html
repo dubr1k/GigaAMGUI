@@ -11,7 +11,7 @@
   </head>
   <body>
     <div class="app-shell">
-      <aside class="sidebar glass-surface" aria-label="Навигация">
+      <aside id="app-sidebar" class="sidebar glass-surface" aria-label="Навигация">
         <div class="brand">
           <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
           <div>
@@ -38,15 +38,18 @@
 
       <main class="workspace glass-surface">
         <header class="toolbar" aria-label="Панель инструментов">
-          <label class="search-field" for="global-search">
-            <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span>
-            <input id="global-search" type="search" placeholder="Поиск разделов..." autocomplete="off" />
-            <kbd>Ctrl K</kbd>
-          </label>
+          <div class="toolbar-leading">
+            <button class="icon-button sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Свернуть боковую панель" title="Свернуть боковую панель" aria-expanded="true" aria-controls="app-sidebar"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+            <label class="search-field" for="global-search">
+              <span aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></span>
+              <input id="global-search" type="search" placeholder="Поиск разделов..." autocomplete="off" />
+              <kbd>Ctrl K</kbd>
+            </label>
+          </div>
           <div class="toolbar-actions">
             <button class="icon-button" id="search-focus" type="button" aria-label="Открыть поиск"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg></button>
             <button class="icon-button" id="appearance-button" type="button" aria-label="Изменить вид"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg></button>
-            <span class="language-pill" aria-label="Язык интерфейса">RU</span>
+            <button class="language-pill" id="language-toggle" type="button" aria-label="Переключить язык интерфейса (RU / EN)" title="Переключить язык интерфейса (RU / EN)">RU</button>
           </div>
         </header>
 
@@ -115,6 +118,7 @@
                 <article class="card selected-files-card">
                   <div class="card-title-row"><h2>Выбранные файлы</h2><button class="text-button" id="clear-files" type="button" disabled>Очистить</button></div>
                   <div id="selected-files" class="empty-state compact"><span class="empty-icon" aria-hidden="true">◌</span><strong>Файлы пока не выбраны</strong><p>Выберите аудио или видео, чтобы добавить их в очередь.</p></div>
+                  <label class="switch-row" id="keep-imported-audio-row" hidden><input id="keep-imported-audio" type="checkbox" /><span class="switch" aria-hidden="true"></span><span>Оставить звук до закрытия результата</span></label>
                 </article>
                 <article class="card output-card">
                   <h2>Форматы вывода</h2>
@@ -134,36 +138,174 @@
               </article>
               <div class="action-row"><button class="button button-dark button-primary" id="start-processing" type="button">Запустить обработку</button><button class="button" id="cancel-processing" type="button" disabled>Отменить</button></div>
               <div class="progress-row" aria-live="polite"><strong>Общий прогресс</strong><div class="progress-track" id="progress-track" role="progressbar" aria-label="Общий прогресс" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div><span id="progress-percent">0%</span><span class="muted" id="progress-status">Готов к работе</span></div>
+              <details id="processing-log">
+                <summary>Журнал обработки</summary>
+                <pre tabindex="0"></pre>
+                <button class="button" type="button" disabled>Скопировать журнал</button>
+              </details>
             </div>
           </section>
 
-          <section class="page" data-page="result" aria-labelledby="result-title" hidden>
-            <div class="page-heading"><h1 id="result-title">Результат обработки</h1><p>Файл обработан. Прослушайте запись и работайте с транскрипцией.</p></div>
-            <div class="result-grid">
-              <article class="card result-main-card">
-                <div class="card-title-row"><div><h2>Результат</h2><p class="muted" id="result-status">Текущая сессия не содержит готовых транскрипций.</p></div></div>
-                <p id="result-language-legend" class="muted" hidden></p><p id="result-speaker-legend" class="muted" hidden></p>
-                <div id="result-content" class="empty-state result-empty"><span class="empty-icon" aria-hidden="true">▤</span><strong>Нет готового результата</strong><p>После завершения обработки здесь появится транскрипция.</p><button class="button" type="button" data-page-target="processing">Перейти к обработке</button></div>
+          <section class="page page-reading" data-page="result" aria-labelledby="result-title" hidden>
+            <article class="card result-main-card">
+              <div class="reading-bar" data-reading-bar="result">
+                <div class="reading-bar-main">
+                  <h1 id="result-title" class="reading-title">Результат</h1>
+                  <span id="result-summary-pill" class="summary-pill muted" hidden></span>
+                </div>
+                <div class="reading-bar-actions">
+                  <div class="popover-anchor">
+                    <button class="button button-compact scale-trigger" id="result-text-scale-btn" type="button" data-scale-trigger="result" aria-haspopup="dialog" aria-expanded="false" aria-controls="result-text-scale-popover" aria-label="Размер текста стенограммы (100%)" title="Размер текста стенограммы (100%)"><span class="scale-glyph">Аа</span><span class="scale-badge" data-scale-badge>100%</span></button>
+                    <div class="reading-popover scale-popover" id="result-text-scale-popover" data-scale-popover="result" role="dialog" aria-label="Размер текста стенограммы" hidden>
+                      <div class="popover-header">
+                        <strong data-scale-heading>Размер текста</strong>
+                        <span class="muted" data-scale-current>100%</span>
+                      </div>
+                      <div class="scale-stepper" role="group" aria-label="Изменить масштаб текста">
+                        <button class="button button-compact" type="button" data-scale-action="decrease" aria-label="Уменьшить текст (Ctrl+-)" title="Уменьшить текст (Ctrl+-)">−</button>
+                        <button class="button button-compact active" type="button" data-scale-action="reset" aria-pressed="true" aria-label="Сбросить размер текста на 100% (Ctrl+0)" title="Сбросить размер текста на 100% (Ctrl+0)">100%</button>
+                        <button class="button button-compact" type="button" data-scale-action="increase" aria-label="Увеличить текст (Ctrl++)" title="Увеличить текст (Ctrl++)">+</button>
+                      </div>
+                      <div class="scale-presets" role="group" aria-label="Выбор размера текста">
+                        <button class="scale-option" type="button" data-scale-value="85" aria-pressed="false">85%</button>
+                        <button class="scale-option active" type="button" data-scale-value="100" aria-pressed="true">100%</button>
+                        <button class="scale-option" type="button" data-scale-value="115" aria-pressed="false">115%</button>
+                        <button class="scale-option" type="button" data-scale-value="125" aria-pressed="false">125%</button>
+                        <button class="scale-option" type="button" data-scale-value="150" aria-pressed="false">150%</button>
+                        <button class="scale-option" type="button" data-scale-value="175" aria-pressed="false">175%</button>
+                        <button class="scale-option" type="button" data-scale-value="200" aria-pressed="false">200%</button>
+                      </div>
+                    </div>
+                  </div>
+                  <button class="button button-compact" id="result-edit-toggle" type="button" disabled aria-pressed="false" aria-label="Редактировать текст результата" title="Редактировать текст результата">Редактировать</button>
+                  <button class="button button-compact" id="result-export-txt" type="button" disabled aria-label="Сохранить отредактированный текст в новый TXT-файл" title="Сохранить отредактированный текст в новый TXT-файл">Экспорт TXT</button>
+                  <button class="button button-compact" id="copy-result" type="button" disabled aria-label="Копировать текст результата" title="Копировать текст результата">Копировать</button>
+                  <button class="button button-compact" id="result-to-llm" type="button" disabled aria-label="Открыть результат в LLM" title="Открыть результат в LLM">LLM</button>
+                  <div class="popover-anchor">
+                    <button class="button button-compact" id="result-details-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="result-details-popover" aria-label="Сведения о файле и параметрах" title="Сведения о файле и параметрах">Сведения</button>
+                    <div class="reading-popover details-popover" id="result-details-popover" role="dialog" aria-label="Сведения о файле" hidden>
+                      <div class="popover-header">
+                        <strong data-i18n-result="detailsTitle">Сведения о файле</strong>
+                      </div>
+                      <p class="muted" id="result-status">Текущая сессия не содержит готовых транскрипций.</p>
+                      <div id="result-details-body" class="details-body">
+                        <p class="muted">После завершения обработки здесь появятся сведения о файлах и параметрах.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div id="result-files" class="result-files" hidden>
+                <label class="field field-inline" for="result-file-select"><span>Файл</span>
+                  <select id="result-file-select" aria-label="Файл результата"></select>
+                </label>
+              </div>
+              <div id="result-content" class="empty-state result-empty transcript-scroll"><span class="empty-icon" aria-hidden="true">▤</span><strong>Нет готового результата</strong><p>После завершения обработки здесь появится транскрипция.</p><button class="button" type="button" data-page-target="processing">Перейти к обработке</button></div>
+              <div id="playback-bar" class="playback-bar" data-playback-bar="result" data-state="stopped" hidden>
+                <button class="button button-compact" id="playback-toggle" type="button" data-playback-action="toggle" aria-label="Воспроизвести" title="Воспроизвести">▶</button>
+                <button class="button button-compact" id="playback-stop" type="button" data-playback-action="stop" aria-label="Остановить воспроизведение" title="Остановить воспроизведение">■</button>
+                <input class="playback-seek" id="playback-seek" type="range" min="0" max="0" step="1" value="0" data-playback-seek aria-label="Позиция воспроизведения" />
+                <span class="playback-position" id="playback-position" data-playback-position>0:00</span>
+                <span class="playback-status muted" id="playback-status" data-playback-status role="status" aria-live="polite"></span>
+                <span class="playback-mode muted" id="playback-mode" data-playback-mode></span>
+                <button class="button button-compact" id="playback-follow" type="button" data-playback-action="follow" hidden>К воспроизведению</button>
+                <button class="button button-compact" id="playback-rebind" type="button" data-playback-action="rebind" hidden>Выбрать исходник</button>
+              </div>
+              <footer id="result-meta-footer" class="result-meta-footer" hidden>
+                <p id="result-language-legend" class="muted" hidden></p>
+                <p id="result-speaker-legend" class="muted" hidden></p>
+              </footer>
+            </article>
+          </section>
+
+          <section class="page page-reading" data-page="live" aria-labelledby="live-title" hidden>
+            <div class="live-shell">
+              <div class="card live-header-card">
+                <div class="reading-bar live-control-bar">
+                  <div class="reading-bar-main">
+                    <h1 id="live-title" class="reading-title">Live</h1>
+                    <p id="live-status" class="status-pill muted" role="status">Захват не запущен</p>
+                  </div>
+                  <div class="reading-bar-actions">
+                    <button class="button button-compact button-dark" id="live-start" type="button">Начать</button>
+                    <button class="button button-compact" id="live-stop" type="button" disabled>Остановить</button>
+                    <button class="button button-compact" id="live-cancel" type="button" disabled>Отменить</button>
+                    <button class="button button-compact" id="live-params-toggle" type="button" aria-expanded="true" aria-controls="live-params-panel" aria-label="Скрыть параметры Live" title="Скрыть параметры Live">Параметры</button>
+                    <div class="popover-anchor">
+                      <button class="button button-compact" id="live-recording-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="live-recording-popover" aria-label="Параметры записи в файл" title="Параметры записи в файл">Файл</button>
+                      <div class="reading-popover details-popover" id="live-recording-popover" role="dialog" aria-label="Запись в файл" hidden>
+                        <div class="popover-header">
+                          <strong data-i18n-live="recordingTitle">Запись в файл</strong>
+                        </div>
+                        <p class="muted" data-i18n-live="recordingHint">Необязательно: моно WAV сохраняется под новым именем без перезаписи.</p>
+                        <input id="live-output" aria-label="Папка для записи" readonly placeholder="Не сохранять запись" />
+                        <div class="action-row">
+                          <button class="button button-compact" id="live-choose-output" type="button">Выбрать папку</button>
+                          <button class="text-button" id="live-clear-output" type="button">Не сохранять</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div id="live-params-panel" class="live-params-panel">
+                  <label class="field field-inline"><span>Источник</span><select id="live-source"><option value="microphone">Микрофон по умолчанию</option><option value="system">Системный звук (Windows / Linux)</option></select></label>
+                  <label class="field field-inline"><span>Модель</span><select id="live-model"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
+                  <label class="field field-inline" id="live-language-field" hidden><span>Язык TinyASR</span><select id="live-language"><option value="auto">Автоматически (TinyLID, RU / EN / UK)</option><option value="ru">Русский</option><option value="en">Английский</option><option value="uk">Украинский</option></select></label>
+                  <p class="muted live-params-hint">При первом запуске модель загружается из интернета. На Linux системный звук требует PulseAudio или PipeWire-Pulse.</p>
+                </div>
+              </div>
+
+              <article class="card live-transcript-card">
+                <div class="reading-bar" data-reading-bar="live">
+                  <div class="reading-bar-main">
+                    <h2 id="live-transcript-heading" class="reading-title">Стенограмма Live</h2>
+                  </div>
+                  <div class="reading-bar-actions">
+                    <div class="popover-anchor">
+                      <button class="button button-compact scale-trigger" id="live-text-scale-btn" type="button" data-scale-trigger="live" aria-haspopup="dialog" aria-expanded="false" aria-controls="live-text-scale-popover" aria-label="Размер текста стенограммы (100%)" title="Размер текста стенограммы (100%)"><span class="scale-glyph">Аа</span><span class="scale-badge" data-scale-badge>100%</span></button>
+                      <div class="reading-popover scale-popover" id="live-text-scale-popover" data-scale-popover="live" role="dialog" aria-label="Размер текста стенограммы" hidden>
+                        <div class="popover-header">
+                          <strong data-scale-heading>Размер текста</strong>
+                          <span class="muted" data-scale-current>100%</span>
+                        </div>
+                        <div class="scale-stepper" role="group" aria-label="Изменить масштаб текста">
+                          <button class="button button-compact" type="button" data-scale-action="decrease" aria-label="Уменьшить текст (Ctrl+-)" title="Уменьшить текст (Ctrl+-)">−</button>
+                          <button class="button button-compact active" type="button" data-scale-action="reset" aria-pressed="true" aria-label="Сбросить размер текста на 100% (Ctrl+0)" title="Сбросить размер текста на 100% (Ctrl+0)">100%</button>
+                          <button class="button button-compact" type="button" data-scale-action="increase" aria-label="Увеличить текст (Ctrl++)" title="Увеличить текст (Ctrl++)">+</button>
+                        </div>
+                        <div class="scale-presets" role="group" aria-label="Выбор размера текста">
+                          <button class="scale-option" type="button" data-scale-value="85" aria-pressed="false">85%</button>
+                          <button class="scale-option active" type="button" data-scale-value="100" aria-pressed="true">100%</button>
+                          <button class="scale-option" type="button" data-scale-value="115" aria-pressed="false">115%</button>
+                          <button class="scale-option" type="button" data-scale-value="125" aria-pressed="false">125%</button>
+                          <button class="scale-option" type="button" data-scale-value="150" aria-pressed="false">150%</button>
+                          <button class="scale-option" type="button" data-scale-value="175" aria-pressed="false">175%</button>
+                          <button class="scale-option" type="button" data-scale-value="200" aria-pressed="false">200%</button>
+                        </div>
+                      </div>
+                    </div>
+                    <button class="button button-compact" id="live-copy" type="button" disabled aria-label="Копировать текст Live" title="Копировать текст Live">Копировать</button>
+                    <button class="button button-compact" id="live-llm" type="button" disabled aria-label="Открыть текст Live в LLM" title="Открыть текст Live в LLM">LLM</button>
+                  </div>
+                </div>
+                <div id="live-transcript-scroll" class="transcript-scroll">
+                  <pre id="live-text" class="transcript-text" aria-live="polite" data-placeholder="Нажмите «Начать», чтобы видеть распознанную речь в реальном времени."></pre>
+                  <p id="live-partial" class="muted transcript-partial"></p>
+                </div>
+                <div id="live-playback-bar" class="playback-bar" data-playback-bar="live" data-state="stopped" hidden>
+                  <button class="button button-compact" type="button" data-playback-action="toggle" aria-label="Воспроизвести" title="Воспроизвести">▶</button>
+                  <button class="button button-compact" type="button" data-playback-action="stop" aria-label="Остановить воспроизведение" title="Остановить воспроизведение">■</button>
+                  <input class="playback-seek" type="range" min="0" max="0" step="1" value="0" data-playback-seek aria-label="Позиция воспроизведения" />
+                  <span class="playback-position" data-playback-position>0:00</span>
+                  <span class="playback-status muted" data-playback-status role="status" aria-live="polite"></span>
+                  <span class="playback-mode muted" data-playback-mode></span>
+                  <button class="button button-compact" type="button" data-playback-action="follow" hidden>К воспроизведению</button>
+                  <button class="button button-compact" type="button" data-playback-action="rebind" hidden>Выбрать исходник</button>
+                </div>
+                <p id="live-playback-note" class="muted live-playback-note" hidden></p>
+                <p id="live-recording-path" class="muted live-recording-path"></p>
               </article>
-              <aside class="card result-side-card">
-                <h2>Полезное</h2>
-                <h3>Действия</h3>
-                <div class="button-stack"><button class="button" id="copy-result" type="button" disabled>Копировать текст</button><button class="button" id="result-to-llm" type="button" disabled>Открыть в LLM</button></div>
-                <div class="section-divider"></div>
-                <h3>Ключевые темы</h3>
-                <p class="muted">Появятся вместе с готовым результатом.</p>
-              </aside>
             </div>
-          </section>
-
-          <section class="page" data-page="live" aria-labelledby="live-title" hidden>
-            <div class="page-heading"><h1 id="live-title">Live</h1><p>Локальный захват и распознавание речи по фрагментам.</p></div>
-            <div class="live-top-grid">
-              <article class="card"><h2>Источник аудио</h2><label class="field"><span>Источник</span><select id="live-source"><option value="microphone">Микрофон по умолчанию</option><option value="system">Системный звук (Windows / Linux)</option></select></label><label class="field"><span>Модель</span><select id="live-model"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label><label class="field" id="live-language-field" hidden><span>Язык TinyASR</span><select id="live-language"><option value="auto">Автоматически (TinyLID, RU / EN / UK)</option><option value="ru">Русский</option><option value="en">Английский</option><option value="uk">Украинский</option></select></label><p class="muted">При первом запуске модель загружается из интернета. На Linux системный звук требует PulseAudio или PipeWire-Pulse.</p></article>
-              <article class="card live-recorder-card"><h2>Запись</h2><p id="live-status" class="muted" role="status">Захват не запущен</p><div class="action-row"><button class="button button-dark" id="live-start" type="button">Начать</button><button class="button" id="live-stop" type="button" disabled>Остановить</button><button class="button" id="live-cancel" type="button" disabled>Отменить</button></div></article>
-              <article class="card"><h2>Запись в файл</h2><p class="muted">Необязательно: моно WAV сохраняется под новым именем без перезаписи.</p><input id="live-output" aria-label="Папка для записи" readonly placeholder="Не сохранять запись" /><button class="button" id="live-choose-output" type="button">Выбрать папку</button><button class="text-button" id="live-clear-output" type="button">Не сохранять</button><p id="live-recording-path" class="muted"></p></article>
-            </div>
-            <article class="card live-transcript-card"><h2>Live transcript</h2><pre id="live-text" class="transcript-text" aria-live="polite"></pre><p id="live-partial" class="muted"></p><div class="action-row"><button class="button" id="live-copy" type="button" disabled>Копировать</button><button class="button" id="live-llm" type="button" disabled>Открыть в LLM</button></div></article>
           </section>
 
           <section class="page" data-page="llm" aria-labelledby="llm-title" hidden>
@@ -233,7 +375,7 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
                       <button type="button" class="button" id="update-skip" hidden>Пропустить</button>
                     </div>
                   </article>
-                  <article class="card" data-settings-panel="general interface"><h2>Оформление</h2><label class="field"><span>Тема</span><select data-setting="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label class="switch-row"><input data-setting="liquidGlass" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Liquid Glass</span></label><label class="switch-row"><input data-setting="animations" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Анимации</span></label></article>
+                  <article class="card" data-settings-panel="general interface"><h2>Оформление</h2><label class="field"><span>Тема</span><select data-setting="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label class="field"><span id="settings-scale-label">Размер текста стенограммы</span><select id="settings-transcript-scale" data-setting="transcript_scale_percent"><option value="85">85%</option><option value="100" selected>100%</option><option value="115">115%</option><option value="125">125%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option></select></label><label class="switch-row"><input data-setting="liquidGlass" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Liquid Glass</span></label><label class="switch-row"><input data-setting="animations" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Анимации</span></label></article>
                   <article class="card maintenance-card" data-settings-panel="models paths" hidden>
                     <div class="card-title-row"><h2>Локальные модели</h2><button class="button" type="button" id="library-reload">Обновить список</button></div>
                     <label class="field"><span>Модель для скачивания</span><select id="library-select"></select></label>
@@ -246,6 +388,11 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
                       <button type="button" class="button" id="library-choose">Выбрать папку…</button>
                       <button type="button" class="button" id="library-cancel" hidden>Отменить</button>
                     </div>
+                    <details id="library-log">
+                      <summary>Журнал загрузки</summary>
+                      <pre tabindex="0"></pre>
+                      <button class="button" type="button" disabled>Скопировать журнал</button>
+                    </details>
                   </article>
                   <article class="card maintenance-card" data-settings-panel="general models" id="model-licenses">
                     <h2><span lang="ru">Модели и лицензии</span><span lang="en">Models and licenses</span></h2>

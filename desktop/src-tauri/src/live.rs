@@ -17,7 +17,7 @@ use std::time::Instant;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use gigastt_core::inference::{
-    audio::{self, SampleRate}, Engine, SessionTriplet, StreamingState, TranscriptSegment,
+    audio::{self, SampleRate}, Engine, SessionTriplet, StreamingState, TranscriptSegment, WordInfo,
 };
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::{Deserialize, Serialize};
@@ -144,22 +144,45 @@ struct LiveEvent {
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     recording_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     recording_complete: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    words: Option<Vec<gigastt_core::inference::WordInfo>>,
+    file_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    words: Option<Vec<WordInfo>>,
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     language_segments: Option<Vec<crate::asr_tinyasr::LanguageSegment>>,
 }
 
+impl LiveEvent {
+    fn new(session_id: &str, kind: &'static str) -> Self {
+        Self {
+            session_id: session_id.into(), kind, text: None, message: None, warning: None,
+            recording_path: None, recording_complete: None, file_id: None, words: None,
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            language_segments: None,
+        }
+    }
+}
+
 fn emit(app: &AppHandle, id: &str, kind: &'static str, text: Option<String>, message: Option<String>) {
     let _ = app.emit("live-event", LiveEvent {
-        session_id: id.into(), kind, text, message, recording_path: None, recording_complete: None, words: None,
-        #[cfg(any(target_os = "linux", target_os = "windows"))]
-        language_segments: None,
+        text, message, ..LiveEvent::new(id, kind)
     });
+}
+
+/// Final transcript state of a session. Events carry the new text/words; the
+/// stopped snapshot carries `text` and `words` so clients replace instead of
+/// appending the last final a second time.
+#[derive(Default)]
+struct LiveTranscript {
+    text: String,
+    words: Vec<WordInfo>,
+    last_partial: String,
 }
 
 #[tauri::command]
@@ -207,7 +230,7 @@ pub fn live_start(
     let session_id = request.session_id.clone();
     let id = session_id.clone();
     let spawn = thread::Builder::new().name("gigaam-live".into()).spawn(move || {
-        let mut transcript = String::new();
+        let mut transcript = LiveTranscript::default();
         let mut recording = None;
         let outcome = catch_unwind(AssertUnwindSafe(|| {
             run_session(&worker_app, &active_sessions, &request, &job, &control, &mut transcript, &mut recording)
@@ -225,16 +248,12 @@ pub fn live_start(
         };
         if active.as_ref().is_some_and(|session| session.id == id) {
             *active = None;
-            let (recording_path, recording_complete) = match recording {
-                Some(saved) => (Some(saved.path), Some(saved.complete)),
-                None => (None, None),
-            };
-            let _ = worker_app.emit("live-event", LiveEvent {
-                session_id: id, kind, text: Some(transcript), message,
-                recording_path, recording_complete, words: None,
-                #[cfg(any(target_os = "linux", target_os = "windows"))]
-                language_segments: None,
-            });
+            let event = finish_event(&id, kind, message, recording, &transcript, register_recording);
+            if event.file_id.is_none() {
+                // A stale result with the same id must not stay playable.
+                crate::asr::unregister_recording(&format!("live-{id}"));
+            }
+            let _ = worker_app.emit("live-event", event);
         }
     });
     if let Err(error) = spawn {
@@ -307,13 +326,73 @@ impl Drop for CaptureFinished {
 struct SavedRecording {
     path: String,
     complete: bool,
+    duration_ms: u64,
 }
 
 struct Recording {
     writer: hound::WavWriter<BufWriter<File>>,
     path: String,
+    sample_rate: u32,
     frames: u64,
     broken: bool,
+}
+
+/// Completed Live recording offered to the file-result and playback registries.
+struct CompletedRecording {
+    file_id: String,
+    path: String,
+    duration_ms: u64,
+    text: String,
+    words: Vec<WordInfo>,
+}
+
+fn register_recording(completed: &CompletedRecording) -> Result<(), String> {
+    crate::asr::register_live_recording(
+        completed.file_id.clone(), completed.path.clone(), completed.duration_ms,
+        completed.text.clone(), completed.words.clone(),
+    )
+}
+
+/// Build the terminal event. Only an intact WAV from a graceful stop is
+/// registered for playback and pages; a damaged recording stays a warning.
+fn finish_event(
+    session_id: &str,
+    kind: &'static str,
+    message: Option<String>,
+    recording: Option<SavedRecording>,
+    transcript: &LiveTranscript,
+    register: impl FnOnce(&CompletedRecording) -> Result<(), String>,
+) -> LiveEvent {
+    let mut event = LiveEvent::new(session_id, kind);
+    event.text = Some(transcript.text.clone());
+    event.words = (!transcript.words.is_empty()).then(|| transcript.words.clone());
+    let mut message = message;
+    let mut warning = None;
+    if let Some(saved) = recording {
+        event.recording_path = Some(saved.path.clone());
+        event.recording_complete = Some(saved.complete);
+        if saved.complete {
+            if kind == "stopped" {
+                let file_id = format!("live-{session_id}");
+                let completed = CompletedRecording {
+                    file_id: file_id.clone(), path: saved.path, duration_ms: saved.duration_ms,
+                    text: transcript.text.clone(), words: transcript.words.clone(),
+                };
+                match register(&completed) {
+                    Ok(()) => event.file_id = Some(file_id),
+                    Err(error) => warning = Some(format!("Не удалось подключить запись WAV: {error}")),
+                }
+            }
+        } else {
+            warning = Some("Запись WAV повреждена или неполная: звук недоступен для проверки по слову".into());
+        }
+    }
+    if kind == "stopped" && message.is_none() {
+        message = warning.clone();
+    }
+    event.message = message;
+    event.warning = warning;
+    event
 }
 
 impl Recording {
@@ -330,7 +409,7 @@ impl Recording {
         };
         let writer = hound::WavWriter::new(BufWriter::new(file), spec)
             .map_err(|error| format!("Не удалось создать WAV {path}: {error}"))?;
-        Ok(Self { writer, path, frames: 0, broken: false })
+        Ok(Self { writer, path, sample_rate, frames: 0, broken: false })
     }
 
     fn write(&mut self, samples: &[f32]) -> Result<(), String> {
@@ -356,14 +435,15 @@ impl Recording {
     }
 
     fn finish(self, saved: &mut Option<SavedRecording>, capture_ok: bool) -> Result<(), String> {
-        let Self { writer, path, broken, .. } = self;
+        let Self { writer, path, sample_rate, frames, broken } = self;
+        let duration_ms = frames.saturating_mul(1000) / u64::from(sample_rate.max(1));
         match writer.finalize() {
             Ok(()) => {
-                *saved = Some(SavedRecording { path, complete: capture_ok && !broken });
+                *saved = Some(SavedRecording { path, complete: capture_ok && !broken, duration_ms });
                 Ok(())
             }
             Err(error) => {
-                *saved = Some(SavedRecording { path: path.clone(), complete: false });
+                *saved = Some(SavedRecording { path: path.clone(), complete: false, duration_ms });
                 Err(format!("Не удалось завершить WAV {path}: {error}"))
             }
         }
@@ -377,7 +457,7 @@ fn run_session(
     request: &LiveRequest,
     job: &LiveAsrJob,
     control: &Arc<CaptureControl>,
-    transcript: &mut String,
+    transcript: &mut LiveTranscript,
     recording: &mut Option<SavedRecording>,
 ) -> Result<(), String> {
     // Keep preparation on this worker: dropping an invoking webview cannot
@@ -479,7 +559,7 @@ fn run_session(
         .transpose()?;
     if let Some(writer) = recorder.as_ref() {
         // A panic can still leave a recoverable file; report it as incomplete.
-        *recording = Some(SavedRecording { path: writer.path.clone(), complete: false });
+        *recording = Some(SavedRecording { path: writer.path.clone(), complete: false, duration_ms: 0 });
     }
     let mut consumer = ready.consumer;
     let chunk_frames = (ready.sample_rate as usize / 10).max(1);
@@ -489,7 +569,6 @@ fn run_session(
     } else {
         None
     };
-    let mut last_partial = String::new();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut tiny_last_packet = Instant::now();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -549,14 +628,14 @@ fn run_session(
                                 .and_then(|audio| stream.push(&audio, &control.cancelled)),
                             None => stream.push(&samples, &control.cancelled),
                         };
-                        Some(update.map(|update| publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial)))
+                        Some(update.map(|update| publish_tiny_update(app, &request.session_id, update, transcript)))
                     } else if let Some(stream) = zapformer.as_mut() {
                         let update = match zap_resampler.as_mut() {
                             Some(resampler) => resampler.push(&samples, &control.cancelled)
                                 .and_then(|audio| stream.push(&audio, &control.cancelled)),
                             None => stream.push(&samples, &control.cancelled),
                         };
-                        Some(update.map(|update| publish_zap_update(app, &request.session_id, update, transcript, &mut last_partial)))
+                        Some(update.map(|update| publish_zap_update(app, &request.session_id, update, transcript)))
                     } else {
                         None
                     };
@@ -567,7 +646,7 @@ fn run_session(
                         None => match (engine.as_ref(), stream_state.as_mut(), triplet.as_deref_mut()) {
                             (Some(engine), Some(state), Some(triplet)) =>
                                 feed_audio(app, &request.session_id, engine, state, triplet,
-                                    ready.sample_rate, samples, transcript, &mut last_partial),
+                                    ready.sample_rate, samples, transcript),
                             _ => Err("Модель Live не загружена".into()),
                         },
                     };
@@ -590,11 +669,11 @@ fn run_session(
                         if let Some(resampler) = zap_resampler.as_mut() {
                             let tail = resampler.finish(&control.cancelled)?;
                             let update = stream.push(&tail, &control.cancelled)?;
-                            publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                            publish_tiny_update(app, &request.session_id, update, transcript);
                             *resampler = asr::LiveResampler::new(ready.sample_rate)?;
                         }
                         let update = stream.flush_idle(&control.cancelled)?;
-                        publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                        publish_tiny_update(app, &request.session_id, update, transcript);
                         Ok::<(), String>(())
                     })();
                     tiny_pending = false;
@@ -628,10 +707,10 @@ fn run_session(
                 if let Some(resampler) = zap_resampler.as_mut() {
                     let tail = resampler.finish(&control.cancelled)?;
                     let update = stream.push(&tail, &control.cancelled)?;
-                    publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                    publish_tiny_update(app, &request.session_id, update, transcript);
                 }
                 let update = stream.finish(&control.cancelled)?;
-                publish_tiny_update(app, &request.session_id, update, transcript, &mut last_partial);
+                publish_tiny_update(app, &request.session_id, update, transcript);
                 Ok::<(), String>(())
             })();
             if let Err(error) = result {
@@ -642,10 +721,10 @@ fn run_session(
                 if let Some(resampler) = zap_resampler.as_mut() {
                     let tail = resampler.finish(&control.cancelled)?;
                     let update = stream.push(&tail, &control.cancelled)?;
-                    publish_zap_update(app, &request.session_id, update, transcript, &mut last_partial);
+                    publish_zap_update(app, &request.session_id, update, transcript);
                 }
                 let update = stream.finish(&control.cancelled)?;
-                publish_zap_update(app, &request.session_id, update, transcript, &mut last_partial);
+                publish_zap_update(app, &request.session_id, update, transcript);
                 Ok::<(), String>(())
             })();
             if let Err(error) = result {
@@ -659,7 +738,7 @@ fn run_session(
         {
             if received_audio && ready.sample_rate != TARGET_RATE {
                 if let Err(error) = feed_audio(app, &request.session_id, engine, state, triplet,
-                    ready.sample_rate, vec![0.0; 256], transcript, &mut last_partial)
+                    ready.sample_rate, vec![0.0; 256], transcript)
                 {
                     if !control.cancelled() { failure.get_or_insert(error); }
                     asr_failed = true;
@@ -667,7 +746,7 @@ fn run_session(
             }
             if !asr_failed && !control.cancelled() {
                 match engine.try_finish_stream(state, triplet) {
-                    Ok(Some(segment)) => publish_segment(app, &request.session_id, segment, transcript, &mut last_partial),
+                    Ok(Some(segment)) => publish_segment(app, &request.session_id, segment, transcript),
                     Ok(None) => {}
                     Err(error) if !control.cancelled() => {
                         failure.get_or_insert(format!("Не удалось завершить распознавание: {error}"));
@@ -693,8 +772,7 @@ fn feed_audio(
     triplet: &mut SessionTriplet,
     sample_rate: u32,
     samples: Vec<f32>,
-    transcript: &mut String,
-    last_partial: &mut String,
+    transcript: &mut LiveTranscript,
 ) -> Result<(), String> {
     let samples = if sample_rate == TARGET_RATE {
         samples
@@ -710,9 +788,44 @@ fn feed_audio(
         state.resample_output_buf = samples;
     }
     for segment in result.map_err(|error| format!("Ошибка распознавания Live: {error}"))? {
-        publish_segment(app, id, segment, transcript, last_partial);
+        publish_segment(app, id, segment, transcript);
     }
     Ok(())
+}
+
+/// Append committed text, keeping words separated when an engine emits
+/// fragments without surrounding spaces.
+fn append_committed_text(target: &mut String, text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let separated = target.chars().last().is_some_and(char::is_whitespace)
+        || text.chars().next().is_some_and(char::is_whitespace);
+    if !target.is_empty() && !separated {
+        target.push(' ');
+    }
+    target.push_str(text);
+}
+
+/// Append committed text/words from a streaming engine. Returns the event
+/// pieces; the partial line is cleared because a commit follows it.
+fn record_delta(transcript: &mut LiveTranscript, text: String, words: Vec<WordInfo>) -> (String, Vec<WordInfo>) {
+    if !text.is_empty() {
+        append_committed_text(&mut transcript.text, &text);
+        transcript.last_partial.clear();
+    }
+    transcript.words.extend(words.iter().cloned());
+    (text, words)
+}
+
+/// Replace the tentative partial line, reporting whether it changed.
+fn record_partial(transcript: &mut LiveTranscript, partial: &str) -> bool {
+    if partial == transcript.last_partial {
+        return false;
+    }
+    transcript.last_partial.clear();
+    transcript.last_partial.push_str(partial);
+    true
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -720,22 +833,18 @@ fn publish_zap_update(
     app: &AppHandle,
     id: &str,
     update: crate::asr_zapformer_stream::StreamUpdate,
-    transcript: &mut String,
-    last_partial: &mut String,
+    transcript: &mut LiveTranscript,
 ) {
     if !update.text.is_empty() || !update.words.is_empty() {
-        transcript.push_str(&update.text);
-        last_partial.clear();
+        let (text, words) = record_delta(transcript, update.text, update.words);
         let _ = app.emit("live-event", LiveEvent {
-            session_id: id.into(), kind: "transcript_delta", text: Some(update.text), message: None,
-            recording_path: None, recording_complete: None,
-            words: (!update.words.is_empty()).then_some(update.words),
-            language_segments: None,
+            text: Some(text),
+            words: (!words.is_empty()).then_some(words),
+            ..LiveEvent::new(id, "transcript_delta")
         });
     }
     if let Some(partial) = update.partial {
-        if partial != *last_partial {
-            *last_partial = partial.clone();
+        if record_partial(transcript, &partial) {
             emit(app, id, "partial", Some(partial), None);
         }
     }
@@ -746,23 +855,53 @@ fn publish_tiny_update(
     app: &AppHandle,
     id: &str,
     update: crate::asr_tinyasr::TinyUpdate,
-    transcript: &mut String,
-    last_partial: &mut String,
+    transcript: &mut LiveTranscript,
 ) {
     if !update.text.is_empty() {
-        transcript.push_str(&update.text);
-        last_partial.clear();
+        let (text, words) = record_delta(transcript, update.text, update.words);
         let _ = app.emit("live-event", LiveEvent {
-            session_id: id.into(), kind: "transcript_delta", text: Some(update.text), message: None,
-            recording_path: None, recording_complete: None,
-            words: Some(update.words), language_segments: Some(update.languages),
+            text: Some(text),
+            words: (!words.is_empty()).then_some(words),
+            language_segments: Some(update.languages),
+            ..LiveEvent::new(id, "transcript_delta")
         });
     }
     if let Some(partial) = update.partial {
-        if partial != *last_partial {
-            *last_partial = partial.clone();
+        if record_partial(transcript, &partial) {
             emit(app, id, "partial", Some(partial), None);
         }
+    }
+}
+
+struct SegmentEvent {
+    kind: &'static str,
+    text: String,
+    words: Vec<WordInfo>,
+}
+
+/// Apply an engine segment to the transcript: finals append their text and
+/// words and emit `transcript`; partials replace the tentative line.
+fn apply_segment(
+    text: &str,
+    words: Vec<WordInfo>,
+    is_final: bool,
+    transcript: &mut LiveTranscript,
+) -> Option<SegmentEvent> {
+    let text = text.trim().to_owned();
+    if is_final {
+        transcript.last_partial.clear();
+        if text.is_empty() {
+            return None;
+        }
+        append_committed_text(&mut transcript.text, &text);
+        transcript.words.extend(words.iter().cloned());
+        Some(SegmentEvent { kind: "transcript", text, words })
+    } else if text != transcript.last_partial {
+        transcript.last_partial.clear();
+        transcript.last_partial.push_str(&text);
+        Some(SegmentEvent { kind: "partial", text, words })
+    } else {
+        None
     }
 }
 
@@ -770,24 +909,16 @@ fn publish_segment(
     app: &AppHandle,
     id: &str,
     segment: TranscriptSegment,
-    transcript: &mut String,
-    last_partial: &mut String,
+    transcript: &mut LiveTranscript,
 ) {
-    let text = segment.text.trim();
-    if segment.is_final {
-        last_partial.clear();
-        if !text.is_empty() {
-            if !transcript.is_empty() {
-                transcript.push(' ');
-            }
-            transcript.push_str(text);
-            emit(app, id, "transcript", Some(text.to_owned()), None);
-        }
-    } else if text != last_partial {
-        last_partial.clear();
-        last_partial.push_str(text);
-        emit(app, id, "partial", Some(text.to_owned()), None);
-    }
+    let Some(event) = apply_segment(&segment.text, segment.words, segment.is_final, transcript) else {
+        return;
+    };
+    let _ = app.emit("live-event", LiveEvent {
+        text: Some(event.text),
+        words: (!event.words.is_empty()).then_some(event.words),
+        ..LiveEvent::new(id, event.kind)
+    });
 }
 
 fn capture(
@@ -1390,5 +1521,160 @@ mod linux_monitor {
             assert!(!monitor_matches(&default, &sink, &device("output.monitor", 2, "other", 3)));
             assert!(!monitor_matches(&default, &sink, &device("output.monitor", u32::MAX, "output", 1)));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word(text: &str, start: f64, end: f64) -> WordInfo {
+        WordInfo::new(text, start, end, 0.9, None)
+    }
+
+    #[test]
+    fn final_segments_emit_words_and_the_snapshot_does_not_repeat_text() {
+        let mut transcript = LiveTranscript::default();
+        let partial = apply_segment("да", vec![word("да", 0.3, 0.5)], false, &mut transcript).unwrap();
+        assert_eq!(partial.kind, "partial");
+        assert_eq!(partial.words.len(), 1);
+        assert_eq!(transcript.text, "");
+        assert_eq!(transcript.words.len(), 0);
+        assert!(apply_segment("да", vec![word("да", 0.3, 0.5)], false, &mut transcript).is_none());
+
+        let first = apply_segment("да, да", vec![word("да", 0.3, 0.5), word("да", 0.95, 1.15)], true, &mut transcript).unwrap();
+        assert_eq!(first.kind, "transcript");
+        assert_eq!(first.text, "да, да");
+        assert_eq!(first.words.len(), 2);
+        assert_eq!(transcript.last_partial, "");
+        let second = apply_segment("в пять", vec![word("в", 1.5, 1.6), word("пять", 1.6, 2.0)], true, &mut transcript).unwrap();
+        assert_eq!(second.text, "в пять");
+        assert_eq!(transcript.text, "да, да в пять");
+        assert_eq!(transcript.words.len(), 4);
+
+        let snapshot = finish_event("s1", "stopped", None, None, &transcript, |_| Ok(()));
+        assert_eq!(snapshot.text.as_deref(), Some("да, да в пять"));
+        assert_eq!(snapshot.words.as_ref().unwrap().len(), 4);
+        assert_eq!(snapshot.file_id, None);
+    }
+
+    #[test]
+    fn deltas_accumulate_words_and_replace_partials() {
+        let mut transcript = LiveTranscript::default();
+        assert!(record_partial(&mut transcript, "доб"));
+        assert!(!record_partial(&mut transcript, "доб"));
+        let (_, words) = record_delta(&mut transcript, "добрый ".into(), vec![word("добрый", 0.0, 0.6)]);
+        assert_eq!(words.len(), 1);
+        assert_eq!(transcript.last_partial, "");
+        record_delta(&mut transcript, "день".into(), vec![word("день", 0.6, 1.1)]);
+        assert_eq!(transcript.text, "добрый день");
+        assert_eq!(
+            transcript.words.iter().map(|word| word.word.as_str()).collect::<Vec<_>>(),
+            ["добрый", "день"],
+        );
+    }
+
+    #[test]
+    fn bare_delta_fragments_are_separated_and_words_only_keeps_the_partial() {
+        let mut transcript = LiveTranscript::default();
+        record_delta(&mut transcript, "добрый".into(), vec![word("добрый", 0.0, 0.6)]);
+        record_delta(&mut transcript, "день".into(), vec![word("день", 0.6, 1.1)]);
+        assert_eq!(transcript.text, "добрый день");
+        assert!(record_partial(&mut transcript, "как"));
+        let (text, words) = record_delta(&mut transcript, String::new(), vec![word("дела", 1.2, 1.4)]);
+        assert!(text.is_empty());
+        assert_eq!(words.len(), 1);
+        assert_eq!(transcript.last_partial, "как");
+        assert_eq!(transcript.words.len(), 3);
+    }
+
+    fn saved(complete: bool) -> SavedRecording {
+        SavedRecording { path: "/tmp/live.wav".into(), complete, duration_ms: 2100 }
+    }
+
+    #[test]
+    fn only_an_intact_completed_wav_from_stop_is_registered() {
+        let mut transcript = LiveTranscript::default();
+        transcript.text = "да, да, в пять".into();
+        transcript.words = vec![word("да", 0.3, 0.5), word("да", 0.95, 1.15)];
+        let mut registered = Vec::new();
+        let event = finish_event("abc", "stopped", None, Some(saved(true)), &transcript, |completed| {
+            registered.push((
+                completed.file_id.clone(), completed.path.clone(), completed.duration_ms,
+                completed.text.clone(), completed.words.len(),
+            ));
+            Ok(())
+        });
+        assert_eq!(registered, vec![(
+            "live-abc".to_string(), "/tmp/live.wav".to_string(), 2100, "да, да, в пять".to_string(), 2,
+        )]);
+        assert_eq!(event.kind, "stopped");
+        assert_eq!(event.file_id.as_deref(), Some("live-abc"));
+        assert_eq!(event.recording_path.as_deref(), Some("/tmp/live.wav"));
+        assert_eq!(event.recording_complete, Some(true));
+        assert!(event.warning.is_none());
+        assert!(event.message.is_none());
+        assert_eq!(event.words.as_ref().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn damaged_or_cancelled_recordings_are_not_registered_and_warn() {
+        let transcript = LiveTranscript::default();
+        let mut calls = 0;
+        let damaged = finish_event("abc", "stopped", None, Some(saved(false)), &transcript, |_| {
+            calls += 1;
+            Ok(())
+        });
+        assert_eq!(calls, 0);
+        assert_eq!(damaged.file_id, None);
+        assert_eq!(damaged.recording_complete, Some(false));
+        let warning = damaged.warning.clone().expect("warning");
+        assert!(warning.contains("повреждена"));
+        assert_eq!(damaged.message, Some(warning));
+
+        for kind in ["cancelled", "failed"] {
+            let event = finish_event("abc", kind, Some("ошибка".into()), Some(saved(true)), &transcript, |_| {
+                calls += 1;
+                Ok(())
+            });
+            assert_eq!(calls, 0);
+            assert_eq!(event.file_id, None);
+            assert_eq!(event.recording_complete, Some(true));
+            assert_eq!(event.message.as_deref(), Some("ошибка"));
+            assert!(event.warning.is_none());
+        }
+    }
+
+    #[test]
+    fn stopped_event_json_carries_file_id_words_and_the_snapshot() {
+        let mut transcript = LiveTranscript::default();
+        transcript.text = "да, да, в пять".into();
+        transcript.words = vec![word("да", 0.3, 0.5), word("да", 0.95, 1.15)];
+        let event = finish_event("abc", "stopped", None, Some(saved(true)), &transcript, |_| Ok(()));
+        let json = serde_json::to_value(&event).unwrap();
+        assert_eq!(json["kind"], "stopped");
+        assert_eq!(json["session_id"], "abc");
+        assert_eq!(json["text"], "да, да, в пять");
+        assert_eq!(json["file_id"], "live-abc");
+        assert_eq!(json["recording_complete"], true);
+        assert_eq!(json["words"][1]["word"], "да");
+        assert_eq!(json["words"][1]["start"], 0.95);
+        assert_eq!(json["words"][1]["end"], 1.15);
+        assert!(json["words"][0].get("speaker").is_none());
+        assert!(json.get("warning").is_none());
+        assert!(json.get("message").is_none());
+    }
+
+    #[test]
+    fn failed_registration_keeps_the_wav_path_with_a_warning() {
+        let transcript = LiveTranscript::default();
+        let event = finish_event("abc", "stopped", None, Some(saved(true)), &transcript, |_| {
+            Err("нет места".into())
+        });
+        assert_eq!(event.file_id, None);
+        assert_eq!(event.recording_path.as_deref(), Some("/tmp/live.wav"));
+        let warning = event.warning.clone().expect("warning");
+        assert!(warning.contains("нет места"));
+        assert_eq!(event.message, Some(warning));
     }
 }

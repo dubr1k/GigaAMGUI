@@ -447,6 +447,8 @@ def run_proof(app, sources, app_data, diagnostics, timeout):
                 raise RuntimeError(f"The result page did not list all saved exports: {listed}")
             ids = validate_export(json.loads(paths["json"].read_text(encoding="utf-8")), transcript,
                                   paths["srt"].read_text(encoding="utf-8"), reference)
+            UI.verify_playback(driver, fixture, reference["solo"]["late_return"][0])
+            UI.verify_processing_log(driver, fixture)
         except Exception:
             traceback.print_exc()
             driver.screenshot(diagnostics / "long-failure.png")

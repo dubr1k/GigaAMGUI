@@ -82,9 +82,9 @@ impl SpeakerStatus {
 #[derive(Serialize)]
 pub(super) struct TaggedSegment {
     #[serde(flatten)]
-    segment: Segment,
+    pub(super) segment: Segment,
     #[serde(serialize_with = "serialize_speaker_status")]
-    speaker_status: SpeakerStatus,
+    pub(super) speaker_status: SpeakerStatus,
 }
 
 fn serialize_speaker_status<S: serde::Serializer>(status: &SpeakerStatus, serializer: S) -> Result<S::Ok, S::Error> {
@@ -95,7 +95,7 @@ pub(super) struct LongResult {
     pub(super) transcription: TranscribeResult,
     pub(super) segments: Vec<TaggedSegment>,
     pub(super) transcript: String,
-    statuses: Vec<SpeakerStatus>,
+    pub(super) statuses: Vec<SpeakerStatus>,
 }
 
 fn manifest_digest(manifest: &str, executable: &str) -> Result<[u8; 32], String> {
@@ -282,7 +282,9 @@ pub(super) fn transcribe_zapformer(
             }).map_err(|error| format!("Не удалось прочитать аудио: {error}"))?;
             if samples.len() as u64 != canonical.samples { return Err("Неполное временное аудио".into()); }
             let mut recognizer = crate::asr_zapformer::Zapformer::load(bundle, model, threads, cancelled)?;
+            super::emit_progress(app, job_id, "transcribing", Some(0.0), Some(input), Some("Распознавание файла"));
             let result = recognizer.transcribe(&samples, cancelled)?;
+            super::emit_progress(app, job_id, "transcribing", Some(100.0), Some(input), Some("Распознавание файла"));
             TranscribeResult {
                 text: result.text,
                 words: result.words,
@@ -294,18 +296,27 @@ pub(super) fn transcribe_zapformer(
             let mut text = String::new();
             let mut words = Vec::new();
             let mut received = 0u64;
+            let mut last_percent = None;
+            super::emit_progress(app, job_id, "transcribing", Some(0.0), Some(input), Some("Распознавание файла"));
             audio::for_each_window(&canonical.path, RATE as usize, cancelled, |start, chunk| {
                 if start != received { return Err("Непоследовательная шкала аудио".into()); }
                 received = received.checked_add(chunk.len() as u64).ok_or("Слишком длинное аудио")?;
                 let update = recognizer.push(chunk, cancelled)?;
                 text.push_str(&update.text);
                 words.extend(update.words);
+                let percent = (received as f64 / canonical.samples as f64 * 100.0).min(100.0);
+                let whole = percent.floor() as u32;
+                if last_percent != Some(whole) {
+                    last_percent = Some(whole);
+                    super::emit_progress(app, job_id, "transcribing", Some(percent), Some(input), Some("Распознавание файла"));
+                }
                 Ok(())
             }).map_err(|error| format!("Не удалось распознать аудио: {error}"))?;
             if received != canonical.samples { return Err("Неполное временное аудио".into()); }
             let update = recognizer.finish(cancelled)?;
             text.push_str(&update.text);
             words.extend(update.words);
+            super::emit_progress(app, job_id, "transcribing", Some(100.0), Some(input), Some("Распознавание файла"));
             TranscribeResult {
                 text,
                 words,
@@ -387,14 +398,26 @@ fn process(
     super::check_cancelled(cancelled)?;
     let path = canonical.path.to_str().ok_or_else(|| "Путь к временному аудио не поддерживается".to_string())?;
     super::emit_progress(app, job_id, "transcribing", None, Some(input), Some("Распознавание длинной записи"));
+    let counter = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let watcher = super::ProgressWatcher::start(
+        app.clone(),
+        job_id.to_owned(),
+        input.to_owned(),
+        0,
+        1,
+        Some(canonical.samples as f64 / RATE as f64),
+        counter.clone(),
+    );
     let mut session = engine.pool.checkout_blocking().map_err(|error| format!("Не удалось занять сессию модели: {error}"))?;
     let transcription = engine.transcribe_request(
         TranscribeRequest::new(TranscribeSource::Path(path))
             .with_abort(Some(cancelled.clone()))
+            .with_progress(Some(counter))
             .with_diarization(false),
         &mut session,
     );
     drop(session);
+    drop(watcher);
     let transcription = transcription.map_err(|error| super::check_cancelled(cancelled).err()
         .unwrap_or_else(|| format!("Не удалось распознать {input}: {error}")))?;
     diarize(app, job_id, input, model_dir, cancelled, canonical, transcription, community_dir)
@@ -437,9 +460,8 @@ fn diarize(
             .map_err(|error| super::check_cancelled(cancelled).err()
                 .unwrap_or_else(|| format!("Не удалось выполнить диаризацию {input}: {error}")))?;
     } else {
-        let segmentation = tauri::async_runtime::block_on(models::ensure_segmentation_model(Path::new(model_dir), cancelled, || {
-            super::emit_progress(app, job_id, "downloading_speaker_model", None, Some(input), Some("Загрузка модели сегментации"));
-        }))?;
+        let mut emitter = super::ModelProgressEmitter::new(app, job_id, Some(input), "downloading_speaker_model", "Скачивание модели сегментации");
+        let segmentation = tauri::async_runtime::block_on(models::ensure_segmentation_model(Path::new(model_dir), cancelled, |progress| emitter.emit(progress)))?;
         super::check_cancelled(cancelled)?;
         super::emit_progress(app, job_id, "diarizing", None, Some(input), Some("Определение говорящих в длинной записи"));
         let speaker_model = segmentation.with_file_name(model::SPEAKER_MODEL_FILE);

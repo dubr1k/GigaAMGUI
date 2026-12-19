@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,11 +23,38 @@ const TIKTOK_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)
 pub struct MediaImportState {
     active: Arc<Mutex<Option<ActiveImport>>>,
     files: Mutex<HashMap<String, TempDir>>,
+    retained: Mutex<HashSet<String>>,
 }
 
 impl MediaImportState {
+    pub(crate) fn shutdown(&self) {
+        if let Some(job) = self.active.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            job.cancel.send_replace(true);
+        }
+        // Dropping TempDir releases all imports, including retained recordings.
+        self.files.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.retained.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.active.lock().map_or(true, |job| job.is_some())
+    }
+
+    fn retain(&self, path: &str) -> Result<bool, String> {
+        let files = self.files.lock().map_err(|_| "Не удалось открыть список временных файлов")?;
+        if !files.contains_key(path) {
+            return Ok(false);
+        }
+        self.retained.lock().map_err(|_| "Не удалось открыть список временных файлов")?.insert(path.to_owned());
+        Ok(true)
+    }
+
+    fn release(&self, path: &str) -> Result<bool, String> {
+        let mut files = self.files.lock().map_err(|_| "Не удалось открыть список временных файлов")?;
+        if self.retained.lock().map_err(|_| "Не удалось открыть список временных файлов")?.contains(path) {
+            return Ok(false);
+        }
+        remove_imported(&mut files, path)
     }
 }
 
@@ -94,16 +121,39 @@ pub fn cancel_media_import(state: State<'_, MediaImportState>, job_id: String) -
     }
 }
 
+/// Keeps a downloaded temp import on disk until its result is closed.
+#[tauri::command]
+pub fn retain_media_import(state: State<'_, MediaImportState>, path: String) -> Result<bool, String> {
+    state.retain(&path)
+}
+
 #[tauri::command]
 pub fn release_media_import(state: State<'_, MediaImportState>, path: String) -> Result<bool, String> {
-    let mut files = state.files.lock().map_err(|_| "Не удалось открыть список временных файлов")?;
-    let Some(directory) = files.get(&path) else { return Ok(false); };
+    state.release(&path)
+}
+
+/// Removes a retained import when its source is rebound or its result closes.
+/// Returns true when a retained directory was removed.
+pub(crate) fn release_retained(state: &MediaImportState, path: &Path) -> bool {
+    let Some(key) = path.to_str() else { return false; };
+    let Ok(mut retained) = state.retained.lock() else { return false; };
+    let removed = retained.remove(key);
+    drop(retained);
+    if !removed {
+        return false;
+    }
+    let Ok(mut files) = state.files.lock() else { return false; };
+    remove_imported(&mut files, key).unwrap_or(false)
+}
+
+fn remove_imported(files: &mut HashMap<String, TempDir>, path: &str) -> Result<bool, String> {
+    let Some(directory) = files.get(path) else { return Ok(false); };
     match std::fs::remove_dir_all(directory.path()) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return Err("Не удалось удалить временный загруженный файл".into()),
     }
-    files.remove(&path);
+    files.remove(path);
     Ok(true)
 }
 
@@ -1059,5 +1109,24 @@ mod tests {
             assert!(!error.contains("secret"));
             assert!(!error.contains(value));
         }
+    }
+
+    #[test]
+    fn retained_import_is_kept_until_closed() {
+        let state = MediaImportState::default();
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        std::fs::write(root.join("audio.wav"), b"x").unwrap();
+        let key = root.to_string_lossy().to_string();
+        state.files.lock().unwrap().insert(key.clone(), dir);
+
+        assert!(state.retain(&key).unwrap());
+        assert!(!state.release(&key).unwrap());
+        assert!(root.join("audio.wav").exists());
+
+        assert!(release_retained(&state, &root));
+        assert!(!root.exists());
+        assert!(!state.retain(&key).unwrap());
+        assert!(!release_retained(&state, &root));
     }
 }

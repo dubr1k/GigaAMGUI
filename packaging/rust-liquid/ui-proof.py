@@ -729,6 +729,66 @@ def incomplete_community_bundle(data_dir):
     destination.rmdir()
 
 
+def verify_playback(driver, fixture, late_start=None):
+    """Use real WebDriver clicks; never set the slider or selection from JavaScript."""
+    def observe(script, *args):
+        return driver.command("POST", "/execute/sync", {"script": script, "args": list(args)})
+
+    def targets():
+        return observe("""
+            const picker = document.querySelector('#result-file-select');
+            const name = picker.selectedOptions[0]?.textContent || '';
+            const words = [...document.querySelectorAll('#result-content .transcript-word')];
+            const first = words.find(w => +w.dataset.endMs > +w.dataset.startMs);
+            const late = words.find(w => +w.dataset.startMs >= arguments[0]);
+            if (!first || !late || !name.includes(arguments[1])) return null;
+            return [first, late].map(w => ({start: +w.dataset.startMs, id: w.dataset.fileId}));
+        """, int((late_start or 0) * 1000), fixture.name)
+
+    first, late = wait_for("selected recording and timed words", targets, 30)
+    if not first["id"] or first["id"] != late["id"] or not driver.state("#playback-bar", "displayed"):
+        raise RuntimeError("Transcript and playback controls do not refer to one recording")
+    for target in ([late, first] if late_start else [first]):
+        start = target["start"]
+        selector = f'#result-content .transcript-word[data-start-ms="{start}"]'
+        driver.click(selector)
+
+        def at_word(file_id=target["id"], start_ms=start):
+            return observe("""
+                const word = document.querySelector('#result-content .transcript-word.active');
+                const seek = document.querySelector('#playback-seek');
+                return word?.dataset.fileId === arguments[0] &&
+                    +word.dataset.startMs === arguments[1] && Math.abs(+seek.value - arguments[1]) <= 100;
+            """, file_id, start_ms)
+
+        wait_for(f"highlight and seek to {start} ms", at_word, 10, interval=0.03)
+        state = wait_for("playback or output device diagnostic", lambda: observe("""
+            const state = document.querySelector('#playback-bar').dataset.state;
+            return ['playing', 'error'].includes(state) && state;
+        """), 30, interval=0.05)
+        if state == "error":
+            diagnostic = driver.text("#playback-status").lower()
+            if "не найдено устройство воспроизведения" not in diagnostic:
+                raise RuntimeError(f"Playback failed: {diagnostic}")
+            print("No output device: checked seek and highlight only", flush=True)
+        else:
+            driver.click("#playback-toggle")
+            wait_for("pause", lambda: observe(
+                "return document.querySelector('#playback-bar').dataset.state === 'paused';"
+            ), 5)
+    driver.click("#playback-stop")
+
+
+def verify_processing_log(driver, fixture):
+    driver.click('.nav-item[data-page-target="processing"]')
+    driver.click("#processing-log summary")
+    log = driver.text("#processing-log pre")
+    if "Готово" not in log or "Распознавание" not in log or fixture.name in log or str(fixture.parent) in log:
+        raise RuntimeError("Missing processing stages or private source in processing log")
+    if not driver.state("#processing-log button", "enabled"):
+        raise RuntimeError("Processing log cannot be copied")
+
+
 def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_rnnt",
               diarization=False, community_missing=False, community_bundle=None, community_download=False,
               wespeaker=False):
@@ -770,7 +830,7 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
 
             wait_for("processing page", processing_ready, 30)
             driver.click('.nav-item[data-page-target="settings"]')
-            for section in ("models", "processing", "diarization", "audio", "llm", "api", "paths", "interface", "experimental"):
+            for section in ("models", "updates", "processing", "diarization", "audio", "llm", "api", "paths", "interface", "experimental"):
                 driver.click(f'.settings-nav [data-settings-section="{section}"]')
                 if not driver.state(f'[data-settings-panel~="{section}"]', "displayed"):
                     raise RuntimeError(f"Settings section {section} did not display its content")
@@ -892,7 +952,7 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                     status = driver.text("#progress-status")
                     if driver.state("#start-processing", "enabled"):
                         raise RuntimeError(f"Download proof ended before cancellation: {status}")
-                    if status == "Файлы модели найдены не полностью; возможно скачивание из интернета":
+                    if status == "Скачивание модели" or status.startswith("Скачивание модели:"):
                         if not downloaded_bundle.is_dir() or downloaded_bundle.is_symlink():
                             raise RuntimeError("ASR download started without a published Community-1 bundle")
                         return driver.state("#cancel-processing", "enabled")
@@ -959,6 +1019,8 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
             paths = driver.text("#result-content ul")
             if not any(same_path(line, result) for line in paths.splitlines()):
                 raise RuntimeError("The application did not list the saved file on the result page")
+            verify_playback(driver, fixture)
+            verify_processing_log(driver, fixture)
             driver.click('.nav-item[data-page-target="history"]')
             if fixture.name not in driver.text(".history-row") or "Готово" not in driver.text(".history-row"):
                 raise RuntimeError("Completed transcription is missing from history")

@@ -21,6 +21,11 @@ use crate::{asr_tinyasr::{LanguageSegment, TinyAsr}, asr_tinyasr_assets};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::{asr_zapformer_assets, asr_zapformer_stream::ZapformerStream};
 
+#[path = "model_progress.rs"]
+mod model_progress;
+#[allow(unused_imports)]
+pub(crate) use model_progress::ModelProgress;
+
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 #[path = "asr_community_assets.rs"]
 mod community_assets;
@@ -94,14 +99,16 @@ impl LiveAsrJob {
         let model_dir = models_dir(app)?.join(model_id);
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if matches!(model, SelectedModel::TinyAsr) {
-            let bundle = asr_tinyasr_assets::ensure(&tinyasr_dir(app)?, &self.guard.cancelled, || {}).await?;
+            let mut emitter = ModelProgressEmitter::new(app, &self.job_id, None, "downloading_model", "Скачивание модели");
+            let bundle = asr_tinyasr_assets::ensure(&tinyasr_dir(app)?, &self.guard.cancelled, |progress| emitter.emit(progress)).await?;
             check_cancelled(&self.guard.cancelled)?;
             *self.tinyasr_bundle.lock().map_err(|_| "Не удалось сохранить путь модели".to_string())? = Some(bundle);
             return Ok(());
         }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if let SelectedModel::Zapformer(model) = model {
-            let bundle = asr_zapformer_assets::ensure(&model_dir, model, &self.guard.cancelled, || {}).await?;
+            let mut emitter = ModelProgressEmitter::new(app, &self.job_id, None, "downloading_model", "Скачивание модели");
+            let bundle = asr_zapformer_assets::ensure(&model_dir, model, &self.guard.cancelled, |progress| emitter.emit(progress)).await?;
             check_cancelled(&self.guard.cancelled)?;
             *self.zapformer_bundle.lock().map_err(|_| "Не удалось сохранить путь модели".to_string())? = Some((model, bundle));
             return Ok(());
@@ -110,20 +117,7 @@ impl LiveAsrJob {
             return Err("Неподдерживаемая модель Live".into());
         };
         let model_dir = model_dir.to_str().ok_or_else(|| "Путь к каталогу модели не поддерживается".to_string())?;
-        check_cancelled(&self.guard.cancelled)?;
-        let download = model::ensure_model_variant(Some(variant), model_dir);
-        tokio::pin!(download);
-        loop {
-            tokio::select! {
-                result = &mut download => {
-                    result.map_err(|err| format!("Не удалось подготовить модель: {err:#}"))?;
-                    return check_cancelled(&self.guard.cancelled);
-                }
-                _ = tokio::time::sleep(Duration::from_millis(250)) => {
-                    check_cancelled(&self.guard.cancelled)?;
-                }
-            }
-        }
+        prepare_core(app, &self.job_id, variant, model_dir, &self.guard.cancelled).await
     }
 
     pub(crate) fn engine(&self, app: &AppHandle, name: &str) -> Result<Arc<Engine>, String> {
@@ -249,6 +243,8 @@ pub struct JobResult {
 #[derive(Serialize)]
 struct FileResult {
     input_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_id: Option<String>,
     transcript: String,
     outputs: Vec<OutputFile>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -291,16 +287,68 @@ struct Progress {
     input_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes_done: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes_total: Option<u64>,
 }
 
 fn emit_progress(app: &AppHandle, job_id: &str, stage: &'static str, percent: Option<f64>, input: Option<&str>, message: Option<&str>) {
+    emit_progress_bytes(app, job_id, stage, percent, input, message, None);
+}
+
+fn emit_progress_bytes(app: &AppHandle, job_id: &str, stage: &'static str, percent: Option<f64>, input: Option<&str>, message: Option<&str>, bytes: Option<(u64, u64)>) {
     let _ = app.emit("transcription-progress", Progress {
         job_id: job_id.to_owned(),
         stage,
         percent,
         input_path: input.map(str::to_owned),
         message: message.map(str::to_owned),
+        bytes_done: bytes.map(|(done, _)| done),
+        bytes_total: bytes.map(|(_, total)| total),
     });
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+pub(crate) struct ModelProgressEmitter<'a> {
+    app: &'a AppHandle,
+    job_id: &'a str,
+    input: Option<&'a str>,
+    download_stage: &'static str,
+    download_label: &'static str,
+    last: Option<(std::time::Instant, &'static str)>,
+}
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+impl<'a> ModelProgressEmitter<'a> {
+    pub(crate) fn new(app: &'a AppHandle, job_id: &'a str, input: Option<&'a str>, download_stage: &'static str, download_label: &'static str) -> Self {
+        Self { app, job_id, input, download_stage, download_label, last: None }
+    }
+
+    pub(crate) fn emit(&mut self, progress: ModelProgress) {
+        let (stage, label, done, total) = match progress {
+            ModelProgress::Download { bytes_done, bytes_total } => (self.download_stage, self.download_label, bytes_done, bytes_total),
+            ModelProgress::Verify { bytes_done, bytes_total } => ("verifying_model", "Проверка SHA-256", bytes_done, bytes_total),
+        };
+        let now = std::time::Instant::now();
+        let complete = total > 0 && done >= total;
+        let due = match self.last {
+            None => true,
+            Some((_, last_stage)) => last_stage != stage || complete || now.duration_since(self.last.unwrap().0) >= PROGRESS_INTERVAL,
+        };
+        if !due { return; }
+        self.last = Some((now, stage));
+        let percent = (total > 0).then(|| done.min(total) as f64 / total as f64 * 100.0);
+        let message = if total > 0 {
+            format!("{label}: {:.1} из {:.1} МиБ ({:.0}%)", done as f64 / 1_048_576.0, total as f64 / 1_048_576.0, percent.unwrap_or(0.0))
+        } else {
+            format!("{label}: {:.1} МиБ", done as f64 / 1_048_576.0)
+        };
+        emit_progress_bytes(self.app, self.job_id, stage, percent, self.input, Some(&message), Some((done, total)));
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -370,14 +418,19 @@ pub async fn download_model(
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if model == "pyannote-community" {
-        return community_assets::ensure(
+        let mut emitter = ModelProgressEmitter::new(&app, "model-library", None, "downloading_speaker_model", "Скачивание модели диаризации");
+        community_assets::ensure(
             &directory.join("pyannote-community"),
             &job.guard.cancelled,
-            || {},
+            |progress| emitter.emit(progress),
         )
-        .await;
+        .await?;
+        emit_progress(&app, "model-library", "completed", Some(100.0), None, Some("Модель готова"));
+        return Ok(());
     }
-    job.prepare(&app, &model).await
+    job.prepare(&app, &model).await?;
+    emit_progress(&app, "model-library", "completed", Some(100.0), None, Some("Модель готова"));
+    Ok(())
 }
 
 #[tauri::command]
@@ -401,6 +454,54 @@ pub async fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
     result.push(ModelInfo { id: TINYASR_ID, label: "TinyASR (RU / EN / UK, CPU INT4)",
         installed: asr_tinyasr_assets::installed_hint(&tinyasr_dir(&app)?) });
     Ok(result)
+}
+
+// gigastt-core 2.22 owns the download, checksum and cleanup, but only reports
+// progress to stderr. Count its staged files and newly published parts without
+// touching other processes' downloads or guessing a Content-Length.
+fn core_download_bytes(dir: &Path, missing: &[&str], suffix: &str) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries.flatten().filter_map(|entry| {
+        let name = entry.file_name();
+        let name = name.to_str()?;
+        let base = match name.rsplit_once(suffix) {
+            Some((base, stamp)) if stamp.parse::<u128>().is_ok() => base,
+            _ => name,
+        };
+        if !missing.contains(&base) { return None; }
+        let meta = entry.metadata().ok()?;
+        meta.is_file().then_some(meta.len())
+    }).sum()
+}
+
+async fn prepare_core(app: &AppHandle, job_id: &str, variant: ModelVariant, directory: &str, cancelled: &AtomicBool) -> Result<(), String> {
+    check_cancelled(cancelled)?;
+    let dir = Path::new(directory);
+    if model::is_usable_present(variant, dir) { return Ok(()); }
+    let mut missing = variant.prequantized_files();
+    missing.retain(|name| !dir.join(name).exists());
+    let suffix = format!(".partial.{}.", std::process::id());
+    let started = std::time::Instant::now();
+    emit_progress(app, job_id, "downloading_model", None, None, Some("Скачивание модели"));
+    let download = model::ensure_model_variant(Some(variant), directory);
+    tokio::pin!(download);
+    let mut cancel = tokio::time::interval(Duration::from_millis(250));
+    let mut refresh = tokio::time::interval(Duration::from_secs(1));
+    refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            result = &mut download => {
+                result.map_err(|err| format!("Не удалось подготовить модель: {err:#}"))?;
+                return check_cancelled(cancelled);
+            }
+            _ = cancel.tick() => check_cancelled(cancelled)?,
+            _ = refresh.tick() => {
+                let bytes = core_download_bytes(dir, &missing, &suffix);
+                let message = format!("Скачивание модели: {:.1} МиБ · {} с", bytes as f64 / 1_048_576.0, started.elapsed().as_secs());
+                emit_progress_bytes(app, job_id, "downloading_model", None, None, Some(&message), Some((bytes, 0)));
+            }
+        }
+    }
 }
 
 fn validate_job_id(id: &str) -> Result<(), String> {
@@ -554,52 +655,40 @@ pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: Job
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     if request.diarization && request.diarization_model.is_community() {
         emit_progress(&app, &request.job_id, "preparing", None, None, Some("Проверка локальных файлов Community-1"));
-        community_assets::ensure(&community_dir, &cancelled, || {
-            emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Подготовка скачивания Community-1; требуется интернет"));
-        }).await?;
+        let mut emitter = ModelProgressEmitter::new(&app, &request.job_id, None, "downloading_speaker_model", "Скачивание модели диаризации");
+        community_assets::ensure(&community_dir, &cancelled, |progress| emitter.emit(progress)).await?;
         check_cancelled(&cancelled)?;
     }
 
     let bundle: Option<PathBuf> = match request.variant {
         SelectedModel::Core(variant) => {
-            if !model::is_usable_present(variant, Path::new(&model_dir)) {
-                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Файлы модели найдены не полностью; возможно скачивание из интернета"));
-            }
-            let download = model::ensure_model_variant(Some(variant), &model_dir);
-            tokio::pin!(download);
-            loop {
-                tokio::select! {
-                    result = &mut download => {
-                        result.map_err(|err| format!("Не удалось подготовить модель: {err:#}"))?;
-                        break;
-                    }
-                    _ = tokio::time::sleep(Duration::from_millis(250)) => check_cancelled(&cancelled)?,
-                }
-            }
+            prepare_core(&app, &request.job_id, variant, &model_dir, &cancelled).await?;
             None
         }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         SelectedModel::TinyAsr => {
-            Some(asr_tinyasr_assets::ensure(&tinyasr_dir(&app)?, &cancelled, || {
-                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Загрузка TinyASR / TinyLID"));
-            }).await?)
+            let mut emitter = ModelProgressEmitter::new(&app, &request.job_id, None, "downloading_model", "Скачивание модели");
+            Some(asr_tinyasr_assets::ensure(&tinyasr_dir(&app)?, &cancelled, |progress| emitter.emit(progress)).await?)
         }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         SelectedModel::Zapformer(model) => {
             emit_progress(&app, &request.job_id, "preparing", None, None, Some("Проверка файлов модели на диске"));
-            Some(asr_zapformer_assets::ensure(Path::new(&model_dir), model, &cancelled, || {
-                emit_progress(&app, &request.job_id, "downloading_model", None, None, Some("Подготовка скачивания модели; требуется интернет"));
-            }).await?)
+            let mut emitter = ModelProgressEmitter::new(&app, &request.job_id, None, "downloading_model", "Скачивание модели");
+            Some(asr_zapformer_assets::ensure(Path::new(&model_dir), model, &cancelled, |progress| emitter.emit(progress)).await?)
         }
     };
     if request.diarization && !request.diarization_model.is_community() {
         check_cancelled(&cancelled)?;
-        let on_download = || emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Загрузка модели распознавания говорящих"));
         #[cfg(any(target_os = "linux", target_os = "windows"))]
-        let download = long_diarization::ensure_speaker_model(Path::new(&model_dir), &cancelled, on_download);
+        let download = {
+            let mut emitter = ModelProgressEmitter::new(&app, &request.job_id, None, "downloading_speaker_model", "Скачивание модели диаризации");
+            long_diarization::ensure_speaker_model(Path::new(&model_dir), &cancelled, move |progress| emitter.emit(progress))
+        };
         #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let download = {
-            if !Path::new(&model_dir).join(model::SPEAKER_MODEL_FILE).is_file() { on_download(); }
+            if !Path::new(&model_dir).join(model::SPEAKER_MODEL_FILE).is_file() {
+                emit_progress(&app, &request.job_id, "downloading_speaker_model", None, None, Some("Загрузка модели распознавания говорящих"));
+            }
             model::ensure_speaker_model(&model_dir)
         };
         tokio::pin!(download);
@@ -679,6 +768,7 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
     } else { None };
     check_cancelled(cancelled)?;
     let mut files = Vec::with_capacity(request.inputs.len());
+    let mut pending = Vec::with_capacity(request.inputs.len());
     for (index, input) in request.inputs.iter().enumerate() {
         check_cancelled(cancelled)?;
         let duration = audio::probe_duration_file(input).ok().flatten().filter(|d| d.is_finite() && *d > 0.0);
@@ -794,6 +884,26 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
             }
         }
         let processed = processed.ok_or_else(|| "Не получен результат распознавания".to_string())?;
+        let file_id = format!("{}-{index}", request.job_id);
+        let duration_ms = timing_duration_ms(&processed, duration);
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let languages: Vec<crate::transcript::LanguageRange> = language_segments
+            .as_ref()
+            .map(|segments| segments.iter().map(|segment| crate::transcript::LanguageRange {
+                start_ms: crate::transcript::seconds_to_ms(segment.start),
+                end_ms: crate::transcript::seconds_to_ms(segment.end),
+                code: segment.language.to_owned(),
+            }).collect())
+            .unwrap_or_default();
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let languages: Vec<crate::transcript::LanguageRange> = Vec::new();
+        pending.push(crate::transcript::ResultSource {
+            file_id: file_id.clone(),
+            path: PathBuf::from(input),
+            duration_ms,
+            segments: timing_segments(&processed, duration_ms),
+            languages,
+        });
         let saving_percent = match &processed {
             ProcessedFile::Regular { .. } => Some((index + 1) as f64 / request.inputs.len() as f64 * 100.0),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -836,13 +946,112 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             ProcessedFile::Long(result) => (result.transcript, Some(ResultSegments::Long(result.segments))),
         };
-        files.push(FileResult { input_path: input.clone(), transcript, outputs, segments,
+        files.push(FileResult { input_path: input.clone(), file_id: Some(file_id), transcript, outputs, segments,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             language_segments,
         });
     }
+    crate::transcript::register_batch(pending);
     emit_progress(app, &request.job_id, "completed", Some(100.0), None, Some("Распознавание завершено"));
     Ok(JobResult { files })
+}
+
+fn timing_duration_ms(processed: &ProcessedFile, fallback_seconds: Option<f64>) -> u64 {
+    let seconds = match processed {
+        ProcessedFile::Regular { transcription, .. } => transcription.duration_s,
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        ProcessedFile::Long(result) => result.transcription.duration_s,
+    };
+    let seconds = if seconds.is_finite() && seconds > 0.0 {
+        seconds
+    } else {
+        fallback_seconds.filter(|value| value.is_finite() && *value > 0.0).unwrap_or(0.0)
+    };
+    crate::transcript::seconds_to_ms(seconds)
+}
+
+fn timing_segments(processed: &ProcessedFile, duration_ms: u64) -> Vec<crate::transcript::SegmentSource> {
+    use crate::transcript::{seconds_to_ms, SegmentSource};
+    let mut sources = Vec::new();
+    match processed {
+        ProcessedFile::Regular { transcription, segments, .. } => {
+            if let Some(segments) = segments {
+                for segment in segments {
+                    let speaker = match segment.speaker {
+                        Some(number) => format!("SPEAKER_{number}"),
+                        None => "SPEAKER_UNKNOWN".to_owned(),
+                    };
+                    sources.push(SegmentSource {
+                        text: segment.text.clone(),
+                        start_ms: seconds_to_ms(segment.start),
+                        end_ms: seconds_to_ms(segment.end),
+                        speaker: Some(speaker),
+                        words: segment.words.clone(),
+                    });
+                }
+            } else {
+                for segment in export::to_transcript_segments(&transcription.words) {
+                    sources.push(SegmentSource {
+                        text: segment.text,
+                        start_ms: seconds_to_ms(segment.start),
+                        end_ms: seconds_to_ms(segment.end),
+                        speaker: None,
+                        words: segment.words,
+                    });
+                }
+            }
+            if sources.is_empty() && !transcription.text.is_empty() {
+                sources.push(SegmentSource {
+                    text: transcription.text.clone(),
+                    start_ms: 0,
+                    end_ms: duration_ms,
+                    speaker: None,
+                    words: Vec::new(),
+                });
+            }
+        }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        ProcessedFile::Long(result) => {
+            for tagged in &result.segments {
+                let speaker = match tagged.speaker_status {
+                    long_diarization::SpeakerStatus::Known(number) => format!("SPEAKER_{number}"),
+                    long_diarization::SpeakerStatus::Unknown => "SPEAKER_UNKNOWN".to_owned(),
+                    long_diarization::SpeakerStatus::Overlap => "SPEAKER_OVERLAP".to_owned(),
+                };
+                sources.push(SegmentSource {
+                    text: tagged.segment.text.clone(),
+                    start_ms: seconds_to_ms(tagged.segment.start),
+                    end_ms: seconds_to_ms(tagged.segment.end),
+                    speaker: Some(speaker),
+                    words: tagged.segment.words.clone(),
+                });
+            }
+            if sources.is_empty() && !result.transcription.text.is_empty() {
+                sources.push(SegmentSource {
+                    text: result.transcription.text.clone(),
+                    start_ms: 0,
+                    end_ms: duration_ms,
+                    speaker: None,
+                    words: Vec::new(),
+                });
+            }
+        }
+    }
+    sources
+}
+
+pub(crate) fn register_live_recording(
+    file_id: String,
+    path: String,
+    duration_ms: u64,
+    text: String,
+    words: Vec<WordInfo>,
+) -> Result<(), String> {
+    crate::transcript::register_live(file_id, PathBuf::from(path), duration_ms, text, words)
+}
+
+pub(crate) fn unregister_recording(file_id: &str) -> bool {
+    crate::transcript::remove(file_id)
 }
 
 fn format_transcription_error(input: &str, diarization: bool, error: GigasttError) -> String {
@@ -944,6 +1153,18 @@ fn save_output(directory: &Path, input: &Path, format: ExportFormat, bytes: &[u8
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn core_download_counts_only_missing_parts_owned_by_this_process() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["encoder.partial.12.37", "encoder.partial.123.37", "vocab", "cached", "other.partial.12.37"] {
+            std::fs::write(dir.path().join(name), b"abc").unwrap();
+        }
+        let count = || core_download_bytes(dir.path(), &["encoder", "vocab"], ".partial.12.");
+        assert_eq!(count(), 6);
+        std::fs::rename(dir.path().join("encoder.partial.12.37"), dir.path().join("encoder")).unwrap();
+        assert_eq!(count(), 6);
+    }
 
     #[test]
     fn saves_without_overwriting_existing_outputs() {
@@ -1155,5 +1376,167 @@ mod tests {
         assert!(begin_job(&state, "two").is_err());
         drop(guard);
         assert!(begin_job(&state, "two").is_ok());
+    }
+
+    fn sample_words() -> Vec<WordInfo> {
+        vec![
+            WordInfo::new("Да,", 0.3, 0.51, 0.9, None),
+            WordInfo::new("да,", 0.95, 1.15, 0.9, None),
+            WordInfo::new("в", 2.1, 2.2, 0.9, None),
+            WordInfo::new("пять", 2.2, 2.5, 0.9, None),
+        ]
+    }
+
+    fn result_without_diarization() -> ProcessedFile {
+        ProcessedFile::Regular {
+            transcription: TranscribeResult {
+                text: "Да, да, в пять".into(),
+                words: sample_words(),
+                duration_s: 2.55,
+                confidence: None,
+            },
+            segments: None,
+            diarized_text: None,
+        }
+    }
+
+    #[test]
+    fn timing_segments_cover_regular_result_without_diarization() {
+        let processed = result_without_diarization();
+        let duration_ms = timing_duration_ms(&processed, None);
+        assert_eq!(duration_ms, 2550);
+        let sources = timing_segments(&processed, duration_ms);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].text, "Да, да,");
+        assert_eq!((sources[0].start_ms, sources[0].end_ms), (300, 1150));
+        assert!(sources[0].speaker.is_none());
+        assert_eq!(sources[0].words.len(), 2);
+        assert_eq!(sources[1].text, "в пять");
+        assert_eq!((sources[1].start_ms, sources[1].end_ms), (2100, 2500));
+        assert!(sources[1].speaker.is_none());
+
+        let _guard = crate::transcript::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::transcript::register_batch(vec![crate::transcript::ResultSource {
+            file_id: "timing-regular".into(),
+            path: PathBuf::from("/tmp/regular.wav"),
+            duration_ms,
+            segments: sources,
+            languages: Vec::new(),
+        }]);
+        let page = crate::transcript::get_transcript_page("timing-regular".into(), None, None).unwrap();
+        assert!(page.available);
+        assert_eq!(page.total, 2);
+        assert_eq!(page.duration_ms, 2550);
+        assert_eq!(page.segments[0].id, 0);
+        assert_eq!(page.segments[1].id, 1);
+        assert_eq!((page.segments[0].words[0].from_utf16, page.segments[0].words[0].to_utf16), (0, 3));
+        assert_eq!(page.segments[0].words[1].start_ms, 950);
+        assert_eq!(page.segments[1].words[1].to_utf16, 6);
+        crate::transcript::remove("timing-regular");
+    }
+
+    #[test]
+    fn timing_segments_keep_diarized_speakers_even_when_unknown() {
+        let words = vec![
+            WordInfo::new("before", 0.0, 0.5, 0.9, Some(0)),
+            WordInfo::new("unknown", 1.0, 1.5, 0.9, None),
+        ];
+        let segments = export::to_transcript_segments(&words);
+        let processed = ProcessedFile::Regular {
+            transcription: TranscribeResult { text: "before unknown".into(), words, duration_s: 2.0, confidence: None },
+            segments: Some(segments),
+            diarized_text: Some("diarized".into()),
+        };
+        let sources = timing_segments(&processed, 2000);
+        assert_eq!(sources.len(), 2);
+        assert_eq!(sources[0].speaker.as_deref(), Some("SPEAKER_0"));
+        assert_eq!(sources[1].speaker.as_deref(), Some("SPEAKER_UNKNOWN"));
+        assert_eq!(sources[0].words.len(), 1);
+        assert_eq!(sources[1].start_ms, 1000);
+    }
+
+    #[test]
+    fn timing_segments_fall_back_to_text_without_words() {
+        let processed = ProcessedFile::Regular {
+            transcription: TranscribeResult { text: "только текст".into(), words: Vec::new(), duration_s: 3.0, confidence: None },
+            segments: None,
+            diarized_text: None,
+        };
+        let sources = timing_segments(&processed, 3000);
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].text, "только текст");
+        assert_eq!((sources[0].start_ms, sources[0].end_ms), (0, 3000));
+        assert!(sources[0].words.is_empty());
+        assert_eq!(timing_duration_ms(&processed, Some(4.5)), 3000);
+    }
+
+    #[test]
+    fn timing_duration_falls_back_to_probed_seconds() {
+        let mut processed = result_without_diarization();
+        if let ProcessedFile::Regular { transcription, .. } = &mut processed {
+            transcription.duration_s = 0.0;
+        }
+        assert_eq!(timing_duration_ms(&processed, Some(4.5)), 4500);
+        assert_eq!(timing_duration_ms(&processed, None), 0);
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[test]
+    fn timing_segments_cover_long_diarized_segments_with_all_statuses() {
+        let words = vec![
+            WordInfo::new("known", 1801.0, 1802.0, 0.9, None),
+            WordInfo::new("unknown", 1802.0, 1803.0, 0.9, None),
+            WordInfo::new("overlap", 1803.0, 1804.0, 0.9, None),
+        ];
+        let segments = vec![
+            long_diarization::TaggedSegment {
+                segment: Segment { start: 1801.0, end: 1802.0, text: "known".into(), words: vec![words[0].clone()], speaker: Some(7) },
+                speaker_status: long_diarization::SpeakerStatus::Known(7),
+            },
+            long_diarization::TaggedSegment {
+                segment: Segment { start: 1802.0, end: 1803.0, text: "unknown".into(), words: vec![words[1].clone()], speaker: None },
+                speaker_status: long_diarization::SpeakerStatus::Unknown,
+            },
+            long_diarization::TaggedSegment {
+                segment: Segment { start: 1803.0, end: 1804.0, text: "overlap".into(), words: vec![words[2].clone()], speaker: Some(7) },
+                speaker_status: long_diarization::SpeakerStatus::Overlap,
+            },
+        ];
+        let processed = ProcessedFile::Long(long_diarization::LongResult {
+            transcription: TranscribeResult { text: "known unknown overlap".into(), words, duration_s: 1804.0, confidence: None },
+            segments,
+            transcript: "long".into(),
+            statuses: vec![
+                long_diarization::SpeakerStatus::Known(7),
+                long_diarization::SpeakerStatus::Unknown,
+                long_diarization::SpeakerStatus::Overlap,
+            ],
+        });
+        let duration_ms = timing_duration_ms(&processed, None);
+        assert_eq!(duration_ms, 1_804_000);
+        let sources = timing_segments(&processed, duration_ms);
+        assert_eq!(sources.len(), 3);
+        assert_eq!(sources[0].speaker.as_deref(), Some("SPEAKER_7"));
+        assert_eq!(sources[1].speaker.as_deref(), Some("SPEAKER_UNKNOWN"));
+        assert_eq!(sources[2].speaker.as_deref(), Some("SPEAKER_OVERLAP"));
+        assert_eq!((sources[0].start_ms, sources[0].end_ms), (1_801_000, 1_802_000));
+        assert_eq!(sources[2].words.len(), 1);
+    }
+
+    #[test]
+    fn live_registration_is_visible_to_pages_and_removable() {
+        let _guard = crate::transcript::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let words = vec![WordInfo::new("Да,", 0.3, 0.51, 0.9, None), WordInfo::new("да,", 0.95, 1.15, 0.9, None)];
+        register_live_recording("live-asr".into(), "/tmp/live-asr.wav".into(), 2000, "Да, да,".into(), words).unwrap();
+        let source = crate::transcript::source("live-asr").unwrap();
+        assert_eq!(source.path, PathBuf::from("/tmp/live-asr.wav"));
+        assert_eq!(source.duration_ms, 2000);
+        let page = crate::transcript::get_transcript_page("live-asr".into(), None, None).unwrap();
+        assert!(page.available);
+        assert_eq!(page.segments[0].words.len(), 2);
+        assert_eq!(page.segments[0].end_ms, 1150);
+        assert!(unregister_recording("live-asr"));
+        assert!(!unregister_recording("live-asr"));
+        assert!(crate::transcript::get_transcript_page("live-asr".into(), None, None).is_err());
     }
 }

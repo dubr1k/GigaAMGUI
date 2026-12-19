@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::time::Duration;
@@ -13,7 +14,8 @@ const TOO_LARGE: &str = "Схема OpenAPI превышает 4 МиБ.";
 const INVALID_JSON: &str = "Локальный API вернул некорректный JSON.";
 const INVALID_SCHEMA: &str = "Ответ локального API не является схемой OpenAPI.";
 const SAVE_FAILED: &str = "Не удалось сохранить файл. Проверьте права доступа и свободное место.";
-const FILE_EXISTS: &str = "Файл уже существует. Выберите новое имя, чтобы не перезаписать его.";
+#[cfg(test)]
+use crate::save_copy::FILE_EXISTS;
 
 // Only successfully validated responses can reach the file-writing function.
 struct OpenApiSchema(String);
@@ -86,21 +88,7 @@ async fn read_schema_response(mut response: Response) -> Result<OpenApiSchema, S
 }
 
 fn save_schema(path: &Path, schema: &OpenApiSchema) -> Result<(), String> {
-    if !path.is_absolute() || path.file_name().is_none() {
-        return Err("Не удалось использовать выбранный путь для сохранения.".into());
-    }
-    let parent = path.parent().ok_or_else(|| "Не удалось использовать выбранный путь для сохранения.".to_string())?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|_| SAVE_FAILED.to_string())?;
-    temporary.write_all(schema.0.as_bytes()).map_err(|_| SAVE_FAILED.to_string())?;
-    temporary.flush().map_err(|_| SAVE_FAILED.to_string())?;
-    temporary.persist_noclobber(path).map_err(|error| {
-        if error.error.kind() == ErrorKind::AlreadyExists {
-            FILE_EXISTS.to_string()
-        } else {
-            SAVE_FAILED.to_string()
-        }
-    })?;
-    Ok(())
+    crate::save_copy::write_new(path, schema.0.as_bytes())
 }
 
 /// Fetches the separately started Python API's schema, then lets the user save it.

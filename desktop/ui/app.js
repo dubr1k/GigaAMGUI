@@ -1,9 +1,18 @@
 import { setupHistory } from "./history.js";
 import { setupApiDocumentation } from "./api-docs.js";
 import { setupUpdates } from "./updates.js";
+import { setupProcessingLog } from "./processing-log.js";
+import { setupTranscript } from "./transcript.js";
 import { setupModelLibrary } from "./model-library.js";
 import { setupModelSelectors } from "./model-cache.js";
 import { setupDiarizationControls } from "./diarization-models.js";
+import {
+  DEFAULT_TRANSCRIPT_SCALE,
+  normalizeTranscriptScale,
+  renderTranscriptParagraphs,
+  appendTranscriptText,
+  setupReading,
+} from "./reading.js";
 
 const defaults = {
   language: "ru",
@@ -22,6 +31,7 @@ const defaults = {
   outputPath: "Выберите после подключения worker",
   liquidGlass: true,
   animations: true,
+  transcript_scale_percent: DEFAULT_TRANSCRIPT_SCALE,
 };
 
 const storageKey = "gigaam-desktop-settings-v1";
@@ -59,6 +69,8 @@ let toastTimer;
 let activeJob = null;
 let activeJobCancelRequested = false;
 let currentTranscript = "";
+let reading = null;
+let transcript = null;
 
 function desktop() {
   if (!window.__TAURI__) throw new Error("Эта функция доступна только в настольном приложении.");
@@ -71,6 +83,7 @@ function loadSettings() {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     const restored = { ...defaults, ...(saved && typeof saved === "object" ? saved : {}) };
     restored.hfToken = "";
+    restored.transcript_scale_percent = normalizeTranscriptScale(restored.transcript_scale_percent);
     return restored;
   } catch {
     return { ...defaults };
@@ -93,12 +106,16 @@ function applySettings() {
   document.documentElement.dataset.theme = activeTheme();
   document.documentElement.dataset.reducedGlass = String(!settings.liquidGlass);
   document.documentElement.dataset.animations = String(Boolean(settings.animations));
+  const scale = normalizeTranscriptScale(settings.transcript_scale_percent);
+  settings.transcript_scale_percent = scale;
+  document.documentElement.style.setProperty("--transcript-scale", String(scale / 100));
+  document.documentElement.dataset.transcriptScale = String(scale);
 
   document.querySelectorAll("[data-setting]").forEach((control) => {
     const key = control.dataset.setting;
     if (!(key in settings)) return;
     if (control.type === "checkbox") control.checked = Boolean(settings[key]);
-    else control.value = settings[key];
+    else control.value = String(settings[key]);
   });
 }
 
@@ -112,6 +129,7 @@ function showToast(message) {
 
 function showPage(pageId) {
   if (!pages.has(pageId)) return;
+  reading?.closePopovers();
   document.querySelector("#toast").classList.remove("visible");
   document.querySelectorAll(".page").forEach((page) => {
     const isActive = page.dataset.page === pageId;
@@ -134,6 +152,17 @@ function renderSelectedFiles() {
   document.querySelector("#import-media-link").disabled = busy;
   document.querySelector("#media-link").disabled = busy;
   document.querySelector("#start-processing").disabled = busy;
+
+  const keepRow = document.querySelector("#keep-imported-audio-row");
+  const keepInput = document.querySelector("#keep-imported-audio");
+  if (keepRow) {
+    const importedQueued = selectedFiles.some((path) => importedFiles.has(path));
+    keepRow.hidden = !importedQueued;
+    if (keepInput) {
+      keepInput.disabled = busy;
+      if (!importedQueued) keepInput.checked = false;
+    }
+  }
 
   if (!selectedFiles.length) {
     container.className = "empty-state compact";
@@ -230,17 +259,22 @@ function setupNavigation() {
 function renderResult(result) {
   currentTranscript = result.files.map((file) => file.transcript).join("\n\n");
   const content = document.querySelector("#result-content");
-  content.className = "";
-  const text = document.createElement("pre");
-  text.className = "transcript-text";
-  text.textContent = currentTranscript;
-  const files = document.createElement("ul");
-  for (const file of result.files) for (const item of file.outputs) {
-    const row = document.createElement("li");
-    row.textContent = item.path;
-    files.append(row);
+  if (transcript) {
+    void transcript.openResult(result);
+  } else {
+    content.className = "result-body transcript-scroll";
+    const text = document.createElement("pre");
+    text.className = "transcript-text";
+    renderTranscriptParagraphs(text, currentTranscript, document);
+    const files = document.createElement("ul");
+    files.className = "result-output-list";
+    for (const file of result.files) for (const item of file.outputs) {
+      const row = document.createElement("li");
+      row.textContent = item.path;
+      files.append(row);
+    }
+    content.replaceChildren(text, files);
   }
-  content.replaceChildren(text, files);
   const speakerKinds = new Set();
   for (const file of result.files) for (const segment of file.segments ?? []) {
     if (["known", "unknown", "overlap"].includes(segment.speaker_status)) speakerKinds.add(segment.speaker_status);
@@ -258,7 +292,10 @@ function renderResult(result) {
     languageLegend.textContent = languages.size ? `Языки распознанных фрагментов TinyASR: ${[...languages].map(code => code.toUpperCase()).join(", ")}` : "";
     languageLegend.hidden = !languages.size;
   }
-  document.querySelector("#result-status").textContent = `Обработано файлов: ${result.files.length}`;
+  const metaFooter = document.querySelector("#result-meta-footer");
+  if (metaFooter) metaFooter.hidden = speakerLegend.hidden && (!languageLegend || languageLegend.hidden);
+  reading?.updateResultDetails(result);
+  if (!reading) document.querySelector("#result-status").textContent = `Обработано файлов: ${result.files.length}`;
   document.querySelector("#copy-result").disabled = !currentTranscript;
   document.querySelector("#result-to-llm").disabled = !currentTranscript;
 }
@@ -434,12 +471,14 @@ function setupProcessing() {
     }
     const diarizationEnabled = diarization.checked;
     const diarizationModelId = diarizationModel.value;
+    const keepImportedAudio = Boolean(document.querySelector("#keep-imported-audio")?.checked);
     const jobId = crypto.randomUUID();
     activeJob = jobId;
     renderSelectedFiles();
     start.disabled = true;
     cancel.disabled = true;
     status.textContent = "Подготовка…";
+    processingLog.start();
     renderProgress(null);
     let unlisten;
     let completed = false;
@@ -454,6 +493,7 @@ function setupProcessing() {
           void library.refresh();
         }
         status.textContent = payload.message || payload.stage;
+        processingLog.update(payload, payload.input_path ? selectedFiles.indexOf(payload.input_path) + 1 : 0);
         const pendingCompletion = payload.stage !== "completed" && Number.isFinite(payload.percent) && payload.percent >= 100;
         renderProgress(pendingCompletion ? null : payload.percent);
       });
@@ -464,6 +504,7 @@ function setupProcessing() {
         ...(document.querySelector("#asr-model").value === "tinyasr-en-ru-uk" ? { language: document.querySelector("#asr-language").value } : {}),
         ...(diarizationEnabled ? { diarization_model: diarizationModelId } : {}),
       } });
+      processingLog.update({ stage: "completed", percent: 100 });
       history.complete(jobId, result);
       renderResult(result);
       renderProgress(100);
@@ -471,6 +512,7 @@ function setupProcessing() {
       showPage("result");
       completed = true;
     } catch (error) {
+      processingLog.update({ stage: activeJobCancelRequested ? "cancelled" : "failed" });
       history.fail(jobId, error, { cancelRequested: activeJobCancelRequested });
       renderProgress(null);
       let message = String(error);
@@ -478,13 +520,25 @@ function setupProcessing() {
       status.textContent = message;
       showToast(message);
     } finally {
+      processingLog.finish();
       if (unlisten) unlisten();
       cancel.disabled = true;
       if (completed) {
         const consumed = selectedFiles.filter((path) => importedFiles.has(path));
-        const errors = await releaseImported(consumed);
-        selectedFiles = selectedFiles.filter((path) => !consumed.includes(path) || importedFiles.has(path));
-        if (consumed.length && !errors.length) linkStatus.textContent = "Временные загруженные файлы удалены после обработки.";
+        const kept = [];
+        if (keepImportedAudio) {
+          for (const path of consumed) {
+            try {
+              await desktop().core.invoke("retain_media_import", { path });
+              kept.push(path);
+            } catch { /* fall back to the normal temporary-file cleanup */ }
+          }
+        }
+        const errors = await releaseImported(consumed.filter((path) => !kept.includes(path)));
+        // A failed release stays in the queue so the user can retry cleanup.
+        selectedFiles = selectedFiles.filter((path) => !consumed.includes(path) || (importedFiles.has(path) && !kept.includes(path)));
+        if (kept.length) linkStatus.textContent = "Звук временного импорта доступен до закрытия результата.";
+        else if (consumed.length && !errors.length) linkStatus.textContent = "Временные загруженные файлы удалены после обработки.";
         if (errors.length) showToast(errors[0]);
       }
       activeJob = null;
@@ -512,8 +566,10 @@ function setupLive() {
   const partial = document.querySelector("#live-partial");
   let session = null;
   let unlisten = null;
+  let finalSeen = false;
 
   function finish(message) {
+    finalSeen = true;
     status.textContent = message;
     partial.textContent = "";
     start.disabled = false;
@@ -529,10 +585,12 @@ function setupLive() {
     if (session) return;
     const sessionId = crypto.randomUUID();
     session = sessionId;
+    finalSeen = false;
+    transcript?.closeLive();
     start.disabled = true;
     stop.disabled = false;
     cancel.disabled = false;
-    text.textContent = "";
+    renderTranscriptParagraphs(text, "", document);
     recordingPath.textContent = "";
     partial.textContent = "";
     document.querySelector("#live-copy").disabled = true;
@@ -541,12 +599,13 @@ function setupLive() {
     try {
       const tauri = desktop();
       unlisten = await tauri.event.listen("live-event", ({ payload }) => {
-        if (payload.session_id !== sessionId) return;
+        if (payload.session_id !== sessionId || finalSeen) return;
         if (payload.kind === "transcript") {
-          text.textContent += (text.textContent ? "\n" : "") + (payload.text || "");
+          const piece = (text.textContent ? "\n" : "") + (payload.text || "");
+          appendTranscriptText(text, piece, document);
           partial.textContent = "";
         } else if (payload.kind === "transcript_delta") {
-          text.textContent += payload.text || "";
+          appendTranscriptText(text, payload.text || "", document);
           partial.textContent = "";
           if (payload.language_segments?.length) {
             const languages = [...new Set(payload.language_segments.map(segment => segment.language.toUpperCase()))];
@@ -556,8 +615,20 @@ function setupLive() {
           partial.textContent = payload.text || "";
         } else if (["stopped", "cancelled", "failed"].includes(payload.kind)) {
           if (payload.recording_path) recordingPath.textContent = `${payload.recording_complete ? "Запись" : "Частичная или повреждённая запись"}: ${payload.recording_path}`;
-          if (typeof payload.text === "string") text.textContent = payload.text;
+          if (typeof payload.text === "string") renderTranscriptParagraphs(text, payload.text, document);
           finish(payload.message || (payload.kind === "stopped" ? "Завершено" : payload.kind === "cancelled" ? "Отменено" : "Ошибка захвата"));
+          if (payload.kind === "stopped" && typeof payload.file_id === "string" && payload.file_id && payload.recording_complete !== false) {
+            void transcript?.openLiveFinal({
+              fileId: payload.file_id,
+              text: text.textContent,
+              words: payload.words,
+              durationMs: 0,
+            });
+          } else if (payload.kind === "stopped") {
+            transcript?.liveAudioUnavailable();
+          } else {
+            transcript?.closeLive();
+          }
         } else {
           status.textContent = payload.message || payload.kind;
         }
@@ -715,6 +786,10 @@ function setupSettings() {
   document.querySelectorAll("[data-setting]").forEach((control) => {
     const update = () => {
       const key = control.dataset.setting;
+      if (key === "transcript_scale_percent" && reading) {
+        reading.setScale(Number(control.value));
+        return;
+      }
       settings[key] = control.type === "checkbox" ? control.checked : control.value;
       applySettings();
       saveSettings(key === "hfToken" ? "HF Token используется только до закрытия окна и не сохраняется." : undefined);
@@ -739,7 +814,35 @@ function setupSettings() {
 
 
 applySettings();
-const history = setupHistory({ showToast, onOpenResult: (result) => { renderResult(result); showPage("result"); } });
+const processingLog = setupProcessingLog(document, copyText);
+const libraryLog = setupProcessingLog(document, copyText, true);
+reading = setupReading({
+  document,
+  window,
+  settings,
+  saveSettings,
+  onLanguageChange: (nextLanguage) => {
+    settings.language = nextLanguage;
+    processingLog.localize();
+    libraryLog.localize();
+    transcript?.localize?.();
+    saveSettings();
+  },
+});
+processingLog.localize();
+libraryLog.localize();
+transcript = setupTranscript({
+  document,
+  window,
+  invoke: window.__TAURI__ ? (command, args) => desktop().core.invoke(command, args) : null,
+  listen: window.__TAURI__ ? (event, handler) => window.__TAURI__.event.listen(event, handler) : null,
+  showToast,
+});
+const history = setupHistory({
+  showToast,
+  onOpenResult: (result) => { renderResult(result); showPage("result"); },
+  onEvict: (results) => transcript?.discardResults(results),
+});
 const modelSelectors = setupModelSelectors({
   document,
   invoke: window.__TAURI__ ? (command) => desktop().core.invoke(command) : null,
@@ -747,6 +850,8 @@ const modelSelectors = setupModelSelectors({
 });
 const library = setupModelLibrary({
   document, showToast, invoke: window.__TAURI__?.core.invoke, refresh: modelSelectors.refresh,
+  listen: window.__TAURI__?.event.listen,
+  logs: libraryLog,
 });
 void library.refresh();
 setupNavigation();

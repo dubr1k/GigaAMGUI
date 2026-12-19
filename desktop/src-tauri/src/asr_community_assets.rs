@@ -16,6 +16,8 @@ use reqwest::{redirect::Policy, Client};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
+use crate::asr::ModelProgress;
+
 const DISK_RESERVE: u64 = 512 * 1024 * 1024;
 
 struct Asset<'a> {
@@ -57,7 +59,13 @@ fn check_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
     if cancelled.load(Ordering::Acquire) { Err("Задание отменено".into()) } else { Ok(()) }
 }
 
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+
 fn client() -> Result<Client, String> {
+    client_with_read_timeout(READ_TIMEOUT)
+}
+
+fn client_with_read_timeout(read_timeout: Duration) -> Result<Client, String> {
     let redirects = Policy::custom(|attempt| {
         let url = attempt.url();
         if attempt.previous().len() < 5 && url.scheme() == "https"
@@ -71,7 +79,7 @@ fn client() -> Result<Client, String> {
         }
     });
     Client::builder().https_only(true).redirect(redirects)
-        .connect_timeout(Duration::from_secs(20)).timeout(Duration::from_secs(3600))
+        .connect_timeout(Duration::from_secs(20)).read_timeout(read_timeout)
         .build().map_err(|_| "Не удалось создать клиент загрузки Community-1".into())
 }
 
@@ -103,16 +111,17 @@ fn existing_bundle(directory: &Path) -> Result<bool, String> {
 
 /// Never changes a pre-existing bundle. A completed download appears at the
 /// destination in a single no-replace rename; cancellation drops the staging dir.
-pub(super) async fn ensure(directory: &Path, cancelled: &AtomicBool, on_download: impl FnOnce()) -> Result<(), String> {
-    ensure_with(directory, cancelled, &ASSETS, || {
-        on_download();
-        client()
-    }).await
+pub(super) async fn ensure(directory: &Path, cancelled: &AtomicBool, on_progress: impl FnMut(ModelProgress)) -> Result<(), String> {
+    ensure_with(directory, cancelled, &ASSETS, on_progress, client).await
 }
 
-async fn ensure_with<F>(directory: &Path, cancelled: &AtomicBool, assets: &[Asset<'_>], make_client: F) -> Result<(), String>
-where
-    F: FnOnce() -> Result<Client, String>,
+async fn ensure_with(
+    directory: &Path,
+    cancelled: &AtomicBool,
+    assets: &[Asset<'_>],
+    mut on_progress: impl FnMut(ModelProgress),
+    make_client: impl FnOnce() -> Result<Client, String>,
+) -> Result<(), String>
 {
     check_cancelled(cancelled)?;
     if existing_bundle(directory)? {
@@ -132,7 +141,9 @@ where
         .map_err(|error| format!("Не удалось создать временный каталог Community-1: {error}"))?;
 
     let result: Result<bool, String> = async {
-        install(&client, &stage, assets, cancelled).await?;
+        let total = assets.iter().map(|asset| asset.size).sum::<u64>();
+        on_progress(ModelProgress::Download { bytes_done: 0, bytes_total: total });
+        install(&client, &stage, assets, cancelled, &mut on_progress).await?;
         check_cancelled(cancelled)?;
         match publish_noreplace(stage.path(), directory) {
             Ok(()) => Ok(true),
@@ -163,7 +174,15 @@ where
     }
 }
 
-async fn install(client: &Client, stage: &TempDir, assets: &[Asset<'_>], cancelled: &AtomicBool) -> Result<(), String> {
+async fn install(
+    client: &Client,
+    stage: &TempDir,
+    assets: &[Asset<'_>],
+    cancelled: &AtomicBool,
+    on_progress: &mut impl FnMut(ModelProgress),
+) -> Result<(), String> {
+    let total = assets.iter().map(|asset| asset.size).sum::<u64>();
+    let mut completed = 0u64;
     fs::create_dir(stage.path().join("tract"))
         .map_err(|error| format!("Не удалось подготовить каталог Community-1: {error}"))?;
     for asset in assets {
@@ -191,6 +210,7 @@ async fn install(client: &Client, stage: &TempDir, assets: &[Asset<'_>], cancell
             }
             file.write_all(&chunk).map_err(|error| format!("Не удалось сохранить {} для Community-1: {error}", asset.path))?;
             hasher.update(&chunk);
+            on_progress(ModelProgress::Download { bytes_done: completed + received, bytes_total: total });
         }
         check_cancelled(cancelled)?;
         if received != asset.size {
@@ -205,6 +225,7 @@ async fn install(client: &Client, stage: &TempDir, assets: &[Asset<'_>], cancell
             return Err(format!("Не совпадает контрольная сумма Community-1: {}", asset.path));
         }
         file.sync_all().map_err(|error| format!("Не удалось завершить запись {} для Community-1: {error}", asset.path))?;
+        completed += asset.size;
     }
     Ok(())
 }
@@ -328,6 +349,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stalled_read_is_bounded_by_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (release, wait) = std::sync::mpsc::channel();
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let _ = wait.recv_timeout(Duration::from_secs(5));
+            drop(stream);
+        });
+        let client = client_with_read_timeout(Duration::from_millis(100)).unwrap();
+        let result = tokio::time::timeout(Duration::from_secs(3), client.get(format!("https://{address}/model")).send())
+            .await
+            .expect("read timeout did not fire");
+        assert!(result.is_err());
+        release.send(()).unwrap();
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn download_progress_reports_actual_received_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let destination = root.path().join("pyannote-community");
+        let responses = NAMES.iter().zip(BODIES).map(|(name, body)| (*name, 200, body.to_vec())).collect();
+        let (base, server) = server(responses);
+        let urls = urls(&base);
+        let hashes = hashes();
+        let mut events = Vec::new();
+        ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), |progress| events.push(progress), || Ok(Client::new())).await.unwrap();
+        server.join().unwrap();
+        let total: u64 = BODIES.iter().map(|body| body.len() as u64).sum();
+        assert_eq!(events.first(), Some(&ModelProgress::Download { bytes_done: 0, bytes_total: total }));
+        assert_eq!(events.last(), Some(&ModelProgress::Download { bytes_done: total, bytes_total: total }));
+        assert!(events.windows(2).all(|pair| match (pair[0], pair[1]) {
+            (ModelProgress::Download { bytes_done: first, .. }, ModelProgress::Download { bytes_done: second, .. }) => first <= second,
+            _ => false,
+        }));
+    }
+
+    #[tokio::test]
     async fn existing_manual_bundle_is_preserved_without_a_client() {
         let root = tempfile::tempdir().unwrap();
         let destination = root.path().join("pyannote-community");
@@ -336,8 +396,8 @@ mod tests {
             fs::write(destination.join(path), body).unwrap();
         }
         fs::write(destination.join("user-note"), b"keep").unwrap();
-        ensure_with(&destination, &AtomicBool::new(false), &ASSETS, || panic!("existing bundle must not use the network")).await.unwrap();
-        ensure(&destination, &AtomicBool::new(false), || panic!("existing bundle must not signal a download")).await.unwrap();
+        ensure_with(&destination, &AtomicBool::new(false), &ASSETS, |_| {}, || panic!("existing bundle must not use the network")).await.unwrap();
+        ensure(&destination, &AtomicBool::new(false), |_| panic!("existing bundle must not signal a download")).await.unwrap();
         assert_eq!(fs::read(destination.join("user-note")).unwrap(), b"keep");
         assert_eq!(fs::read(destination.join(PATHS[3])).unwrap(), BODIES[3]);
         assert_no_stage(root.path());
@@ -350,7 +410,7 @@ mod tests {
         fs::create_dir(&destination).unwrap();
         fs::write(destination.join("user-note"), b"keep").unwrap();
         fs::write(destination.join("export.json"), b"invalid-manifest").unwrap();
-        let error = ensure_with(&destination, &AtomicBool::new(false), &ASSETS, || panic!("existing directory must not use the network")).await.unwrap_err();
+        let error = ensure_with(&destination, &AtomicBool::new(false), &ASSETS, |_| {}, || panic!("existing directory must not use the network")).await.unwrap_err();
         assert!(error.contains("Не найден подготовленный файл Community-1"));
         assert!(error.contains("не изменён"));
         assert_eq!(fs::read(destination.join("user-note")).unwrap(), b"keep");
@@ -367,9 +427,9 @@ mod tests {
         let (base, server) = server(responses);
         let urls = urls(&base);
         let hashes = hashes();
-        ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), || Ok(Client::new())).await.unwrap();
+        ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), |_| {}, || Ok(Client::new())).await.unwrap();
         server.join().unwrap();
-        ensure(&destination, &AtomicBool::new(false), || panic!("installed bundle must not download again")).await.unwrap();
+        ensure(&destination, &AtomicBool::new(false), |_| panic!("installed bundle must not download again")).await.unwrap();
         for (path, body) in PATHS.iter().zip(BODIES) {
             assert_eq!(fs::read(destination.join(path)).unwrap(), body);
         }
@@ -385,7 +445,7 @@ mod tests {
         let urls = urls(&base);
         let mut hashes = hashes();
         hashes[2] = "0".repeat(64);
-        let error = ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), || Ok(Client::new())).await.unwrap_err();
+        let error = ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), |_| {}, || Ok(Client::new())).await.unwrap_err();
         server.join().unwrap();
         assert!(error.contains("контрольная сумма"));
         assert!(!destination.exists());
@@ -399,7 +459,7 @@ mod tests {
         let (base, server) = server(vec![(NAMES[0], 200, Vec::new())]);
         let urls = urls(&base);
         let hashes = hashes();
-        let error = ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), || Ok(Client::new())).await.unwrap_err();
+        let error = ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), |_| {}, || Ok(Client::new())).await.unwrap_err();
         server.join().unwrap();
         assert!(error.contains("Неверный размер"));
         assert!(!destination.exists());
@@ -413,7 +473,7 @@ mod tests {
         let (base, server) = server(vec![(NAMES[0], 404, Vec::new())]);
         let urls = urls(&base);
         let hashes = hashes();
-        let error = ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), || Ok(Client::new())).await.unwrap_err();
+        let error = ensure_with(&destination, &AtomicBool::new(false), &assets(&urls, &hashes), |_| {}, || Ok(Client::new())).await.unwrap_err();
         server.join().unwrap();
         assert!(error.contains("HTTP 404"));
         assert!(!destination.exists());
@@ -441,7 +501,7 @@ mod tests {
         let hashes = hashes();
         let assets = assets(&urls, &hashes);
         let cancelled = AtomicBool::new(false);
-        let mut installation = Box::pin(ensure_with(&destination, &cancelled, &assets, || Ok(Client::new())));
+        let mut installation = Box::pin(ensure_with(&destination, &cancelled, &assets, |_| {}, || Ok(Client::new())));
         tokio::select! {
             result = ready => result.expect("server did not start the response"),
             result = &mut installation => panic!("installation finished prematurely: {result:?}"),
@@ -478,7 +538,7 @@ mod tests {
         });
         let urls = urls(&base);
         let hashes = hashes();
-        let error = ensure_with(&destination, &cancelled, &assets(&urls, &hashes), || Ok(Client::new())).await.unwrap_err();
+        let error = ensure_with(&destination, &cancelled, &assets(&urls, &hashes), |_| {}, || Ok(Client::new())).await.unwrap_err();
         cancel.await.unwrap();
         server.join().unwrap();
         assert!(error.contains("отменено"));
