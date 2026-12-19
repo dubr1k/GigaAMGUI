@@ -1,13 +1,15 @@
 package dev.dubr1k.gigaam.recording
 
 import androidx.annotation.StringRes
-import dev.dubr1k.gigaam.R
-import dev.dubr1k.gigaam.audio.RecordingException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.audio.PcmListener
 import dev.dubr1k.gigaam.audio.Recorder
-import kotlinx.coroutines.CoroutineDispatcher
+import dev.dubr1k.gigaam.audio.RecordingException
+import dev.dubr1k.gigaam.core.asr.Transcript
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -30,9 +32,12 @@ sealed interface RecordingState {
         val seconds: Double,
         val level: Float,
         val paused: Boolean = false,
+        val liveMode: Boolean = false,
+        val liveLagMs: Long = 0L,
+        val liveWarning: String? = null,
     ) : RecordingState
 
-    /** Микрофон остановлен; WAV ещё закрывается и сохраняется. */
+    /** Микрофон остановлен; WAV закрывается, дорабатывается финальный хвост Live. */
     data object Stopping : RecordingState
 
     data class Failed(val message: String?, @StringRes val fallback: Int = R.string.recording_failed) : RecordingState
@@ -42,11 +47,11 @@ private fun Exception.failure(@StringRes fallback: Int) =
     RecordingState.Failed(message, (this as? RecordingException)?.messageId ?: fallback)
 
 /**
- * Запись с микрофона: запуск, таймер с индикатором и передача файла в
- * распознавание.
+ * Запись с микрофона: обычный диктофон (по умолчанию) и опциональный
+ * Live-режим с выводом фраз во время записи.
  *
- * Сам рекордер приходит интерфейсом [Recorder], поэтому состояние проверяется
- * на хосте без микрофона и без Android-аудио.
+ * Сам рекордер и Live-распознаватель передаются снаружи, поэтому поведение
+ * полностью проверяется на хосте без микрофона и весов.
  */
 open class RecordingViewModel(
     private val recorder: Recorder,
@@ -55,12 +60,22 @@ open class RecordingViewModel(
     private val nameFor: (Long) -> String = { millis -> "${stamp(millis)}.wav" },
     private val onErrorDismissed: () -> Unit = {},
     private val now: () -> Long = { System.currentTimeMillis() },
+    private val liveRecognizerFactory: (() -> LiveWindowRecognizer?)? = null,
+    private val onLiveCompleted: ((File, Transcript) -> Unit)? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow<RecordingState>(RecordingState.Idle)
     val state: StateFlow<RecordingState> = _state.asStateFlow()
 
+    private val _liveSnapshot = MutableStateFlow(LiveRecognitionSnapshot())
+    val liveSnapshot: StateFlow<LiveRecognitionSnapshot> = _liveSnapshot.asStateFlow()
+
+    private val _recoveredWav = MutableStateFlow<File?>(null)
+    val recoveredWav: StateFlow<File?> = _recoveredWav.asStateFlow()
+
     private var ticker: Job? = null
+    private var liveCollector: Job? = null
+    private var liveEngine: LiveRecognition? = null
     private val _recordings = MutableStateFlow<List<SavedRecording>>(emptyList())
     val recordings: StateFlow<List<SavedRecording>> = _recordings.asStateFlow()
     private var refresh: Job? = null
@@ -76,6 +91,14 @@ open class RecordingViewModel(
         }
     }
 
+    fun notifyRecoveredDraft(file: File?) {
+        _recoveredWav.value = file
+    }
+
+    fun dismissRecoveredDraft() {
+        _recoveredWav.value = null
+    }
+
     fun deleteRecordings(entries: List<SavedRecording>, onFailure: (Int) -> Unit) {
         viewModelScope.launch {
             val failed = withContext(dispatcher) { entries.count { !store.delete(it) } }
@@ -84,23 +107,59 @@ open class RecordingViewModel(
         }
     }
 
-    fun start() {
+    fun start(liveMode: Boolean = false) {
         if (_state.value !is RecordingState.Idle) return
 
         val stamp = now()
         val name = nameFor(stamp)
         var draft: File? = null
 
+        val liveRecognizer = if (liveMode) liveRecognizerFactory?.invoke() else null
+        val engine = if (liveMode && liveRecognizer != null) {
+            LiveRecognition(recognizer = liveRecognizer)
+        } else {
+            null
+        }
+
         try {
             draft = store.newDraft()
+            if (engine != null) {
+                recorder.setPcmListener(PcmListener { startSample, pcm16, count ->
+                    engine.offer(startSample, pcm16, count)
+                })
+            } else {
+                recorder.setPcmListener(null)
+            }
             recorder.start(draft)
         } catch (error: Exception) {
+            recorder.setPcmListener(null)
+            engine?.cancel()
             draft?.delete()
             _state.value = error.failure(R.string.recording_mic_unavailable)
             return
         }
 
-        _state.value = RecordingState.Recording(fileName = name, seconds = 0.0, level = 0f)
+        liveEngine = engine
+        _liveSnapshot.value = engine?.snapshot?.value ?: LiveRecognitionSnapshot()
+        _state.value = RecordingState.Recording(
+            fileName = name,
+            seconds = 0.0,
+            level = 0f,
+            liveMode = engine != null,
+        )
+
+        liveCollector?.cancel()
+        if (engine != null) {
+            liveCollector = viewModelScope.launch {
+                engine.snapshot.collect { snap ->
+                    _liveSnapshot.value = snap
+                    val cur = _state.value as? RecordingState.Recording ?: return@collect
+                    if (cur.liveLagMs != snap.lagMs || cur.liveWarning != snap.warning) {
+                        _state.value = cur.copy(liveLagMs = snap.lagMs, liveWarning = snap.warning)
+                    }
+                }
+            }
+        }
 
         ticker?.cancel()
         ticker = viewModelScope.launch {
@@ -124,6 +183,7 @@ open class RecordingViewModel(
         val current = _state.value as? RecordingState.Recording ?: return
         try {
             recorder.setPaused(paused)
+            if (paused) liveEngine?.pause() else liveEngine?.resume()
             _state.value = current.copy(paused = paused, level = 0f)
         } catch (_: Exception) {
             stop()
@@ -141,28 +201,57 @@ open class RecordingViewModel(
 
         ticker?.cancel()
         ticker = null
+        liveCollector?.cancel()
+        liveCollector = null
+        val activeLive = liveEngine
+        liveEngine = null
 
         _state.value = RecordingState.Stopping
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val saved = try {
+            var savedFile: File? = null
+            var liveTranscript: Transcript? = null
+            try {
                 // Once Stop is accepted, closing and publishing must finish even if the screen closes.
                 withContext(dispatcher + NonCancellable) {
+                    recorder.setPcmListener(null)
                     if (!save) {
+                        activeLive?.cancel()
                         recorder.cancel()
-                        return@withContext null
+                        return@withContext
                     }
+                    // Сначала закрываем и сохраняем WAV, затем дорабатываем хвост и пропуски Live.
                     val draft = recorder.stop() ?: throw RecordingException(R.string.recording_empty_audio)
-                    store.save(draft, current.fileName)
+                    val saved = store.save(draft, current.fileName)
+                    savedFile = saved
+                    if (activeLive != null) {
+                        activeLive.finish(saved)
+                        val snap = activeLive.snapshot.value
+                        val duration = maxOf(current.seconds, recorder.seconds)
+                        val built = snap.toTranscript(duration)
+                        if (!built.isEmpty) {
+                            liveTranscript = built
+                        }
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                _liveSnapshot.value = LiveRecognitionSnapshot()
                 _state.value = error.failure(R.string.recording_save_failed)
                 return@launch
             }
-            if (saved != null) refreshRecordings()
+            if (savedFile != null) refreshRecordings()
+            _liveSnapshot.value = LiveRecognitionSnapshot()
             _state.value = RecordingState.Idle
-            if (saved != null) onSaved?.invoke(saved)
+            val finishedFile = savedFile
+            if (finishedFile != null) {
+                val transcript = liveTranscript
+                if (transcript != null && onSaved == null) {
+                    onLiveCompleted?.invoke(finishedFile, transcript)
+                } else {
+                    onSaved?.invoke(finishedFile)
+                }
+            }
         }
     }
 
@@ -181,6 +270,10 @@ open class RecordingViewModel(
 
     override fun onCleared() {
         ticker?.cancel()
+        liveCollector?.cancel()
+        liveEngine?.cancel()
+        liveEngine = null
+        recorder.setPcmListener(null)
         if (_state.value is RecordingState.Recording) recorder.cancel()
         super.onCleared()
     }

@@ -12,8 +12,15 @@ data class HistoryRecord(
     val segments: List<TranscriptSegment>,
     /** Старые записи не содержат сведений о модели. */
     val modelLabel: String? = null,
+    /** Версия формата файла журнала (1 — без слов, 2 — с необязательными words). */
+    val formatVersion: Int = CURRENT_FORMAT_VERSION,
 ) {
     fun toTranscript(): Transcript = Transcript(segments = segments, durationSeconds = durationSeconds)
+
+    companion object {
+        const val LEGACY_FORMAT_VERSION = 1
+        const val CURRENT_FORMAT_VERSION = 2
+    }
 }
 
 /** Запись журнала из готовой расшифровки. */
@@ -29,4 +36,5 @@ fun Transcript.toHistoryRecord(
     durationSeconds = durationSeconds,
     segments = segments,
     modelLabel = modelLabel,
+    formatVersion = HistoryRecord.CURRENT_FORMAT_VERSION,
 )

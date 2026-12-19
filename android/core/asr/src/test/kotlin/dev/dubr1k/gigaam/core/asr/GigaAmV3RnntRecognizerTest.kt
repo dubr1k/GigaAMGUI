@@ -66,6 +66,8 @@ class GigaAmV3RnntRecognizerTest {
             println("v3 rnnt: токенов ${result.tokens.size}, текст: ${result.text}")
             assertEquals("токены", expectedTokens, result.tokens.toList())
             assertEquals("текст", expectedText, result.text)
+            assertTrue(result.words.isNotEmpty())
+            assertTrue(result.words.all { result.text.substring(it.fromUtf16, it.toUtf16).isNotBlank() && it.endMs > it.startMs })
         }
     }
 

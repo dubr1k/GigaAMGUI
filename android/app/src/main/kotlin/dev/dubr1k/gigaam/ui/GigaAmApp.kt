@@ -1,93 +1,78 @@
 package dev.dubr1k.gigaam.ui
 
-import android.os.Build
-import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import dev.dubr1k.gigaam.R
-import dev.dubr1k.gigaam.core.asr.Transcript
-import dev.dubr1k.gigaam.core.asr.TranscriptSegment
+import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.recording.SavedRecording
-import java.io.File
-import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.theme.AccentPalette
+import dev.dubr1k.gigaam.ui.theme.AppearanceStore
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import java.io.File
 
 /**
  * Корневой экран: журнал, текущая задача и открытая запись — три состояния
@@ -134,9 +119,27 @@ fun GigaAmApp(
     recording: dev.dubr1k.gigaam.recording.RecordingState = dev.dubr1k.gigaam.recording.RecordingState.Idle,
     setupPanel: (@Composable () -> Unit)? = null,
     onJournalAction: (JournalAction, JournalSelection) -> Unit = { _, _ -> },
+    transcriptScalePercent: Int = AppearanceStore.DEFAULT_TRANSCRIPT_SCALE_PERCENT,
+    onTranscriptScaleChange: (Int) -> Unit = {},
+    playbackState: dev.dubr1k.gigaam.audio.PlaybackUiState? = null,
+    onBlockTap: ((dev.dubr1k.gigaam.core.diarization.ReadingBlock, Int) -> Unit)? = null,
+    onTogglePlayPause: (() -> Unit)? = null,
+    onSeekTo: ((Long) -> Unit)? = null,
+    onCycleSpeed: (() -> Unit)? = null,
+    onManualScroll: (() -> Unit)? = null,
+    onReturnToPlayback: (() -> Unit)? = null,
+    onRelinkSource: (() -> Unit)? = null,
+    liveLines: List<String> = emptyList(),
+    liveDraft: String? = null,
+    liveRecordMode: Boolean = false,
+    onLiveRecordModeChange: ((Boolean) -> Unit)? = null,
+    liveModelSummary: String = "",
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
     var creditsOpen by remember { mutableStateOf(false) }
+    var scaleSheetOpen by remember { mutableStateOf(false) }
+    var resultDetailsOpen by remember { mutableStateOf(false) }
+    var resultExportOpen by remember { mutableStateOf(false) }
     var showRecordings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var selectionTab: Boolean? by remember { mutableStateOf(null) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -154,6 +157,16 @@ fun GigaAmApp(
     val activeIds = if (selectedIds.isEmpty()) selectedIds else selectedIds.intersect(availableIds)
     val selecting = selectionTab == showRecordings && activeIds.isNotEmpty()
     val journalVisible = recording is RecordingState.Idle && opened == null && state is TranscriptionState.Empty
+    val showingRecording = recording !is RecordingState.Idle
+    val showingResult = !showingRecording && (opened != null || state is TranscriptionState.Done)
+    val showingStreamingProgress = !showingRecording && !showingResult && streaming &&
+        (state is TranscriptionState.Decoding || state is TranscriptionState.Transcribing)
+    val activeResultKey = when {
+        !showingResult -> null
+        opened != null -> "record:${opened.id}"
+        state is TranscriptionState.Done -> "done:${state.fileName}"
+        else -> null
+    }
 
     LaunchedEffect(availableIds, selectionTab) {
         if (selectionTab != null) {
@@ -165,6 +178,15 @@ fun GigaAmApp(
     }
     LaunchedEffect(journalVisible) {
         if (!journalVisible && selectionTab != null) clearSelection()
+    }
+    LaunchedEffect(activeResultKey) {
+        resultDetailsOpen = false
+        resultExportOpen = false
+    }
+    LaunchedEffect(showingResult, showingRecording, showingStreamingProgress) {
+        if (!showingResult && !showingRecording && !showingStreamingProgress) {
+            scaleSheetOpen = false
+        }
     }
 
     fun selectionSnapshot(): JournalSelection =
@@ -209,8 +231,8 @@ fun GigaAmApp(
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            if (journalVisible && selecting) {
-                JournalSelectionTopBar(
+            when {
+                journalVisible && selecting -> JournalSelectionTopBar(
                     count = activeIds.size,
                     allSelected = activeIds.size == availableIds.size,
                     audio = showRecordings,
@@ -221,42 +243,117 @@ fun GigaAmApp(
                     },
                     onAction = ::dispatchSelection,
                 )
-            } else CenterAlignedTopAppBar(
-                title = {
-                    Text(
-                        text = stringResource(R.string.app_name),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+
+                showingResult -> {
+                    val resultFileName = opened?.fileName ?: (state as TranscriptionState.Done).fileName
+                    val resultTranscript = opened?.toTranscript() ?: (state as TranscriptionState.Done).transcript
+                    val editable = opened?.segments?.isNotEmpty() ?: ((state as TranscriptionState.Done).let {
+                        !it.journalFailed && it.transcript.segments.isNotEmpty()
+                    })
+                    val deleteAction: (() -> Unit)? = if (opened != null) {
+                        { pendingSingleDeleteId = opened.id }
+                    } else {
+                        null
+                    }
+                    ResultTopBar(
+                        fileName = resultFileName,
+                        transcript = resultTranscript,
+                        transcriptScalePercent = transcriptScalePercent,
+                        editable = editable,
+                        onBack = onBack,
+                        onOpenScale = { scaleSheetOpen = true },
+                        onEdit = onEdit,
+                        onShowDetails = { resultDetailsOpen = true },
+                        onShowExport = { resultExportOpen = true },
+                        onDelete = deleteAction,
                     )
-                },
-                navigationIcon = {
-                    if (canGoBack) {
+                }
+
+                showingRecording -> TopAppBar(
+                    expandedHeight = 56.dp,
+                    title = {
+                        Text(
+                            text = stringResource(R.string.recording_title),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = stringResource(R.string.action_back),
                             )
                         }
-                    }
-                },
-                actions = {
-                    // Значки вместо надписей: «Модели» и «Aa» занимали полпанели
-                    // и на крупном шрифте теснили заголовок.
-                    val editable = opened?.segments?.isNotEmpty() ?: (state is TranscriptionState.Done &&
-                        !state.journalFailed && state.transcript.segments.isNotEmpty())
-                    if (editable && recording is RecordingState.Idle) {
-                        IconButton(onClick = onEdit, modifier = Modifier.testTag("edit-transcript")) {
-                            Icon(Icons.Default.Edit, contentDescription = stringResource(R.string.edit_transcript))
+                    },
+                    actions = {
+                        TranscriptScaleButton(
+                            scalePercent = transcriptScalePercent,
+                            onClick = { scaleSheetOpen = true },
+                        )
+                    },
+                )
+
+                showingStreamingProgress -> TopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            style = MaterialTheme.typography.titleMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                            )
                         }
-                    }
-                    IconButton(onClick = onOpenModels) {
-                        Icon(AppIcons.Memory, contentDescription = stringResource(R.string.action_models))
-                    }
-                    IconButton(onClick = { appearanceMenu = true }) {
-                        Icon(AppIcons.Palette, contentDescription = stringResource(R.string.appearance_title))
-                    }
-                },
-            )
+                    },
+                    actions = {
+                        TranscriptScaleButton(
+                            scalePercent = transcriptScalePercent,
+                            onClick = { scaleSheetOpen = true },
+                        )
+                        IconButton(onClick = onOpenModels) {
+                            Icon(AppIcons.Memory, contentDescription = stringResource(R.string.action_models))
+                        }
+                        IconButton(onClick = { appearanceMenu = true }) {
+                            Icon(AppIcons.Palette, contentDescription = stringResource(R.string.appearance_title))
+                        }
+                    },
+                )
+
+                else -> CenterAlignedTopAppBar(
+                    title = {
+                        Text(
+                            text = stringResource(R.string.app_name),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    navigationIcon = {
+                        if (canGoBack) {
+                            IconButton(onClick = onBack) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = stringResource(R.string.action_back),
+                                )
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = onOpenModels) {
+                            Icon(AppIcons.Memory, contentDescription = stringResource(R.string.action_models))
+                        }
+                        IconButton(onClick = { appearanceMenu = true }) {
+                            Icon(AppIcons.Palette, contentDescription = stringResource(R.string.appearance_title))
+                        }
+                    },
+                )
+            }
         },
         floatingActionButton = {
             if (!selecting && opened == null && state is TranscriptionState.Empty && recording is RecordingState.Idle) {
@@ -307,36 +404,66 @@ fun GigaAmApp(
                 modifier = contentModifier,
                 state = recording,
                 onStop = {
-                    showRecordings = true
+                    if ((recording as? RecordingState.Recording)?.liveMode != true) {
+                        showRecordings = true
+                    }
                     onStopRecording()
                 },
                 onStopAndTranscribe = onStopAndTranscribe,
                 onCancel = onCancelRecording,
                 onPauseRecording = onPauseRecording,
+                transcriptScalePercent = transcriptScalePercent,
+                liveLines = liveLines,
+                liveDraft = liveDraft,
             )
 
-            opened != null -> ResultContent(
-                modifier = contentModifier,
-                fileName = opened.fileName,
-                modelLabel = opened.modelLabel,
-                transcript = opened.toTranscript(),
-                onExport = onExport,
-                onClose = onCloseRecord,
-                onDelete = { pendingSingleDeleteId = opened.id },
-            )
+            opened != null -> key(opened.id) {
+                ResultContent(
+                    modifier = contentModifier,
+                    fileName = opened.fileName,
+                    modelLabel = opened.modelLabel,
+                    transcript = opened.toTranscript(),
+                    transcriptScalePercent = transcriptScalePercent,
+                    onExport = onExport,
+                    createdAtMillis = opened.createdAtMillis,
+                    showDetails = resultDetailsOpen,
+                    onDismissDetails = { resultDetailsOpen = false },
+                    showExport = resultExportOpen,
+                    onDismissExport = { resultExportOpen = false },
+                    playbackState = playbackState,
+                    onBlockTap = onBlockTap,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onSeekTo = onSeekTo,
+                    onCycleSpeed = onCycleSpeed,
+                    onManualScroll = onManualScroll,
+                    onReturnToPlayback = onReturnToPlayback,
+                    onRelinkSource = onRelinkSource,
+                )
+            }
 
             state is TranscriptionState.Done -> ResultContent(
                 modifier = contentModifier,
                 fileName = state.fileName,
                 modelLabel = state.modelLabel,
                 transcript = state.transcript,
+                transcriptScalePercent = transcriptScalePercent,
                 onExport = onExport,
-                onClose = onReset,
-                onDelete = null,
                 failed = state.failed,
                 completed = state.completed,
                 unlabelled = state.unlabelled,
                 journalFailed = state.journalFailed,
+                showDetails = resultDetailsOpen,
+                onDismissDetails = { resultDetailsOpen = false },
+                showExport = resultExportOpen,
+                onDismissExport = { resultExportOpen = false },
+                playbackState = playbackState,
+                onBlockTap = onBlockTap,
+                onTogglePlayPause = onTogglePlayPause,
+                onSeekTo = onSeekTo,
+                onCycleSpeed = onCycleSpeed,
+                onManualScroll = onManualScroll,
+                onReturnToPlayback = onReturnToPlayback,
+                onRelinkSource = onRelinkSource,
             )
 
             state is TranscriptionState.Decoding -> ProgressContent(
@@ -348,6 +475,7 @@ fun GigaAmApp(
                 total = state.total,
                 progress = null,
                 partial = if (streaming) state.partial else null,
+                transcriptScalePercent = transcriptScalePercent,
                 onReset = onReset,
             )
 
@@ -374,13 +502,29 @@ fun GigaAmApp(
                     else -> state.progress
                 },
                 partial = state.partial.takeIf { streaming && (it.isNotBlank() || state.speakers == null) },
+                transcriptScalePercent = transcriptScalePercent,
                 onReset = onReset,
             )
 
             state is TranscriptionState.Failed -> FailureContent(contentModifier, state, onReset, onPickFile)
 
             else -> JournalTabs(
-                setupPanel = if (selecting) null else setupPanel,
+                setupPanel = if (selecting) null else {
+                    if (setupPanel != null || onLiveRecordModeChange != null) {
+                        {
+                            Column {
+                                setupPanel?.invoke()
+                                if (onLiveRecordModeChange != null) {
+                                    LiveRecordModeControl(
+                                        enabled = liveRecordMode,
+                                        modelSummary = liveModelSummary,
+                                        onToggle = onLiveRecordModeChange,
+                                    )
+                                }
+                            }
+                        }
+                    } else null
+                },
                 showRecordings = showRecordings,
                 onTabChange = {
                     if (showRecordings != it) clearSelection()
@@ -412,10 +556,19 @@ fun GigaAmApp(
             onDynamicChange = onDynamicChange,
             onStreamingChange = onStreamingChange,
             onDismiss = { appearanceMenu = false },
+            transcriptScalePercent = transcriptScalePercent,
+            onTranscriptScaleChange = onTranscriptScaleChange,
         )
     }
     if (creditsOpen) {
         CreditsSheet(onDismiss = { creditsOpen = false })
+    }
+    if (scaleSheetOpen) {
+        TranscriptScaleSheet(
+            scalePercent = transcriptScalePercent,
+            onScaleChange = onTranscriptScaleChange,
+            onDismiss = { scaleSheetOpen = false },
+        )
     }
     val singleDelete = records.firstOrNull { it.id == pendingSingleDeleteId }
         ?: opened?.takeIf { it.id == pendingSingleDeleteId }
@@ -563,9 +716,12 @@ private fun ProgressContent(
     total: Int,
     progress: Float?,
     partial: String?,
+    transcriptScalePercent: Int,
     onReset: () -> Unit,
 ) {
     val showLive = !partial.isNullOrBlank()
+    val liveListState = rememberScalePreservingLazyListState(transcriptScalePercent)
+    val liveParagraphs = remember(partial) { partial.orEmpty().lines().filter { it.isNotBlank() } }
     // Без живого текста сведения о задаче стоят по центру экрана, а «Отменить»
     // прижата к низу. С живым текстом место отдано ему, кнопка идёт следом.
     Column(
@@ -626,14 +782,18 @@ private fun ProgressContent(
                     .testTag(LIVE_TEXT_TAG),
             ) {
                 LazyColumn(
+                    state = liveListState,
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item {
-                        Text(
-                            text = partial.orEmpty(),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
+                    itemsIndexed(liveParagraphs) { _, line ->
+                        SelectionContainer {
+                            Text(
+                                text = line,
+                                style = MaterialTheme.typography.bodyLarge.scaledBy(transcriptScalePercent),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
                 }
             }
@@ -658,7 +818,7 @@ private fun ProgressContent(
 }
 
 @Composable
-private fun ActualModelLabel(label: String) {
+internal fun ActualModelLabel(label: String) {
     Text(
         text = stringResource(R.string.actual_model, label),
         style = MaterialTheme.typography.labelLarge,
@@ -668,299 +828,6 @@ private fun ActualModelLabel(label: String) {
 
 /** Метка области с текстом, который появляется по ходу распознавания. */
 const val LIVE_TEXT_TAG = "live-text"
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ResultContent(
-    modifier: Modifier,
-    fileName: String,
-    modelLabel: String?,
-    transcript: Transcript,
-    onExport: (ExportFormat) -> Unit,
-    onClose: () -> Unit,
-    onDelete: (() -> Unit)?,
-    failed: List<String> = emptyList(),
-    completed: Int = 1,
-    unlabelled: List<String> = emptyList(),
-    journalFailed: Boolean = false,
-) {
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
-    val copiedMessage = stringResource(R.string.copied_to_clipboard)
-    var exportMenu by remember { mutableStateOf(false) }
-    val speakerColors = speakerColors(transcript)
-    val replies = remember(transcript) { transcript.replies() }
-
-    Column(modifier = modifier.fillMaxSize()) {
-        // Шапка: имя файла и одна-две строки сведений, затем одна полоса
-        // действий. Раньше кнопки занимали две строки и вместе со сведениями
-        // съедали почти половину экрана до начала текста.
-        Column(
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = fileName,
-                style = MaterialTheme.typography.titleLarge,
-                maxLines = 2,
-                overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (modelLabel != null) ActualModelLabel(modelLabel)
-            Text(
-                text = stringResource(
-                    R.string.result_summary,
-                    replies.size,
-                    (transcript.durationSeconds / 60).toInt(),
-                    transcript.durationSeconds.toInt() % 60,
-                ),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (journalFailed) {
-                Text(stringResource(R.string.journal_write_failed), color = MaterialTheme.colorScheme.error)
-            }
-            if (unlabelled.isNotEmpty()) {
-                Text(
-                    stringResource(R.string.speakers_missing, unlabelled.joinToString(", ")),
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (completed + failed.size > 1 && failed.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.queue_done, completed, completed + failed.size),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            if (failed.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.queue_failed, failed.joinToString(", ")),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            ResultAction(
-                icon = AppIcons.ContentCopy,
-                label = stringResource(R.string.action_copy_short),
-                enabled = !transcript.isEmpty,
-                onClick = {
-                    clipboard.setText(AnnotatedString(transcript.text))
-                    // С Android 13 система сама показывает, что скопировано.
-                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                        Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            val share = rememberTranscriptShare(fileName, transcript)
-            ResultAction(
-                icon = Icons.Filled.Share,
-                label = stringResource(R.string.action_share_transcript),
-                enabled = share.enabled,
-                onClick = share.onClick,
-                modifier = Modifier.weight(1f),
-            )
-            ResultAction(
-                icon = AppIcons.Download,
-                label = stringResource(R.string.action_export),
-                onClick = { exportMenu = true },
-                modifier = Modifier.weight(1f),
-            )
-            // «Назад» рисуется стрелкой в верхней панели — здесь её нет.
-            if (onDelete != null) {
-                ResultAction(
-                    icon = Icons.Outlined.Delete,
-                    label = stringResource(R.string.action_delete),
-                    onClick = onDelete,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-        HorizontalDivider()
-
-        if (replies.isEmpty()) {
-            Text(
-                text = stringResource(R.string.result_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(16.dp),
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                items(replies) { segment ->
-                    SegmentRow(segment, segment.speaker?.let { speakerColors[it] })
-                }
-            }
-        }
-    }
-
-    if (exportMenu) {
-        ModalBottomSheet(onDismissRequest = { exportMenu = false }) {
-            ExportMenu(
-                hasSpeakers = remember(transcript) {
-                    transcript.segments.any { !it.speaker.isNullOrBlank() && it.text.isNotBlank() }
-                },
-                onSelect = { format ->
-                    exportMenu = false
-                    onExport(format)
-                },
-            )
-        }
-    }
-}
-
-/** Действие результата: значок над короткой подписью — четыре помещаются в одну строку. */
-@Composable
-private fun ResultAction(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    tint: Color = MaterialTheme.colorScheme.primary,
-) {
-    val color = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    Column(
-        modifier = modifier
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = color)
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-/**
- * Свой цвет каждому говорящему в порядке появления: в длинной беседе реплики
- * разных людей различаются с первого взгляда, а не по подписи мелким шрифтом.
- */
-@Composable
-private fun speakerColors(transcript: Transcript): Map<String, Color> {
-    val scheme = MaterialTheme.colorScheme
-    val palette = listOf(scheme.primary, scheme.tertiary, scheme.secondary, scheme.error)
-    return remember(transcript, palette) {
-        transcript.segments.mapNotNull { it.speaker?.takeIf(String::isNotBlank) }
-            .distinct()
-            .withIndex()
-            .associate { (index, speaker) -> speaker to palette[index % palette.size] }
-    }
-}
-
-@Composable
-private fun ExportMenu(hasSpeakers: Boolean, onSelect: (ExportFormat) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = stringResource(R.string.export_title),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        )
-        HorizontalDivider()
-        ExportFormat.entries.forEach { format ->
-            if (format.needsSpeakers && !hasSpeakers) return@forEach
-            TextButton(
-                onClick = { onSelect(format) },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = stringResource(format.labelRes()),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-        Spacer(Modifier.heightIn(min = 24.dp))
-    }
-}
-
-/** Подписи форматов для меню выгрузки. */
-fun ExportFormat.labelRes(): Int = when (this) {
-    ExportFormat.TXT -> R.string.format_txt
-    ExportFormat.TXT_TIMECODES -> R.string.format_txt_timecodes
-    ExportFormat.TXT_DIARIZE -> R.string.format_txt_diarize
-    ExportFormat.TXT_DIARIZE_TIMECODES -> R.string.format_txt_diarize_timecodes
-    ExportFormat.MARKDOWN -> R.string.format_markdown
-    ExportFormat.SRT -> R.string.format_srt
-    ExportFormat.VTT -> R.string.format_vtt
-}
-
-@Composable
-private fun SegmentRow(segment: TranscriptSegment, speakerColor: Color?) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "${formatTime(segment.startSeconds)} — ${formatTime(segment.endSeconds)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            val speaker = segment.speaker
-            if (!speaker.isNullOrBlank()) {
-                val color = speakerColor ?: MaterialTheme.colorScheme.primary
-                Surface(
-                    shape = CircleShape,
-                    color = color.copy(alpha = 0.14f),
-                ) {
-                    Text(
-                        text = speaker,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = color,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
-            }
-        }
-        // Текст можно выделить пальцем и скопировать кусок, а не только всё сразу.
-        SelectionContainer {
-            Text(
-                text = segment.text,
-                style = MaterialTheme.typography.bodyLarge,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-internal fun formatTime(seconds: Double): String {
-    val total = seconds.toInt().coerceAtLeast(0)
-    return "%d:%02d".format(total / 60, total % 60)
-}
 
 @Composable
 private fun FailureContent(

@@ -18,6 +18,10 @@ import kotlin.math.max
  * распознавание без пересчёта, а файл занимает около 32 КБ в секунду.
  * Чтение крутится в отдельном потоке, потому что `AudioRecord.read` блокирует
  * вызывающего; экран при этом читает только [seconds] и [level].
+ *
+ * Опциональный [PcmListener] получает копии чанков **после** записи в WAV из
+ * предвыделенного кольцевого буфера — поток записи никогда не ждёт распознавания
+ * и не передаёт изменяемый массив чтения наружу.
  */
 class MicrophoneRecorder : Recorder {
 
@@ -25,6 +29,7 @@ class MicrophoneRecorder : Recorder {
     private var record: AudioRecord? = null
     @Volatile private var paused = false
     @Volatile private var captureFailure: Exception? = null
+    @Volatile private var pcmListener: PcmListener? = null
     private var target: File? = null
     private val running = AtomicBoolean(false)
 
@@ -32,9 +37,16 @@ class MicrophoneRecorder : Recorder {
     private var recordedSeconds = 0.0
 
     @Volatile
+    private var writtenSamples = 0L
+
+    @Volatile
     private var currentLevel = 0f
 
     override val captureFailed get() = captureFailure != null
+
+    override fun setPcmListener(listener: PcmListener?) {
+        pcmListener = listener
+    }
 
     override fun setPaused(paused: Boolean) {
         val input = record ?: return
@@ -51,6 +63,8 @@ class MicrophoneRecorder : Recorder {
     }
 
     override val seconds: Double get() = recordedSeconds
+
+    override val recordedSamples: Long get() = writtenSamples
 
     override val level: Float get() = currentLevel
 
@@ -89,6 +103,7 @@ class MicrophoneRecorder : Recorder {
             target = targetFile
             record = recorder
             recordedSeconds = 0.0
+            writtenSamples = 0L
             currentLevel = 0f
             paused = false
             captureFailure = null
@@ -109,7 +124,12 @@ class MicrophoneRecorder : Recorder {
     }
 
     private fun pump(recorder: AudioRecord, sink: WavFileWriter) {
-        val chunk = ShortArray(SAMPLE_RATE / 10) // 0,1 с за чтение
+        val chunkSize = SAMPLE_RATE / 10 // 0,1 с за чтение
+        val chunk = ShortArray(chunkSize)
+        // Заранее выделенный ограниченный кольцевой пул копий для Live:
+        // рабочий массив чтения никогда не передаётся в поток распознавания.
+        val handoffPool = Array(HANDOFF_POOL_SLOTS) { ShortArray(chunkSize) }
+        var handoffSlot = 0
         try {
             sink.use {
                 while (running.get()) {
@@ -122,9 +142,21 @@ class MicrophoneRecorder : Recorder {
                     if (read < 0 && !running.get()) break
                     if (read < 0) throw RecordingException(R.string.recording_read_failed)
                     if (read == 0) continue
+
+                    val chunkStartSample = writtenSamples
+                    // Сначала обязательно пишем в WAV — распознавание не может заблокировать запись.
                     sink.append(chunk, read)
+                    writtenSamples = chunkStartSample + read.toLong()
                     recordedSeconds = sink.seconds()
                     currentLevel = peak(chunk, read)
+
+                    val listener = pcmListener
+                    if (listener != null) {
+                        val copy = handoffPool[handoffSlot]
+                        handoffSlot = (handoffSlot + 1) % HANDOFF_POOL_SLOTS
+                        System.arraycopy(chunk, 0, copy, 0, read)
+                        runCatching { listener.onPcm(chunkStartSample, copy, read) }
+                    }
                 }
             }
         } catch (error: Exception) {
@@ -172,5 +204,6 @@ class MicrophoneRecorder : Recorder {
         const val SAMPLE_RATE = 16_000
         const val CHANNEL = AudioFormat.CHANNEL_IN_MONO
         const val ENCODING = AudioFormat.ENCODING_PCM_16BIT
+        const val HANDOFF_POOL_SLOTS = 8
     }
 }

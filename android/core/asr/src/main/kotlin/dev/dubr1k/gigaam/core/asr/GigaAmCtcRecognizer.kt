@@ -5,23 +5,22 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import kotlin.math.roundToLong
 
 /**
- * GigaAM v3 CTC (e2e) через ONNX Runtime: признаки → log-вероятности →
- * жадное декодирование.
+ * GigaAM v3 CTC (e2e) и Multilingual CTC через ONNX Runtime: признаки →
+ * log-вероятности → жадное декодирование с сохранением границ серий токенов.
  *
  * Контракт модели снят с самого экспорта: вход `features` — (batch, 64, time),
  * то есть признаки транспонируются относительно привычного «кадры × каналы»;
- * `feature_lengths` — число кадров; выход `log_probs` — (batch, time, 257),
- * где 256 — blank.
- *
- * Модель — INT8-экспорт (`v3_e2e_ctc.int8.onnx`, 225 МБ). Весов в
- * репозитории нет: путь передаётся при создании.
+ * `feature_lengths` — число кадров; выход `log_probs` — (batch, time, V),
+ * где последний класс — blank.
  */
 class GigaAmCtcRecognizer(
     modelPath: String,
     private val vocabulary: Vocabulary,
     intraOpThreads: Int = 2,
+    private val frameDurationMs: Double = RecognitionResult.DEFAULT_FRAME_DURATION_MS,
 ) : Recognizer, AutoCloseable {
 
     private val environment: OrtEnvironment = OrtEnvironment.getEnvironment()
@@ -64,18 +63,35 @@ class GigaAmCtcRecognizer(
                         session.run(mapOf("features" to featuresTensor, "feature_lengths" to lengthsTensor))
                             .use { result ->
                                 val logProbs = result.get("log_probs").get() as OnnxTensor
+                                @Suppress("UNCHECKED_CAST")
                                 val values = logProbs.value as Array<Array<FloatArray>>
                                 val outputFrames = values[0].size
-                                val tokens = CtcDecoder.decode(
+                                val decoded = CtcDecoder.decodeWithFrames(
                                     frames = values[0],
                                     classes = vocabulary.size,
                                     blankIndex = vocabulary.blankIndex,
                                 )
+                                val tokenIds = IntArray(decoded.size) { decoded[it].token }
+                                val startFrames = IntArray(decoded.size) { decoded[it].startFrame }
+                                val endFrames = IntArray(decoded.size) { decoded[it].endFrame }
+                                val windowDurationMs = (outputFrames * frameDurationMs).roundToLong()
+                                val words = vocabulary.buildTimedWords(
+                                    tokenIds = tokenIds,
+                                    tokenStartFrames = startFrames,
+                                    tokenEndFrames = endFrames,
+                                    frameDurationMs = frameDurationMs,
+                                    windowDurationMs = windowDurationMs,
+                                    filterBlank = true,
+                                )
                                 return RecognitionResult(
-                                    tokens = tokens.toIntArray(),
-                                    text = vocabulary.decode(tokens),
+                                    tokens = tokenIds,
+                                    text = vocabulary.decode(tokenIds.toList()),
                                     inputFrames = frames,
                                     outputFrames = outputFrames,
+                                    tokenStartFrames = startFrames,
+                                    tokenEndFrames = endFrames,
+                                    frameDurationMs = frameDurationMs,
+                                    words = words,
                                 )
                             }
                     }

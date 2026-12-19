@@ -2,12 +2,13 @@ package dev.dubr1k.gigaam.ui.theme
 
 import android.content.Context
 import androidx.compose.ui.graphics.Color
+import kotlin.math.abs
 
 /**
- * Настройки оформления на устройстве: акцентный цвет и следование системным
- * динамическим цветам.
+ * Настройки оформления на устройстве: акцентный цвет, следование системным
+ * динамическим цветам, потоковый вывод и масштаб текста стенограммы.
  *
- * Хранится в обычных SharedPreferences: настроек две, отдельная библиотека
+ * Хранится в обычных SharedPreferences: настроек немного, отдельная библиотека
  * ради них не нужна, а чтение при старте не должно стоить дороже, чем чтение
  * файла.
  */
@@ -42,11 +43,60 @@ class AppearanceStore(context: Context) {
             preferences.edit().putBoolean(KEY_STREAMING, value).apply()
         }
 
-    private companion object {
-        const val FILE = "appearance"
-        const val KEY_ACCENT = "accent"
-        const val KEY_DYNAMIC = "dynamic_color"
-        const val KEY_STREAMING = "streaming"
+    /**
+     * Расшифровывать речь с микрофона в реальном времени (Live).
+     * По умолчанию выключено (обычный диктофон). Не влияет на [streaming] для готовых файлов.
+     */
+    var liveRecordMode: Boolean
+        get() = preferences.getBoolean(KEY_LIVE_RECORD_MODE, false)
+        set(value) {
+            preferences.edit().putBoolean(KEY_LIVE_RECORD_MODE, value).apply()
+        }
+
+    /**
+     * Масштаб текста стенограммы и живого вывода в процентах относительно
+     * системного шрифта. Не влияет на экспорт и остальной интерфейс.
+     */
+    var transcriptScalePercent: Int
+        get() = normalizeTranscriptScalePercent(
+            runCatching {
+                preferences.getInt(KEY_TRANSCRIPT_SCALE_PERCENT, DEFAULT_TRANSCRIPT_SCALE_PERCENT)
+            }.getOrDefault(DEFAULT_TRANSCRIPT_SCALE_PERCENT),
+        )
+        set(value) {
+            preferences.edit()
+                .putInt(KEY_TRANSCRIPT_SCALE_PERCENT, normalizeTranscriptScalePercent(value))
+                .apply()
+        }
+
+    /** Сбросить масштаб текста стенограммы на значение по умолчанию (100%). */
+    fun resetTranscriptScale(): Int {
+        transcriptScalePercent = DEFAULT_TRANSCRIPT_SCALE_PERCENT
+        return DEFAULT_TRANSCRIPT_SCALE_PERCENT
+    }
+
+    companion object {
+        const val DEFAULT_TRANSCRIPT_SCALE_PERCENT = 100
+        val TRANSCRIPT_SCALE_STEPS: List<Int> = listOf(85, 100, 115, 125, 150, 175, 200)
+        const val KEY_TRANSCRIPT_SCALE_PERCENT = "transcript_scale_percent"
+
+        /**
+         * Приводит произвольное значение к ближайшему допустимому шагу масштаба.
+         * Неположительные значения считаются повреждёнными и сбрасываются в 100%.
+         */
+        fun normalizeTranscriptScalePercent(value: Int): Int {
+            if (value <= 0) return DEFAULT_TRANSCRIPT_SCALE_PERCENT
+            if (value in TRANSCRIPT_SCALE_STEPS) return value
+            if (value < TRANSCRIPT_SCALE_STEPS.first()) return TRANSCRIPT_SCALE_STEPS.first()
+            if (value > TRANSCRIPT_SCALE_STEPS.last()) return TRANSCRIPT_SCALE_STEPS.last()
+            return TRANSCRIPT_SCALE_STEPS.minBy { abs(it - value) }
+        }
+
+        internal const val FILE = "appearance"
+        private const val KEY_ACCENT = "accent"
+        private const val KEY_DYNAMIC = "dynamic_color"
+        private const val KEY_STREAMING = "streaming"
+        private const val KEY_LIVE_RECORD_MODE = "live_record_mode"
     }
 }
 

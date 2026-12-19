@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.ui.theme.AccentPalette
+import dev.dubr1k.gigaam.ui.theme.AppearanceStore
 
 /**
  * Выбор акцента: шесть палитр и переключатель системных цветов.
@@ -56,6 +57,8 @@ fun AppearanceSheet(
     onDynamicChange: (Boolean) -> Unit,
     onStreamingChange: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    transcriptScalePercent: Int = AppearanceStore.DEFAULT_TRANSCRIPT_SCALE_PERCENT,
+    onTranscriptScaleChange: (Int) -> Unit = {},
 ) {
     // Полная высота сразу: половина шторки оставляла нижние настройки
     // за пределами экрана, и они выглядели как отсутствующие.
@@ -159,6 +162,29 @@ fun AppearanceSheet(
                     )
                 }
                 Switch(checked = streaming, onCheckedChange = onStreamingChange)
+            }
+
+            HorizontalDivider()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.transcript_scale_title),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.transcript_scale_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TranscriptScaleSelector(
+                    scalePercent = transcriptScalePercent,
+                    onScaleChange = onTranscriptScaleChange,
+                )
             }
 
             // Номер сборки в интерфейсе: без него нельзя отличить новый APK от

@@ -44,6 +44,8 @@ class MultilingualCtcRecognizerTest {
             println("multilingual: токенов ${result.tokens.size}, текст: ${result.text}")
             assertEquals("токены", expectedTokens, result.tokens.toList())
             assertEquals("текст", expectedText, result.text)
+            assertEquals(true, result.words.isNotEmpty())
+            assertEquals(true, result.words.all { result.text.substring(it.fromUtf16, it.toUtf16).isNotBlank() && it.endMs > it.startMs })
             assertEquals(reference["frames"]!!.jsonPrimitive.int, result.inputFrames)
         }
     }

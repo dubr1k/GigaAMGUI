@@ -31,28 +31,40 @@ class PlatformAudioDecoder(
     private val resampler: Resampler = Resampler(),
 ) {
 
-    fun decode(uri: Uri): AudioClip {
+    fun decode(uri: Uri): AudioClip = decodeWithTrack(uri).clip
+
+    /** Декодирует первую аудиодорожку контейнера и возвращает её 1-индекс среди аудиодорожек. */
+    fun decodeWithTrack(uri: Uri): DecodedAudio {
         val extractor = MediaExtractor()
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
                 extractor.setDataSource(descriptor.fileDescriptor)
             } ?: throw LocalizedError(R.string.error_open_file)
 
-            val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
-                extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)
-                    ?.startsWith("audio/") == true
-            } ?: throw LocalizedError(R.string.error_no_audio_track)
+            var audioOrdinal = 0
+            var selectedTrack = -1
+            for (index in 0 until extractor.trackCount) {
+                if (extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    audioOrdinal++
+                    if (selectedTrack < 0) {
+                        selectedTrack = index
+                        break
+                    }
+                }
+            }
+            if (selectedTrack < 0) throw LocalizedError(R.string.error_no_audio_track)
 
-            extractor.selectTrack(trackIndex)
-            val inputFormat = extractor.getTrackFormat(trackIndex)
+            extractor.selectTrack(selectedTrack)
+            val inputFormat = extractor.getTrackFormat(selectedTrack)
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw LocalizedError(R.string.error_codec)
 
             // Оставляем запас для интерфейса, VAD и диаризации.
             val maxSamples = minOf(Int.MAX_VALUE.toLong(), Runtime.getRuntime().maxMemory() / 8)
-            return PcmSpool.decode(context.cacheDir, resampler, targetSampleRate, maxSamples) { output ->
+            val clip = PcmSpool.decode(context.cacheDir, resampler, targetSampleRate, maxSamples) { output ->
                 decodeTrack(extractor, inputFormat, mime, output)
             }
+            return DecodedAudio(clip = clip, audioTrackIndex = audioOrdinal, decoderKind = DECODER_PLATFORM)
         } catch (_: PcmSpool.TooLong) {
             throw LocalizedError(R.string.error_audio_too_long)
         } catch (_: OutOfMemoryError) {
@@ -66,6 +78,11 @@ class PlatformAudioDecoder(
         } finally {
             extractor.release()
         }
+    }
+
+    companion object {
+        const val DECODER_PLATFORM = "platform"
+        private const val TIMEOUT_US = 10_000L
     }
 
     private fun decodeTrack(
@@ -184,9 +201,5 @@ class PlatformAudioDecoder(
                 output.append(values, channels, rate)
             }
         }
-    }
-
-    private companion object {
-        const val TIMEOUT_US = 10_000L
     }
 }

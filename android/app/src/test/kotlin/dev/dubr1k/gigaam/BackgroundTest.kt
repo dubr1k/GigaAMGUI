@@ -153,6 +153,29 @@ class BackgroundTest {
         main.idle()
         assertEquals(context.getString(R.string.bg_record), label())
     }
+
+    @Test @Config(application = AudioApp::class)
+    fun captureNotificationNeverShowsSpeechTextAndWidgetStartsOrdinaryRecording() {
+        val app = context.giga
+        app.ready.value = true
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        // Запуск с виджета (launchWork без liveMode) остаётся обычной записью.
+        app.launchWork()
+        val capture = org.robolectric.Shadows.shadowOf(app).nextStartedService
+        val controller = org.robolectric.Robolectric.buildService(CaptureService::class.java).create()
+        controller.get().onStartCommand(capture, 0, 1)
+        val recState = app.recording.state.value as dev.dubr1k.gigaam.recording.RecordingState.Recording
+        assertFalse("запись с виджета должна быть обычной, не Live", recState.liveMode)
+
+        val shadow = org.robolectric.Shadows.shadowOf(controller.get())
+        val note = shadow.lastForegroundNotification
+        val text = (note.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty() +
+            " " + note.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString().orEmpty())
+        assertFalse("в уведомлении не должно быть текста речи", text.contains("добрый день"))
+        app.recording.stop()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        controller.destroy()
+    }
     class AudioApp : GigaApplication() {
         override fun recorder() = object : dev.dubr1k.gigaam.audio.Recorder {
             private lateinit var file: java.io.File

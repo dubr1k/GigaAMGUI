@@ -17,7 +17,11 @@ data class WorkQueue(
     val lastId: String? = null,
 )
 
-class QueueStore(private val context: Context) {
+class QueueStore(
+    private val context: Context,
+    /** Проверка внешнего владельца URI (например, журнала воспроизведения), чтобы не отозвать доступ раньше времени. */
+    private val isUriRetainedExternally: (Uri) -> Boolean = { false },
+) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "processing.json"))
     private val resolver get() = context.contentResolver
     private val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -85,8 +89,15 @@ class QueueStore(private val context: Context) {
     @Synchronized fun clear() {
         val queue = load()
         file.delete()
-        queue?.files?.map { it.uri }?.distinct()?.filter { it.scheme == "content" }?.forEach {
-            runCatching { resolver.releasePersistableUriPermission(it, read) }
+        queue?.files?.map { it.uri }?.distinct()?.filter { it.scheme == "content" }?.forEach { uri ->
+            if (!isUriRetainedExternally(uri)) {
+                runCatching { resolver.releasePersistableUriPermission(uri, read) }
+            }
         }
+    }
+
+    @Synchronized fun hasUri(uri: Uri): Boolean {
+        val target = uri.toString()
+        return load()?.files?.any { it.uri.toString() == target } == true
     }
 }

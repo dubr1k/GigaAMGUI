@@ -1,17 +1,34 @@
 package dev.dubr1k.gigaam
 
+import android.content.Context
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.history.HistoryRecord
+import dev.dubr1k.gigaam.recording.RecordingState
 import dev.dubr1k.gigaam.transcription.TranscriptionState
 import dev.dubr1k.gigaam.ui.GigaAmApp
+import dev.dubr1k.gigaam.ui.RESULT_MENU_BUTTON_TAG
+import dev.dubr1k.gigaam.ui.RecordScreen
+import dev.dubr1k.gigaam.ui.TRANSCRIPT_LIST_TAG
+import dev.dubr1k.gigaam.ui.TRANSCRIPT_SCALE_BUTTON_TAG
+import dev.dubr1k.gigaam.ui.TRANSCRIPT_SCALE_RESET_TAG
+import dev.dubr1k.gigaam.ui.theme.AppearanceStore
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
+import dev.dubr1k.gigaam.ui.transcriptScaleStepTag
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -42,9 +59,12 @@ class LayoutBoundsTest {
         ),
     )
 
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
     private val shownState = androidx.compose.runtime.mutableStateOf<TranscriptionState>(TranscriptionState.Empty)
     private val shownOpened = androidx.compose.runtime.mutableStateOf<HistoryRecord?>(null)
     private val shownRecords = androidx.compose.runtime.mutableStateOf<List<HistoryRecord>>(emptyList())
+    private val shownScale = mutableIntStateOf(AppearanceStore.DEFAULT_TRANSCRIPT_SCALE_PERCENT)
 
     /** setContent в тесте можно вызвать один раз, поэтому состояние переключается снаружи. */
     private fun start() {
@@ -60,6 +80,8 @@ class LayoutBoundsTest {
                     onExport = {},
                     onCloseRecord = {},
                     onReset = {},
+                    transcriptScalePercent = shownScale.intValue,
+                    onTranscriptScaleChange = { shownScale.intValue = it },
                 )
             }
         }
@@ -163,5 +185,157 @@ class LayoutBoundsTest {
         start()
         states.forEach { (stage, state) -> check("журнал/$stage", state, records = listOf(record)) }
         states.forEach { (stage, state) -> check("запись/$stage", state, opened = record) }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
+    fun compactResultHeaderLeavesSpaceForFirstTranscriptLine() {
+        RuntimeEnvironment.setFontScale(1.0f)
+        start()
+        val doneState = TranscriptionState.Done(
+            fileName = "встреча.mp4",
+            transcript = Transcript(
+                segments = listOf(
+                    TranscriptSegment(0.0, 4.0, "Добрый день, начнём встречу с обсуждения плана."),
+                    TranscriptSegment(4.0, 9.0, "Второй вопрос — сроки и ответственные."),
+                ),
+                durationSeconds = 9.0,
+            ),
+            modelLabel = "GigaAM v3 (CTC)",
+        )
+        render(doneState)
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val listTop = compose.onNodeWithTag(TRANSCRIPT_LIST_TAG).getUnclippedBoundsInRoot().top.value - root.top.value
+        val firstRowTop = compose.onNodeWithText("0:00 — 0:04").getUnclippedBoundsInRoot().top.value - root.top.value
+        // Было: 289dp до списка и 301dp до первой строки (341dp до текста реплики).
+        assert(listTop <= 88f) { "Верхняя шапка слишком высокая: listTop=${listTop}dp (лимит <= 88dp)" }
+        assert(firstRowTop <= 88f) {
+            "До первой строки стенограммы слишком далеко: firstRowTop=${firstRowTop}dp (лимит <= 88dp)"
+        }
+        // В верхней панели результата остаются только возврат, имя, Аа, карандаш и меню.
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).assertIsDisplayed()
+        compose.onNodeWithTag(TRANSCRIPT_SCALE_BUTTON_TAG).assertIsDisplayed()
+        compose.onNodeWithTag("edit-transcript").assertIsDisplayed()
+        compose.onNodeWithTag(RESULT_MENU_BUTTON_TAG).assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.action_models)).assertDoesNotExist()
+        compose.onNodeWithContentDescription(context.getString(R.string.appearance_title)).assertDoesNotExist()
+        assertNothingOverlaps("результат 360x800")
+        assertInsideScreen("результат 360x800")
+
+        // То же требование для открытой записи из журнала.
+        render(TranscriptionState.Empty, opened = record)
+        val openedFirstRowTop = compose.onNodeWithText("0:00 — 0:04").getUnclippedBoundsInRoot().top.value - root.top.value
+        assert(openedFirstRowTop <= 88f) {
+            "Запись журнала: до первой строки ${openedFirstRowTop}dp (лимит <= 88dp)"
+        }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp-xxhdpi")
+    fun compactResultHeaderFirstUtteranceFitsWithin88DpAtDeviceDensity() {
+        RuntimeEnvironment.setFontScale(1.0f)
+        start()
+        val doneState = TranscriptionState.Done(
+            fileName = "встреча.mp4",
+            transcript = Transcript(
+                segments = listOf(
+                    TranscriptSegment(0.0, 4.0, "Добрый день, начнём встречу с обсуждения плана."),
+                ),
+                durationSeconds = 4.0,
+            ),
+            modelLabel = "GigaAM v3 (CTC)",
+        )
+        render(doneState)
+        val root = compose.onRoot().getUnclippedBoundsInRoot()
+        val firstRowTop = compose.onNodeWithText("0:00 — 0:04").getUnclippedBoundsInRoot().top.value - root.top.value
+        val firstTextTop = compose.onNodeWithText("Добрый день, начнём встречу с обсуждения плана.")
+            .getUnclippedBoundsInRoot().top.value - root.top.value
+        assert(firstRowTop <= 88f) { "xxhdpi firstRowTop=${firstRowTop}dp > 88dp" }
+        assert(firstTextTop <= 88f) { "xxhdpi firstTextTop=${firstTextTop}dp > 88dp" }
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
+    fun resultSaveAndDiarizationWarningsRemainVisible() {
+        RuntimeEnvironment.setFontScale(1.0f)
+        start()
+        render(
+            TranscriptionState.Done(
+                fileName = "встреча.mp4",
+                transcript = Transcript(
+                    segments = listOf(TranscriptSegment(0.0, 4.0, "Добрый день.")),
+                    durationSeconds = 4.0,
+                ),
+                modelLabel = "GigaAM v3 (CTC)",
+                completed = 1,
+                failed = listOf("битый.wav"),
+                unlabelled = listOf("встреча.mp4"),
+                journalFailed = true,
+            ),
+        )
+        compose.onNodeWithText(context.getString(R.string.journal_write_failed)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.speakers_missing, "встреча.mp4")).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.queue_failed, "битый.wav")).assertIsDisplayed()
+        compose.onNodeWithText("Добрый день.").assertIsDisplayed()
+        assertNothingOverlaps("предупреждения результата")
+        assertInsideScreen("предупреждения результата")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
+    fun twoHundredPercentScaleKeepsResultAndControlsAccessibleOnNarrowScreen() {
+        RuntimeEnvironment.setFontScale(1.0f)
+        shownScale.intValue = 200
+        start()
+        val diarized = record.copy(
+            segments = listOf(
+                TranscriptSegment(0.0, 4.0, "Добрый день, начнём встречу с обсуждения плана.", "Спикер с очень длинным именем 1"),
+                TranscriptSegment(4.0, 9.0, "Второй вопрос — сроки и ответственные.", "Спикер 2"),
+            ),
+        )
+        render(TranscriptionState.Empty, opened = diarized)
+        assertNothingOverlaps("результат 200% на 360dp")
+        assertInsideScreen("результат 200% на 360dp")
+
+        compose.onNodeWithContentDescription(context.getString(R.string.action_back)).assertIsDisplayed()
+        compose.onNodeWithTag("edit-transcript").assertIsDisplayed()
+        compose.onNodeWithTag(RESULT_MENU_BUTTON_TAG).assertIsDisplayed()
+        compose.onNodeWithTag(TRANSCRIPT_SCALE_BUTTON_TAG).assertIsDisplayed().performClick()
+        compose.waitForIdle()
+
+        AppearanceStore.TRANSCRIPT_SCALE_STEPS.forEach { step ->
+            compose.onNodeWithTag(transcriptScaleStepTag(step)).assertIsDisplayed()
+        }
+        compose.onNodeWithTag(TRANSCRIPT_SCALE_RESET_TAG).assertIsDisplayed()
+        assertNothingOverlaps("шторка Аа на 360dp")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w360dp-h800dp")
+    fun twoHundredPercentScaleKeepsLiveRecordScreenAccessibleOnNarrowScreen() {
+        RuntimeEnvironment.setFontScale(1.0f)
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                RecordScreen(
+                    state = RecordingState.Recording("запись.wav", 42.0, 0.6f),
+                    onStop = {},
+                    onStopAndTranscribe = {},
+                    onCancel = {},
+                    transcriptScalePercent = 200,
+                    liveLines = listOf(
+                        "Первая подтверждённая фраза с крупным шрифтом на узком экране.",
+                        "Вторая фраза проверяет перенос строк без обрезания.",
+                    ),
+                    liveDraft = "текущий черновик речи",
+                    onTranscriptScaleChange = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertNothingOverlaps("Live запись 200% на 360dp")
+        assertInsideScreen("Live запись 200% на 360dp")
+        compose.onNodeWithTag(TRANSCRIPT_SCALE_BUTTON_TAG).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.bg_pause)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.recording_stop_only)).assertIsDisplayed()
     }
 }

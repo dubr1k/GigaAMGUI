@@ -66,6 +66,11 @@ class TinyAsrEngineTest {
             val duration = clip.samples.size.toDouble() / clip.sampleRate
             val transcript = engine.transcribe(samples, duration)
             assertEquals("сегменты не пустые", true, transcript.segments.isNotEmpty())
+            assertTrue("при объединении потеряны метки слов", transcript.segments.all { segment ->
+                segment.words.isNotEmpty() && segment.words.all {
+                    segment.text.substring(it.fromUtf16, it.toUtf16).isNotBlank() && it.endMs > it.startMs
+                }
+            })
             assertTrue(
                 "сегменты внутри длительности: ${transcript.segments}",
                 transcript.segments.all { it.startSeconds >= 0.0 && it.endSeconds <= duration + 0.5 },
@@ -218,5 +223,35 @@ class TinyAsrEngineTest {
             progress.all { it >= 0.0 && it <= duration + 0.5 },
         )
         println("на лету: $streamed")
+    }
+
+    @Test
+    fun groupIntoRepliesPreservesWordTimestampsAndUtf16Spans() {
+        val input = listOf(
+            TinyWord("Да,", 0.30, 0.51),
+            TinyWord("да,", 0.95, 1.15),
+            TinyWord("в", 1.30, 1.42),
+            TinyWord("пять", 1.42, 1.75),
+            // Пауза > 1.2 с открывает новую реплику.
+            TinyWord("Отлично", 3.50, 4.10),
+        )
+        val segments = TinyAsrEngine.groupIntoReplies(input)
+        assertEquals(2, segments.size)
+
+        val first = segments[0]
+        assertEquals("Да, да, в пять", first.text)
+        assertEquals(4, first.words.size)
+        assertEquals(300L, first.words[0].startMs)
+        assertEquals(510L, first.words[0].endMs)
+        assertEquals("Да,", first.text.substring(first.words[0].fromUtf16, first.words[0].toUtf16))
+        assertEquals(950L, first.words[1].startMs)
+        assertEquals(1150L, first.words[1].endMs)
+        assertEquals("да,", first.text.substring(first.words[1].fromUtf16, first.words[1].toUtf16))
+
+        val second = segments[1]
+        assertEquals("Отлично", second.text)
+        assertEquals(1, second.words.size)
+        assertEquals(3500L, second.words[0].startMs)
+        assertEquals(4100L, second.words[0].endMs)
     }
 }

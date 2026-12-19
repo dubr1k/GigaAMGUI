@@ -223,7 +223,9 @@ abstract class WorkService : Service() {
 class CaptureService : WorkService() {
     override fun begin() {
         giga.trace.reset()
-        giga.recording.start()
+        val live = giga.pendingLiveMode
+        giga.pendingLiveMode = false
+        giga.recording.start(liveMode = live)
         // Sample actual peaks at the recorder cadence. Only redraw a visible home screen
         // at a bounded rate; never stream audio samples or allocate on the audio thread.
         scope.launch {

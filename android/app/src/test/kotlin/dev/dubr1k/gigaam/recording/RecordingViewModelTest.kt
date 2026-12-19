@@ -56,6 +56,10 @@ class RecordingViewModelTest {
         override var seconds: Double = 0.0
         override var level: Float = 0f
         override var isRecording: Boolean = false
+        var activePcmListener: dev.dubr1k.gigaam.audio.PcmListener? = null
+        override fun setPcmListener(listener: dev.dubr1k.gigaam.audio.PcmListener?) {
+            activePcmListener = listener
+        }
 
         override fun start(target: File) {
             failOnStart?.let { throw IllegalStateException(it) }
@@ -262,5 +266,41 @@ class RecordingViewModelTest {
         val name = RecordingViewModel.defaultName(0L, "Запись")
         assertTrue("в имени есть дата: $name", name.startsWith("Запись "))
         assertTrue("расширение wav: $name", name.endsWith(".wav"))
+    }
+
+    @Test
+    fun liveModeSavesWavFirstAndCompletesWithSingleTranscript() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        var completedFile: File? = null
+        var completedText: String? = null
+        val vm = RecordingViewModel(
+            recorder = recorder,
+            store = store,
+            dispatcher = dispatcher,
+            nameFor = { "live-rec.wav" },
+            now = { 0L },
+            liveRecognizerFactory = {
+                LiveWindowRecognizer { _, _ -> LiveWindowOutput("добрый день") }
+            },
+            onLiveCompleted = { wav, transcript ->
+                completedFile = wav
+                completedText = transcript.text
+            },
+        )
+
+        vm.start(liveMode = true)
+        val rec = vm.state.value as RecordingState.Recording
+        assertTrue(rec.liveMode)
+
+        val speech = ShortArray(3200) { i -> (10_000.0 * kotlin.math.sin(i / 8.0)).toInt().toShort() }
+        recorder.activePcmListener?.onPcm(0L, speech, speech.size)
+        recorder.seconds = 0.2
+
+        vm.stop()
+        advanceUntilIdle()
+
+        assertTrue("WAV сохранён в каталоге записей", completedFile?.isFile == true)
+        assertEquals("добрый день", completedText)
+        assertEquals(RecordingState.Idle, vm.state.value)
     }
 }

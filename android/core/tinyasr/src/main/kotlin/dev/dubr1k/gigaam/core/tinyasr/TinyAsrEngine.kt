@@ -2,15 +2,18 @@ package dev.dubr1k.gigaam.core.tinyasr
 
 import dev.dubr1k.gigaam.core.asr.RecognitionResult
 import dev.dubr1k.gigaam.core.asr.Recognizer
+import dev.dubr1k.gigaam.core.asr.TimedWord
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.asr.TranscriptionListener
+import dev.dubr1k.gigaam.core.asr.WordOrigin
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.float
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.roundToLong
 
 /** Слово с таймкодами: TinyASR отдаёт именно их, а не готовые абзацы. */
 data class TinyWord(
@@ -106,28 +109,11 @@ class TinyAsrEngine(
         return Transcript(segments = groupIntoReplies(words), durationSeconds = durationSeconds)
     }
 
-    private fun groupIntoReplies(words: List<TinyWord>): List<TranscriptSegment> {
-        if (words.isEmpty()) return emptyList()
+    /** Языки, запрошенные при создании движка (null — автоопределение). */
+    val requestedLanguages: String? get() = languages
 
-        val segments = ArrayList<TranscriptSegment>()
-        var text = StringBuilder()
-        var start = words.first().startSeconds
-        var end = words.first().endSeconds
-
-        for (word in words) {
-            val gap = word.startSeconds - end
-            if (text.isNotEmpty() && gap > SEGMENT_PAUSE_SECONDS) {
-                segments += TranscriptSegment(start, end, text.toString().trim())
-                text = StringBuilder()
-                start = word.startSeconds
-            }
-            if (text.isNotEmpty()) text.append(' ')
-            text.append(word.text)
-            end = maxOf(end, word.endSeconds)
-        }
-        if (text.isNotBlank()) segments += TranscriptSegment(start, end, text.toString().trim())
-        return segments
-    }
+    private fun groupIntoReplies(words: List<TinyWord>): List<TranscriptSegment> =
+        Companion.groupIntoReplies(words)
 
     private fun parseWords(chunk: String): List<TinyWord> {
         val element = runCatching { Json.parseToJsonElement(chunk) }.getOrNull() ?: return emptyList()
@@ -151,6 +137,69 @@ class TinyAsrEngine(
 
     override fun close() {
         TinyAsrNative.free(models)
+    }
+
+    companion object {
+        /**
+         * Собрать реплики из слов TinyASR, сохраняя временные границы и
+         * UTF-16 диапазоны каждого [TinyWord] в [TranscriptSegment.words].
+         */
+        fun groupIntoReplies(words: List<TinyWord>): List<TranscriptSegment> {
+            if (words.isEmpty()) return emptyList()
+
+            val segments = ArrayList<TranscriptSegment>()
+            var text = StringBuilder()
+            var timedWords = ArrayList<TimedWord>()
+            var start = words.first().startSeconds
+            var end = words.first().endSeconds
+            var prevEndMs = 0L
+
+            fun flush() {
+                val built = text.toString().trim()
+                if (built.isNotBlank()) {
+                    segments += TranscriptSegment(
+                        startSeconds = start,
+                        endSeconds = end,
+                        text = built,
+                        words = timedWords.toList(),
+                    )
+                }
+            }
+
+            for (word in words) {
+                val cleanWord = word.text.trim()
+                if (cleanWord.isEmpty()) continue
+                val gap = word.startSeconds - end
+                if (text.isNotEmpty() && gap > SEGMENT_PAUSE_SECONDS) {
+                    flush()
+                    text = StringBuilder()
+                    timedWords = ArrayList()
+                    start = word.startSeconds
+                    prevEndMs = (start * 1000.0).roundToLong().coerceAtLeast(0L)
+                }
+                if (text.isNotEmpty()) text.append(' ')
+                val fromUtf16 = text.length
+                text.append(cleanWord)
+                val toUtf16 = text.length
+                val rawStartMs = (word.startSeconds * 1000.0).roundToLong().coerceAtLeast(0L)
+                val wStartMs = if (timedWords.isEmpty()) rawStartMs else maxOf(prevEndMs, rawStartMs)
+                val rawEndMs = (word.endSeconds * 1000.0).roundToLong()
+                val wEndMs = maxOf(wStartMs + 1L, rawEndMs)
+                timedWords.add(
+                    TimedWord(
+                        startMs = wStartMs,
+                        endMs = wEndMs,
+                        fromUtf16 = fromUtf16,
+                        toUtf16 = toUtf16,
+                        origin = WordOrigin.ASR,
+                    ),
+                )
+                prevEndMs = wEndMs
+                end = maxOf(end, word.endSeconds)
+            }
+            flush()
+            return segments
+        }
     }
 }
 

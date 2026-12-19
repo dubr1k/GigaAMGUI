@@ -4,6 +4,8 @@ import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
 import android.content.Context
 import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.audio.AudioImport
+import dev.dubr1k.gigaam.audio.DecodedAudio
+import dev.dubr1k.gigaam.core.asr.CtcWordAligner
 import dev.dubr1k.gigaam.core.asr.GigaAmCtcRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmRnntRecognizer
 import dev.dubr1k.gigaam.core.asr.GigaAmV3RnntRecognizer
@@ -19,10 +21,12 @@ import dev.dubr1k.gigaam.core.diarization.alignSpeakers
 import dev.dubr1k.gigaam.core.models.AsrModelKind
 import dev.dubr1k.gigaam.core.models.AsrModelSpec
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrEngine
+import dev.dubr1k.gigaam.core.features.LogMelFeatures
 import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.core.media.WavDecoder
 import dev.dubr1k.gigaam.models.ModelStore
+import dev.dubr1k.gigaam.recording.LiveWindowOutput
 import dev.dubr1k.gigaam.text.LocalizedError
 
 /** Снимок выбора при запуске задачи; те же веса и подпись используются для всей очереди. */
@@ -49,6 +53,7 @@ class TranscriptionEngine(
     private val decoder = AudioImport(context)
     private var recognizer: Recognizer? = null
     private var vad: SileroVad? = null
+    private var aligner: CtcWordAligner? = null
     private var pipeline: TranscriptionPipeline? = null
 
     @Synchronized
@@ -56,13 +61,17 @@ class TranscriptionEngine(
      * Запись диктофона — это уже WAV 16 кГц моно, её не нужно прогонять через
      * MediaExtractor: читаем заголовок и берём образцы как есть.
      */
-    fun decode(source: QueuedFile): AudioClip {
+    fun decode(source: QueuedFile): AudioClip = decodeWithTrack(source).clip
+
+    @Synchronized
+    fun decodeWithTrack(source: QueuedFile): DecodedAudio {
         val recorded = source.file
-        if (recorded == null) return decoder.decode(source.uri)
+        if (recorded == null) return decoder.decodeWithTrack(source.uri)
 
         val clip = WavDecoder().decode(recorded.readBytes())
-        if (clip.sampleRate == Resampler.TARGET_RATE) return clip
-        return Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE)
+        val normalized = if (clip.sampleRate == Resampler.TARGET_RATE) clip
+        else Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE)
+        return DecodedAudio(clip = normalized, audioTrackIndex = 1, decoderKind = "wav")
     }
 
     @Synchronized
@@ -81,6 +90,41 @@ class TranscriptionEngine(
                 builtFor = model
             }
             engine.transcribe(clip, listener)
+        }
+    }
+
+    private val liveFeatures = LogMelFeatures()
+
+    /**
+     * Распознать одно ограниченное Live-окно (16 кГц моно), переиспользуя уже
+     * загруженную модель без перечитывания всего растущего WAV.
+     */
+    @Synchronized
+    fun recognizeLiveWindow(model: JobModel, samples: FloatArray): LiveWindowOutput {
+        if (samples.isEmpty()) return LiveWindowOutput("")
+        if (builtFor != model) reset()
+
+        return if (model.spec.kind == AsrModelKind.TINY_ASR) {
+            // Для TinyASR подаём только ограниченное окно PCM, не весь файл.
+            val engine = tinyAsr ?: buildTiny(model).also {
+                tinyAsr = it
+                builtFor = model
+            }
+            val duration = samples.size.toDouble() / Resampler.TARGET_RATE
+            val transcript = engine.transcribe(samples, duration)
+            val text = transcript.text
+            val words = transcript.segments.flatMap { it.words }
+            LiveWindowOutput(text = text, words = if (transcript.segments.size == 1) words else emptyList())
+        } else {
+            if (pipeline == null) {
+                pipeline = buildPipeline(model.spec)
+                builtFor = model
+            }
+            val activeRecognizer = recognizer ?: return LiveWindowOutput("")
+            val feats = liveFeatures.extract(samples)
+            if (feats.isEmpty()) return LiveWindowOutput("")
+            val res = activeRecognizer.recognize(feats)
+            LiveWindowOutput(text = res.text.trim(), words = res.words)
         }
     }
 
@@ -191,10 +235,30 @@ class TranscriptionEngine(
             null
         }
 
+        // Для v4 RNN-T без номеров кадров подключаем локальный CTC-выравниватель,
+        // только если веса v3 CTC уже скачаны (без фоновой загрузки).
+        val ctcAligner: CtcWordAligner? = if (spec.key == dev.dubr1k.gigaam.core.models.ModelCatalog.v4Rnnt.key) {
+            val ctcStore = ModelStore(currentRoot(), dev.dubr1k.gigaam.core.models.ModelCatalog.v3Ctc)
+            val ctcVocabFile = ctcStore.vocabulary
+            if (ctcStore.missing().isEmpty() && ctcVocabFile != null && ctcVocabFile.isFile) {
+                runCatching {
+                    CtcWordAligner(
+                        modelPath = ctcStore.primary.absolutePath,
+                        vocabulary = Vocabulary.parse(ctcVocabFile.readText()),
+                    ).also { aligner = it }
+                }.getOrNull()
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
         return TranscriptionPipeline(
             recognizer = engine,
             vad = vadDetector,
             sampleRate = Resampler.TARGET_RATE,
+            aligner = ctcAligner,
         )
     }
 
@@ -203,8 +267,10 @@ class TranscriptionEngine(
     fun reset() {
         runCatching { (recognizer as? AutoCloseable)?.close() }
         runCatching { vad?.close() }
+        runCatching { aligner?.close() }
         recognizer = null
         vad = null
+        aligner = null
         pipeline = null
         builtFor = null
         runCatching { diarizer?.close() }

@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.CreationExtras
 import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.audio.PlaybackSourceStore
 import dev.dubr1k.gigaam.core.history.HistoryStore
 import dev.dubr1k.gigaam.text.LocalizedError
 import dev.dubr1k.gigaam.text.translate
@@ -20,8 +21,11 @@ class ProductionTranscriptionViewModel(
     writeText: suspend (Uri, String) -> Unit,
     streaming: () -> Boolean,
     errorText: (Throwable, Int) -> String,
+    playbackSources: PlaybackSourceStore? = null,
 ) : TranscriptionViewModel(
     decode = { file -> kotlinx.coroutines.runInterruptible { engine.decode(file) } },
+    decodeWithTrack = { file -> kotlinx.coroutines.runInterruptible { engine.decodeWithTrack(file) } },
+    playbackSources = playbackSources,
     jobModel = jobModel,
     transcribe = engine::transcribe,
     speakerDefault = { if (diarization.enabled) diarization.speakerCount else null },
@@ -36,13 +40,26 @@ class ProductionTranscriptionViewModel(
     /** Вызывается на IO перед удалением весов, чтобы освободить нативные сессии и файлы. */
     fun releaseWeights() = engine.reset()
 
+    /** Переиспользуемый Live-распознаватель на текущей выбранной модели (без повторного чтения WAV). */
+    fun liveWindowRecognizer(): dev.dubr1k.gigaam.recording.LiveWindowRecognizer {
+        val model = currentJobModel()
+        return dev.dubr1k.gigaam.recording.LiveWindowRecognizer { samples, _ ->
+            engine.recognizeLiveWindow(model, samples)
+        }
+    }
+
+    private val currentJobModel: () -> JobModel = jobModel
+
     override fun onCleared() {
         engine.close()
         super.onCleared()
     }
 
     companion object {
-        fun factory(context: Context): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun factory(
+            context: Context,
+            playbackSources: PlaybackSourceStore? = null,
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
                 val application = context.applicationContext
                 val history = HistoryStore(File(application.filesDir, "history"))
@@ -85,6 +102,7 @@ class ProductionTranscriptionViewModel(
                     writeText = writeText,
                     streaming = { appearance.streaming },
                     errorText = { error, fallback -> error.translate(application, fallback) },
+                    playbackSources = playbackSources ?: PlaybackSourceStore(application),
                 ) as T
             }
         }

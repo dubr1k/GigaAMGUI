@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.core.export
 
+import dev.dubr1k.gigaam.core.asr.TimedWord
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import org.junit.Assert.assertEquals
@@ -191,5 +192,51 @@ class TranscriptExporterTest {
         assertEquals("01:15", TranscriptExporter.timestamp(75.5))
         assertEquals("01:02:03", TranscriptExporter.timestamp(3723.0))
         assertEquals("01:02:03,004", TranscriptExporter.subtitleTimestamp(3723.004, ','))
+    }
+
+    @Test
+    fun subtitlesAndExportsAreByteIdenticalWithWordTimestampsAndReplies() {
+        val base = Transcript(
+            segments = listOf(
+                TranscriptSegment(0.3, 2.55, "Да, да, в пять", speaker = "Спикер 1"),
+                TranscriptSegment(3.0, 4.4, "Отлично, до встречи", speaker = "Спикер 1"),
+            ),
+            durationSeconds = 5.0,
+        )
+        val withWords = Transcript(
+            segments = listOf(
+                base.segments[0].copy(
+                    words = listOf(
+                        TimedWord(300L, 510L, 0, 2),
+                        TimedWord(950L, 1150L, 4, 6),
+                    ),
+                ),
+                base.segments[1].copy(
+                    words = listOf(TimedWord(3000L, 3550L, 0, 7)),
+                ),
+            ),
+            durationSeconds = 5.0,
+        )
+        for (format in ExportFormat.entries) {
+            assertEquals(
+                "формат $format не должен меняться от наличия words",
+                TranscriptExporter.render(base, format, "встреча"),
+                TranscriptExporter.render(withWords, format, "встреча"),
+            )
+        }
+        // При правке текста субтитры меняют только текст, оставляя исходные границы времени.
+        val edited = withWords.copy(
+            segments = listOf(
+                withWords.segments[0].copy(text = "Да, нет, в пять"),
+                withWords.segments[1],
+            ),
+        )
+        val srtBefore = TranscriptExporter.render(withWords, ExportFormat.SRT, "встреча")
+        val srtAfter = TranscriptExporter.render(edited, ExportFormat.SRT, "встреча")
+        assertEquals(
+            srtBefore.lines().filter { "-->" in it },
+            srtAfter.lines().filter { "-->" in it },
+        )
+        assertTrue(srtAfter.contains("Да, нет, в пять"))
     }
 }

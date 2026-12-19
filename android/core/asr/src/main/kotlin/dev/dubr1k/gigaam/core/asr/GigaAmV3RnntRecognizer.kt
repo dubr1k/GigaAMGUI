@@ -9,6 +9,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
+import kotlin.math.roundToLong
 
 /**
  * GigaAM v3 (e2e RNN-T) через ONNX Runtime: три отдельных INT8-графа.
@@ -155,6 +156,7 @@ class GigaAmV3RnntRecognizer(
             return RecognitionResult(IntArray(0), "", inputFrames, 0)
         }
         val tokens = ArrayList<Int>(encodedFrames)
+        val tokenFrames = ArrayList<Int>(encodedFrames)
         val opened = ArrayList<OnnxTensor>(TENSORS_PER_STEP)
         try {
             val step = Prediction(opened)
@@ -164,17 +166,34 @@ class GigaAmV3RnntRecognizer(
                     val token = step.advance()
                     if (token == blank) break
                     tokens.add(token)
+                    tokenFrames.add(frame)
                 }
             }
         } finally {
             for (tensor in opened) tensor.close()
         }
 
+        val tokenIds = tokens.toIntArray()
+        val startFrames = tokenFrames.toIntArray()
+        val frameDurationMs = RecognitionResult.DEFAULT_FRAME_DURATION_MS
+        val windowDurationMs = (encodedFrames * frameDurationMs).roundToLong()
+        val words = vocabulary.buildTimedWords(
+            tokenIds = tokenIds,
+            tokenStartFrames = startFrames,
+            tokenEndFrames = null,
+            frameDurationMs = frameDurationMs,
+            windowDurationMs = windowDurationMs,
+            filterBlank = false,
+        )
         return RecognitionResult(
-            tokens = tokens.toIntArray(),
+            tokens = tokenIds,
             text = vocabulary.render(tokens),
             inputFrames = inputFrames,
             outputFrames = encodedFrames,
+            tokenStartFrames = startFrames,
+            tokenEndFrames = null,
+            frameDurationMs = frameDurationMs,
+            words = words,
         )
     }
 

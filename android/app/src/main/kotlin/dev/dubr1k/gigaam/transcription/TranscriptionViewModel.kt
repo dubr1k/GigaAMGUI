@@ -10,9 +10,14 @@ import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import dev.dubr1k.gigaam.R
 import androidx.lifecycle.viewModelScope
+import dev.dubr1k.gigaam.audio.DecodedAudio
+import dev.dubr1k.gigaam.audio.PlaybackSourceEntry
+import dev.dubr1k.gigaam.audio.PlaybackSourceStore
+import dev.dubr1k.gigaam.core.asr.TimedWord
 import dev.dubr1k.gigaam.core.asr.Transcript
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.asr.TranscriptionListener
+import dev.dubr1k.gigaam.core.asr.WordEditMapper
 import dev.dubr1k.gigaam.core.export.ExportFormat
 import dev.dubr1k.gigaam.core.export.TranscriptExporter
 import dev.dubr1k.gigaam.core.history.HistoryRecord
@@ -70,6 +75,9 @@ open class TranscriptionViewModel(
     private val rememberCount: (Int) -> Unit = {},
     private val assignSpeakers: (JobModel, AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
         { _, _, _, _, _ -> error("Нет движка диаризации") },
+    private val realignSegment: (suspend (HistoryRecord, Int, String) -> List<TimedWord>)? = null,
+    private val decodeWithTrack: (suspend (QueuedFile) -> DecodedAudio)? = null,
+    internal val playbackSources: PlaybackSourceStore? = null,
 ) : ViewModel() {
     data class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?, val initialCount: Int = selected ?: 0,
         val id: String = UUID.randomUUID().toString(),
@@ -141,8 +149,18 @@ open class TranscriptionViewModel(
     fun beginEdit() {
         if (running || _edit.value != null) return
         val done = _state.value as? TranscriptionState.Done
-        val record = _opened.value ?: _records.value.firstOrNull {
-            it.id == lastResultId && done != null && !done.journalFailed && it.segments == done.transcript.segments
+        val record = _opened.value ?: run {
+            val id = lastResultId ?: return@run null
+            if (done == null || done.journalFailed) return@run null
+            val loaded = history?.load(id)
+                ?: _records.value.firstOrNull { it.id == id }
+                ?: return@run null
+            if (loaded.segments.map { it.copy(words = emptyList()) } !=
+                done.transcript.segments.map { it.copy(words = emptyList()) }
+            ) {
+                return@run null
+            }
+            loaded
         } ?: return
         if (record.segments.isNotEmpty()) _edit.value = Edit(record)
     }
@@ -154,13 +172,41 @@ open class TranscriptionViewModel(
         val current = draft.row(index)
         val row = when {
             text == null && speaker == null -> source
+            text != null -> {
+                val mappedWords = WordEditMapper.preserveTimingsOnEdit(
+                    oldText = source.text,
+                    newText = text.trim(),
+                    oldWords = source.words,
+                )
+                current.copy(text = text, words = mappedWords)
+            }
             else -> current.copy(
-                text = text ?: current.text,
-                speaker = if (speaker == null) current.speaker else speaker.lineSequence().joinToString(" ").ifEmpty { null },
+                speaker = speaker!!.lineSequence().joinToString(" ").ifEmpty { null },
             )
         }
         val changes = if (row == source) draft.changes - index else draft.changes + (index to row)
         _edit.value = draft.copy(changes = changes, failed = false)
+    }
+
+    val canRealignEdits: Boolean get() = realignSegment != null
+
+    /** Повторно привязать изменённую фразу локальным выравниванием без изменения её текста. */
+    fun realignRow(index: Int) {
+        val aligner = realignSegment ?: return
+        val draft = _edit.value ?: return
+        if (draft.saving) return
+        val current = draft.row(index)
+        val text = current.text.trim()
+        if (text.isEmpty()) return
+        viewModelScope.launch {
+            val aligned = runCatching { withContext(background) { aligner(draft.original, index, text) } }
+                .getOrDefault(emptyList())
+            val latest = _edit.value ?: return@launch
+            if (latest.original.id != draft.original.id || latest.saving) return@launch
+            if (latest.row(index).text.trim() != text || aligned.isEmpty()) return@launch
+            val updatedRow = latest.row(index).copy(words = aligned)
+            _edit.value = latest.copy(changes = latest.changes + (index to updatedRow), failed = false)
+        }
     }
 
     fun discardEdit() {
@@ -179,11 +225,24 @@ open class TranscriptionViewModel(
                     check(store.load(original.id) == original)
                     val rows = original.segments.toMutableList()
                     for ((i, row) in draft.changes) {
-                        rows[i] = row.copy(text = row.text.trim(), speaker = row.speaker?.trim()?.ifBlank { null })
+                        val source = original.segments[i]
+                        val cleanText = row.text.trim()
+                        val cleanSpeaker = row.speaker?.trim()?.ifBlank { null }
+                        val finalWords = when {
+                            cleanText == source.text -> source.words
+                            row.words.isNotEmpty() -> row.words
+                            else -> WordEditMapper.preserveTimingsOnEdit(
+                                oldText = source.text,
+                                newText = cleanText,
+                                oldWords = source.words,
+                            )
+                        }
+                        rows[i] = row.copy(text = cleanText, speaker = cleanSpeaker, words = finalWords)
                     }
                     original.copy(segments = rows).also { store.save(it) }
                 }
-                _records.value = _records.value.map { if (it.id == updated.id) updated else it }
+                val summary = updated.copy(segments = updated.segments.map { it.copy(words = emptyList()) })
+                _records.value = _records.value.map { if (it.id == updated.id) summary else it }
                 if (_opened.value?.id == updated.id) _opened.value = updated
                 val done = _state.value as? TranscriptionState.Done
                 if (done != null && lastResultId == updated.id) _state.value = done.copy(transcript = updated.toTranscript())
@@ -292,7 +351,10 @@ open class TranscriptionViewModel(
                 )
 
                 try {
-                    val clip = withContext(background) { decode(file) }
+                    val decodedAudio = withContext(background) {
+                        decodeWithTrack?.invoke(file) ?: DecodedAudio(decode(file))
+                    }
+                    val clip = decodedAudio.clip
                     if (clip.samples.isEmpty()) throw LocalizedError(R.string.error_no_sound)
 
                     val duration = clip.samples.size.toDouble() / clip.sampleRate
@@ -353,6 +415,23 @@ open class TranscriptionViewModel(
                     suspend fun saveResult(result: Transcript): Boolean {
                         try {
                             remember(file.name, result, model.label, id, created)
+                            // Передаём владение источником и URI журналу до очистки очереди.
+                            playbackSources?.let { sources ->
+                                withContext(io) {
+                                    sources.register(
+                                        PlaybackSourceEntry(
+                                            recordId = id,
+                                            localRecordingName = file.file?.name,
+                                            contentUri = if (file.file == null) file.uri.toString() else null,
+                                            audioTrackIndex = decodedAudio.audioTrackIndex,
+                                            durationMs = (result.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+                                            displayName = file.name,
+                                            sizeBytes = file.file?.length(),
+                                            lastModifiedMs = file.file?.lastModified() ?: created,
+                                        ),
+                                    )
+                                }
+                            }
                             return true
                         } catch (cancelled: kotlinx.coroutines.CancellationException) {
                             throw cancelled
@@ -433,8 +512,77 @@ open class TranscriptionViewModel(
         _records.value = withContext(io) { store.list() }
     }
 
+    /**
+     * Сохранить завершённую Live-запись как одну запись журнала со ссылкой на
+     * локальный WAV и открыть её в плеере. Опциональная диаризация выполняется
+     * после сохранения и обновляет ту же запись только если пользователь ещё не
+     * сохранял ручные правки.
+     */
+    fun saveLiveTranscript(
+        wavFile: java.io.File,
+        transcript: Transcript,
+        model: JobModel = jobModel(),
+        runDiarization: Boolean = speakerDefault() != null,
+    ) {
+        val store = history ?: return
+        val id = newId()
+        val created = now()
+        viewModelScope.launch {
+            val savedRecord = withContext(io) {
+                val record = transcript.toHistoryRecord(
+                    id = id,
+                    fileName = wavFile.name,
+                    createdAtMillis = created,
+                    modelLabel = model.label,
+                )
+                store.save(record)
+                playbackSources?.register(
+                    PlaybackSourceEntry(
+                        recordId = id,
+                        localRecordingName = wavFile.name,
+                        contentUri = null,
+                        audioTrackIndex = 1,
+                        durationMs = (transcript.durationSeconds * 1000.0).toLong().coerceAtLeast(0L),
+                        displayName = wavFile.name,
+                        sizeBytes = wavFile.length(),
+                        lastModifiedMs = wavFile.lastModified(),
+                    ),
+                )
+                record
+            }
+            lastResultId = id
+            _records.value = withContext(io) { store.list() }
+            _opened.value = savedRecord
+            _state.value = TranscriptionState.Empty
+
+            if (runDiarization && transcript.segments.isNotEmpty()) {
+                val speakersCount = speakerDefault()?.takeIf { it > 0 }
+                runCatching {
+                    val clip = withContext(background) {
+                        decode(QueuedFile(Uri.fromFile(wavFile), wavFile.name, wavFile))
+                    }
+                    val labelled = withContext(background) {
+                        assignSpeakers(model, clip, transcript, speakersCount) {}
+                    }
+                    if (labelled.segments.any { !it.speaker.isNullOrBlank() }) {
+                        val updated = withContext(io) {
+                            // Не перезаписываем ручные правки пользователя поздней диаризацией!
+                            if (store.load(id) != savedRecord) return@withContext null
+                            savedRecord.copy(segments = labelled.segments).also { store.save(it) }
+                        }
+                        if (updated != null) {
+                            _records.value = withContext(io) { store.list() }
+                            if (_opened.value?.id == id) _opened.value = updated
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun openRecord(id: String) {
-        val record = _records.value.firstOrNull { it.id == id } ?: history?.load(id) ?: return
+        // Для большого журнала подробные метки слов читаются только при открытии записи.
+        val record = history?.load(id) ?: _records.value.firstOrNull { it.id == id } ?: return
         _opened.value = record
         _state.value = TranscriptionState.Empty
     }
@@ -446,7 +594,18 @@ open class TranscriptionViewModel(
     fun deleteRecords(ids: List<String>, onFailure: (Int) -> Unit) {
         val store = history ?: return
         viewModelScope.launch {
-            val failed = withContext(io) { ids.count { !store.delete(it) } }
+            val failed = withContext(io) {
+                ids.count { id ->
+                    val deleted = store.delete(id)
+                    if (deleted) {
+                        playbackSources?.removeRecord(
+                            recordId = id,
+                            hasExternalOwner = { uri -> queueStore?.hasUri(uri) == true },
+                        )
+                    }
+                    !deleted
+                }
+            }
             _records.value = withContext(io) { store.list() }
             val openedId = _opened.value?.id
             if (openedId != null && _records.value.none { it.id == openedId }) _opened.value = null

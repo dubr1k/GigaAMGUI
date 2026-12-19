@@ -163,11 +163,21 @@ class GigaAmAppTest {
         setState(TranscriptionState.Done("встреча.mp4", transcript, "GigaAM v4 (RNN-T)"))
 
         compose.onNodeWithText("встреча.mp4").assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.actual_model, "GigaAM v4 (RNN-T)")).assertIsDisplayed()
         compose.onNodeWithText("Добрый день.").assertIsDisplayed()
         compose.onNodeWithText("Начнём встречу.").assertIsDisplayed()
         compose.onNodeWithText("0:00 — 0:04").assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.transcript_scale_title)).assertIsDisplayed()
+
+        // Действия и сведения о файле перенесены в меню верхней панели.
+        compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
         compose.onNodeWithText(context.getString(R.string.action_share_transcript)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_copy_short)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_export)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.result_details_action)).performClick()
+
+        compose.onNodeWithText(context.getString(R.string.actual_model, "GigaAM v4 (RNN-T)")).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.result_summary, 2, 0, 9)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_close)).performClick()
     }
 
     @Test

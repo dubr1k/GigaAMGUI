@@ -59,6 +59,8 @@ class GigaAmCtcRecognizerTest {
             println("токенов: ${result.tokens.size}, текст: ${result.text}")
             assertEquals("токены", expectedTokens, result.tokens.toList())
             assertEquals("текст", expectedText, result.text)
+            assertTrue(result.words.isNotEmpty())
+            assertTrue(result.words.all { result.text.substring(it.fromUtf16, it.toUtf16).isNotBlank() && it.endMs > it.startMs })
 
             // Библиотека onnx-asr считает признаки в float32 и на один
             // пограничный токен расходится с нашим double-путём: сверяем текст

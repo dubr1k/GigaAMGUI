@@ -1,9 +1,19 @@
 package dev.dubr1k.gigaam.audio
 
-import java.io.File
 import androidx.annotation.StringRes
+import java.io.File
 
 internal class RecordingException(@StringRes val messageId: Int) : Exception()
+
+/**
+ * Слушатель PCM16 (моно, 16 кГц), вызываемый **после** записи чанка в WAV.
+ *
+ * [pcm16] — отдельная копия для получателя (не рабочий буфер чтения потока записи),
+ * [startSample] — счётчик отсчётов записанного WAV без учёта пауз.
+ */
+fun interface PcmListener {
+    fun onPcm(startSample: Long, pcm16: ShortArray, count: Int)
+}
 
 /**
  * Диктофон: пишет звук с микрофона в WAV 16 кГц моно — ровно в том виде,
@@ -26,10 +36,14 @@ interface Recorder {
     /** Сколько секунд уже записано. */
     val seconds: Double
 
+    /** Сколько отсчётов уже записано в WAV (без пауз). */
+    val recordedSamples: Long get() = (seconds * 16_000.0).toLong()
+
     /** Текущая громкость 0…1 — для индикатора на экране. */
     val level: Float
 
     fun setPaused(paused: Boolean) {}
+    fun setPcmListener(listener: PcmListener?) {}
     val captureFailed: Boolean get() = false
 
     val isRecording: Boolean

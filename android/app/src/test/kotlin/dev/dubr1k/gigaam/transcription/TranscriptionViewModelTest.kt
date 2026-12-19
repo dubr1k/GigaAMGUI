@@ -2,11 +2,13 @@ package dev.dubr1k.gigaam.transcription
 
 import android.net.Uri
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
+import dev.dubr1k.gigaam.core.asr.TimedWord
 import dev.dubr1k.gigaam.core.asr.Transcript
-import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
-import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.core.asr.TranscriptionListener
+import dev.dubr1k.gigaam.core.asr.WordOrigin
+import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
+import dev.dubr1k.gigaam.core.diarization.SpeakerStage
 import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.core.history.HistoryStore
 import dev.dubr1k.gigaam.core.media.AudioClip
@@ -515,5 +517,74 @@ class TranscriptionViewModelTest {
         advanceUntilIdle()
 
         assertTrue(model.state.value is TranscriptionState.Empty)
+    }
+
+    @Test
+    fun editingPreservesSpeakerTimingsUneditedSegmentsResetAndDiarizationResave() = runTest(dispatcher) {
+        val seg0Words = listOf(
+            TimedWord(300L, 510L, 0, 3, WordOrigin.ASR),
+            TimedWord(950L, 1150L, 4, 7, WordOrigin.ASR),
+            TimedWord(2100L, 2220L, 8, 9, WordOrigin.ASR),
+            TimedWord(2220L, 2550L, 10, 14, WordOrigin.ASR),
+        )
+        val seg1Words = listOf(
+            TimedWord(3000L, 3550L, 0, 7, WordOrigin.ASR),
+        )
+        val original = Transcript(
+            segments = listOf(
+                TranscriptSegment(0.3, 2.55, "Да, да, в пять", null, seg0Words),
+                TranscriptSegment(3.0, 4.0, "Отлично", null, seg1Words),
+            ),
+            durationSeconds = 4.0,
+        )
+        val vm = TranscriptionViewModel(
+            decode = { clip(seconds = 4) },
+            jobModel = { JobModel(ModelCatalog.v3Ctc) },
+            transcribe = { _, _, _ -> original },
+            history = history,
+            background = dispatcher,
+            io = dispatcher,
+            speakerDefault = { 0 },
+            assignSpeakers = { _, _, raw, _, _ ->
+                // Имитация повторного сохранения после диаризации — слова сохраняются.
+                raw.copy(segments = raw.segments.mapIndexed { idx, s -> s.copy(speaker = "Спикер ${idx + 1}") })
+            },
+            realignSegment = { _, _, text ->
+                listOf(TimedWord(400L, 700L, 0, text.indexOf(' ').coerceAtLeast(text.length), WordOrigin.ALIGNED))
+            },
+        )
+        vm.start(queue("meeting.wav"))
+        val req = checkNotNull(vm.setupRequest.value)
+        vm.confirmSetup(req, 0, req.language)
+        advanceUntilIdle()
+
+        val id = checkNotNull(vm.lastResultId)
+        val afterDiarize = checkNotNull(history.load(id))
+        assertEquals("Спикер 1", afterDiarize.segments[0].speaker)
+        assertEquals(seg0Words, afterDiarize.segments[0].words)
+        assertEquals(seg1Words, afterDiarize.segments[1].words)
+
+        // Переименование спикера сохраняет все метки слов; сброс восстанавливает исходные слова.
+        vm.openRecord(id)
+        vm.beginEdit()
+        vm.changeRow(0, null, "Анна")
+        assertEquals(seg0Words, vm.edit.value?.row(0)?.words)
+        vm.changeRow(0, "Да, да, в шесть", null)
+        // «Да,», «да,», «в» совпали однозначно, «шесть» — без метки.
+        assertEquals(3, vm.edit.value?.row(0)?.words?.size)
+        // Сброс возвращает исходный текст и все 4 исходных слова.
+        vm.changeRow(0, null, null)
+        assertEquals(seg0Words, vm.edit.value?.row(0)?.words)
+
+        // Повторно правим только первый фрагмент + локальная перепривязка.
+        vm.changeRow(0, "Да, да, в шесть", null)
+        vm.saveEdit()
+        advanceUntilIdle()
+
+        val reloaded = checkNotNull(history.load(id))
+        assertEquals("Да, да, в шесть", reloaded.segments[0].text)
+        assertEquals(3, reloaded.segments[0].words.size)
+        assertEquals(950L, reloaded.segments[0].words[1].startMs)
+        assertEquals(seg1Words, reloaded.segments[1].words)
     }
 }

@@ -5,7 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.widget.Toast
 import androidx.lifecycle.viewmodel.CreationExtras
+import dev.dubr1k.gigaam.audio.Media3PlaybackEngine
 import dev.dubr1k.gigaam.audio.MicrophoneRecorder
+import dev.dubr1k.gigaam.audio.PlaybackSourceStore
+import dev.dubr1k.gigaam.audio.TranscriptPlayerController
 import dev.dubr1k.gigaam.recording.*
 import dev.dubr1k.gigaam.transcription.*
 import kotlinx.coroutines.*
@@ -19,25 +22,35 @@ internal val Context.giga get() = applicationContext as GigaApplication
 open class GigaApplication : Application() {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val updates by lazy { dev.dubr1k.gigaam.updates.AppUpdates(this) }
-    internal val store by lazy { QueueStore(this) }
+    internal val playbackSources by lazy { PlaybackSourceStore(this) }
+    internal val playbackController by lazy { TranscriptPlayerController(Media3PlaybackEngine(this)) }
+    internal val store by lazy { QueueStore(this, playbackSources::hasOwnerForUri) }
     internal val recovery = MutableStateFlow<WorkQueue?>(null)
     internal val savedAudio = MutableStateFlow<File?>(null)
     internal val ready = MutableStateFlow(false)
     internal val session = MutableStateFlow<String?>(null)
     internal var pending: WorkQueue? = null
+    internal var pendingLiveMode: Boolean = false
     internal val trace = MicTrace()
     internal var capturing = false
     internal open fun recorder(): dev.dubr1k.gigaam.audio.Recorder = MicrophoneRecorder()
     internal val recording by lazy {
-        RecordingViewModel(recorder(), audioStore,
+        RecordingViewModel(
+            recorder = recorder(),
+            store = audioStore,
             onErrorDismissed = ::refreshSurfaces,
-            nameFor = { RecordingViewModel.defaultName(it, getString(R.string.recording_name)) })
+            nameFor = { RecordingViewModel.defaultName(it, getString(R.string.recording_name)) },
+            liveRecognizerFactory = { processing.liveWindowRecognizer() },
+            onLiveCompleted = { wav, transcript ->
+                processing.saveLiveTranscript(wav, transcript)
+            },
+        )
     }
     private val audioStore by lazy {
         RecordingStore(File(filesDir, "recordings"), File(noBackupFilesDir, "drafts").apply { mkdirs() })
     }
     internal val processing by lazy {
-        ProductionTranscriptionViewModel.factory(this).create(
+        ProductionTranscriptionViewModel.factory(this, playbackSources).create(
             ProductionTranscriptionViewModel::class.java, CreationExtras.Empty,
         ).also { vm ->
             vm.queueStore = store
@@ -48,23 +61,32 @@ open class GigaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         scope.launch {
+            var recoveredDraft: File? = null
             recovery.value = withContext(Dispatchers.IO) {
                 dev.dubr1k.gigaam.updates.ApkClient(this@GigaApplication).cleanInstalled(BuildConfig.VERSION_CODE.toLong())
-                audioStore.recoverDrafts()
+                recoveredDraft = audioStore.recoverDrafts().firstOrNull()
                 store.load()
             }
             recording.refreshRecordings()
+            if (recoveredDraft != null) {
+                // После аварийного завершения предлагаем расшифровать восстановленный WAV без автозапуска микрофона.
+                recording.notifyRecoveredDraft(recoveredDraft)
+            }
             ready.value = true
             runCatching { StudioWidget.refresh(this@GigaApplication) }
         }
     }
 
-    internal fun launchWork(queue: WorkQueue? = null) {
+    internal fun launchWork(queue: WorkQueue? = null, liveMode: Boolean = false) {
         if (!ready.value || session.value != null || processing.running ||
             recording.state.value !is RecordingState.Idle ||
             (recovery.value != null && recovery.value !== queue)) return
         val token = UUID.randomUUID().toString()
         capturing = queue == null
+        pendingLiveMode = capturing && liveMode
+        if (capturing) {
+            playbackController.pauseForExternalEvent()
+        }
         pending = queue
         session.value = token
         val service = if (capturing) CaptureService::class.java else ProcessingService::class.java

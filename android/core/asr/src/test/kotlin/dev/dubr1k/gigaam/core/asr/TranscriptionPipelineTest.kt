@@ -109,4 +109,62 @@ class TranscriptionPipelineTest {
         val expected = transcript.segments.joinToString(" ") { it.text }
         assertEquals(expected, transcript.text)
     }
+
+    @Test
+    fun translatesLocalWordTimestampsToAbsoluteMilliseconds() {
+        assertEquals(20_950L, TranscriptionPipeline.absoluteMs(20_000L, 950L))
+
+        val timedRecognizer = object : Recognizer {
+            override fun recognize(features: Array<FloatArray>): RecognitionResult {
+                val text = "Да, да"
+                val localWords = listOf(
+                    TimedWord(startMs = 300L, endMs = 510L, fromUtf16 = 0, toUtf16 = 3),
+                    TimedWord(startMs = 950L, endMs = 1150L, fromUtf16 = 4, toUtf16 = 6),
+                )
+                return RecognitionResult(
+                    tokens = intArrayOf(1, 2),
+                    text = text,
+                    inputFrames = features.size,
+                    outputFrames = features.size / 4,
+                    tokenStartFrames = intArrayOf(7, 23),
+                    words = localWords,
+                )
+            }
+        }
+        // Второй регион начинается ровно с 20.0 с (кадр 625 * 32 мс = 20000 мс).
+        val transcript = TranscriptionPipeline(
+            recognizer = timedRecognizer,
+            vad = FixedVad(twoSpeechSpans()),
+        ).transcribe(clip(30.08))
+
+        assertEquals(2, transcript.segments.size)
+        val second = transcript.segments[1]
+        assertEquals(2, second.words.size)
+        val expectedSecondStart = (second.startSeconds * 1000.0).toLong() + 950L
+        assertEquals(expectedSecondStart, second.words[1].startMs)
+        assertEquals("да", second.text.substring(second.words[1].fromUtf16, second.words[1].toUtf16))
+    }
+
+    @Test
+    fun rnntAdvanceExtractorHandlesTwoOutputsAndPaddingAndV4SingleOutput() {
+        // Multilingual v2: 2 выхода [steps, heads=2, batch=1], padding=-1, общий кадр 10, последний индекс словаря 1023.
+        val tokensTensor: Array<Array<LongArray>> = arrayOf(
+            arrayOf(longArrayOf(5L), longArrayOf(99L)),
+            arrayOf(longArrayOf(1023L), longArrayOf(88L)),
+            arrayOf(longArrayOf(-1L), longArrayOf(77L)),
+        )
+        val framesTensor: Array<Array<LongArray>> = arrayOf(
+            arrayOf(longArrayOf(10L), longArrayOf(0L)),
+            arrayOf(longArrayOf(10L), longArrayOf(0L)),
+            arrayOf(longArrayOf(-1L), longArrayOf(0L)),
+        )
+        val mlv2 = GigaAmRnntRecognizer.extractTokensAndFrames(tokensTensor, framesTensor, encodedFrames = 25)
+        assertEquals(listOf(5, 1023), mlv2.tokens.toList())
+        assertEquals(listOf(10, 10), mlv2.frames?.toList())
+
+        // v4: только один выход (framesValue == null) — кадры обязаны быть null, а последний индекс 1023 сохранён.
+        val v4 = GigaAmRnntRecognizer.extractTokensAndFrames(tokensTensor, null, encodedFrames = 25)
+        assertEquals(listOf(5, 1023), v4.tokens.toList())
+        assertEquals(null, v4.frames)
+    }
 }

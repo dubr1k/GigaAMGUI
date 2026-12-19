@@ -123,14 +123,19 @@ class JournalScreenTest {
 
         compose.onNodeWithText("встреча-2026.mp4").assertIsDisplayed()
         compose.onNodeWithText("Добрый день.").assertIsDisplayed()
+        compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
+        compose.onNodeWithText(context.getString(R.string.result_details_action)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_copy_short)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.action_export)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.action_share_transcript)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.action_delete)).assertIsDisplayed()
     }
 
     @Test
     fun openedRecordWithoutSpeakerLabelsOffersOnlyGeneralFormats() {
         setContent(TranscriptionState.Empty, records = listOf(record), opened = record)
 
+        compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
         compose.onNodeWithText(context.getString(R.string.action_export)).performClick()
 
         compose.onNodeWithText(context.getString(R.string.export_title)).assertIsDisplayed()
@@ -148,6 +153,7 @@ class JournalScreenTest {
         var selected: ExportFormat? = null
         setContent(TranscriptionState.Done("other", record.toTranscript(), "GigaAM v3 CTC"), opened = labelled, onExport = { selected = it })
 
+        compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
         compose.onNodeWithText(context.getString(R.string.action_export)).performClick()
         compose.onNodeWithText(context.getString(R.string.format_txt_diarize_timecodes)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.format_txt_diarize)).performClick()
@@ -299,11 +305,14 @@ class JournalScreenTest {
     fun detailDeleteIsConfirmedBeforeCallingStore() {
         var deleted: String? = null
         setContent(TranscriptionState.Empty, records = listOf(record), opened = record, onDeleteRecord = { deleted = it })
+        val more = context.getString(R.string.result_more_actions)
+        compose.onNodeWithContentDescription(more).performClick()
         compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
         assertEquals(null, deleted)
         compose.onNodeWithText(context.getString(R.string.journal_delete_text_message, 1, record.fileName)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.action_cancel)).performClick()
         assertEquals(null, deleted)
+        compose.onNodeWithContentDescription(more).performClick()
         compose.onNodeWithText(context.getString(R.string.action_delete)).performClick()
         compose.onNodeWithTag("journal-confirm-delete").performClick()
         assertEquals(record.id, deleted)

@@ -84,9 +84,10 @@ static int convert(Output *o, AVFrame *frame) {
     }
 }
 
-JNIEXPORT jint JNICALL Java_dev_dubr1k_gigaam_audio_FfAudio_decode(
-        JNIEnv *env, jobject self, jint descriptor, jint track, jobject sink) {
+static int decode_internal(
+        JNIEnv *env, jint descriptor, jint track, jobject sink, jint *selected_audio_track) {
     int status = -1, fd = descriptor;
+    if (selected_audio_track) *selected_audio_track = 0;
     Output o = {.env = env, .sink = sink};
     jclass cls = (*env)->GetObjectClass(env, sink);
     if (!cls) return -1;
@@ -110,20 +111,32 @@ JNIEXPORT jint JNICALL Java_dev_dubr1k_gigaam_audio_FfAudio_decode(
     fmt->max_analyze_duration = 5 * AV_TIME_BASE;
     if (avformat_open_input(&fmt, NULL, NULL, NULL) < 0 || avformat_find_stream_info(fmt, NULL) < 0) goto done;
     int index = -1;
-    if (!track) {
+    int requested = track;
+    if (!requested) {
         // Supplying decoder_ret excludes streams unsupported by our limited build.
         const AVCodec *supported = NULL;
         index = av_find_best_stream(fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &supported, 0);
         if (index == AVERROR_DECODER_NOT_FOUND) goto done;
     } else {
+        int remaining = requested;
         for (unsigned i = 0; i < fmt->nb_streams; i++) {
-            if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && --track == 0) {
+            if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && --remaining == 0) {
                 index = (int)i;
                 break;
             }
         }
     }
     if (index < 0) { status = NO_TRACK; goto done; }
+    if (selected_audio_track) {
+        // Вычисляем фактический 1-индекс выбранной аудиодорожки среди аудиопотоков контейнера.
+        int audio_ordinal = 0;
+        for (unsigned i = 0; i <= (unsigned)index && i < fmt->nb_streams; i++) {
+            if (fmt->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
+                audio_ordinal++;
+            }
+        }
+        *selected_audio_track = audio_ordinal;
+    }
     AVCodecParameters *par = fmt->streams[index]->codecpar;
     const AVCodec *codec = avcodec_find_decoder(par->codec_id);
     if (!codec || codec->type != AVMEDIA_TYPE_AUDIO) goto done;
@@ -158,5 +171,22 @@ done:
     avformat_close_input(&fmt);
     if (io) av_freep(&io->buffer);
     avio_context_free(&io);
+    return status;
+}
+
+JNIEXPORT jint JNICALL Java_dev_dubr1k_gigaam_audio_FfAudio_decode(
+        JNIEnv *env, jobject self, jint descriptor, jint track, jobject sink) {
+    (void)self;
+    return decode_internal(env, descriptor, track, sink, NULL);
+}
+
+JNIEXPORT jint JNICALL Java_dev_dubr1k_gigaam_audio_FfAudio_decodeWithTrack(
+        JNIEnv *env, jobject self, jint descriptor, jint track, jobject sink, jintArray selectedTrackOut) {
+    (void)self;
+    jint chosen = 0;
+    int status = decode_internal(env, descriptor, track, sink, &chosen);
+    if (selectedTrackOut && (*env)->GetArrayLength(env, selectedTrackOut) > 0) {
+        (*env)->SetIntArrayRegion(env, selectedTrackOut, 0, 1, &chosen);
+    }
     return status;
 }

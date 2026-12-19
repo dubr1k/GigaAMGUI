@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,6 +106,8 @@ class MainActivity : ComponentActivity() {
             var accent by remember { mutableStateOf(appearance.accent) }
             var dynamicColor by remember { mutableStateOf(appearance.dynamicColor) }
             var streaming by remember { mutableStateOf(appearance.streaming) }
+            var liveRecordMode by remember { mutableStateOf(appearance.liveRecordMode) }
+            var transcriptScalePercent by remember { mutableIntStateOf(appearance.transcriptScalePercent) }
             // Состояние навигации хранится в Activity: очередь может прийти
             // позднее из асинхронно сохраняемого диктофона или выбора файлов.
             val modelPreferences = remember { AsrModelPreferences(this) }
@@ -130,6 +133,9 @@ class MainActivity : ComponentActivity() {
                     val opened by transcriptionViewModel.opened.collectAsStateWithLifecycle()
                     val recording by recordingViewModel.state.collectAsStateWithLifecycle()
                     val recordings by recordingViewModel.recordings.collectAsStateWithLifecycle()
+                    val liveSnapshot by recordingViewModel.liveSnapshot.collectAsStateWithLifecycle()
+                    val recoveredWav by recordingViewModel.recoveredWav.collectAsStateWithLifecycle()
+                    var showMissingLiveModelDialog by remember { mutableStateOf(false) }
 
                     val cancelling by transcriptionViewModel.cancelling.collectAsStateWithLifecycle()
                     if (cancelling) {
@@ -193,9 +199,11 @@ class MainActivity : ComponentActivity() {
                     }
                     val editing by transcriptionViewModel.edit.collectAsStateWithLifecycle()
                     if (editing != null && active == null && recording is RecordingState.Idle) {
-                        dev.dubr1k.gigaam.ui.TranscriptEditor(
+                        dev.dubr1k.gigaam.ui.TranscriptEditorRoute(
                             checkNotNull(editing), transcriptionViewModel::changeRow,
                             transcriptionViewModel::saveEdit, transcriptionViewModel::discardEdit,
+                            controller = giga.playbackController,
+                            resolveSource = giga.playbackSources::resolve,
                         )
                         return@Surface
                     }
@@ -303,11 +311,63 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    fun record() {
+                    fun record(forceOrdinary: Boolean = false) {
                         if (isTranscriptionActive()) return
+                        val wantLive = liveRecordMode && !forceOrdinary
+                        if (wantLive && (models as? ModelsState.Ready)?.usable != true) {
+                            showMissingLiveModelDialog = true
+                            return
+                        }
                         if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            giga.launchWork()
+                            giga.launchWork(liveMode = wantLive)
                         } else microphone.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+
+                    if (showMissingLiveModelDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { showMissingLiveModelDialog = false },
+                            title = { androidx.compose.material3.Text(getString(R.string.live_record_missing_model_title)) },
+                            text = { androidx.compose.material3.Text(getString(R.string.live_record_missing_model_body)) },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    showMissingLiveModelDialog = false
+                                    modelsOpen = true
+                                }) {
+                                    androidx.compose.material3.Text(getString(R.string.live_record_download_model))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    showMissingLiveModelDialog = false
+                                    record(forceOrdinary = true)
+                                }) {
+                                    androidx.compose.material3.Text(getString(R.string.live_record_without_asr))
+                                }
+                            },
+                        )
+                    }
+
+                    recoveredWav?.takeIf { active == null && recording is RecordingState.Idle }?.let { wav ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { recordingViewModel.dismissRecoveredDraft() },
+                            title = { androidx.compose.material3.Text(getString(R.string.live_recovered_title)) },
+                            text = { androidx.compose.material3.Text(getString(R.string.live_recovered_body, wav.name)) },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    recordingViewModel.dismissRecoveredDraft()
+                                    transcribeRecording(wav)
+                                }) {
+                                    androidx.compose.material3.Text(getString(R.string.live_recovered_transcribe))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    recordingViewModel.dismissRecoveredDraft()
+                                }) {
+                                    androidx.compose.material3.Text(getString(R.string.live_recovered_later))
+                                }
+                            },
+                        )
                     }
                     LaunchedEffect(command, resumed, requestingNotice) {
                         val action = command ?: return@LaunchedEffect
@@ -358,6 +418,109 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (setup != null) return@Surface
+                    val playbackState by giga.playbackController.state.collectAsStateWithLifecycle()
+                    var relinkNonce by remember { mutableIntStateOf(0) }
+                    var pendingRelinkConfirm by remember {
+                        mutableStateOf<Triple<String, Uri, dev.dubr1k.gigaam.audio.RelinkOutcome.NeedsConfirmation>?>(null)
+                    }
+
+                    val activePlaybackTarget = remember(opened, state, transcriptionViewModel.lastResultId, recording) {
+                        if (recording !is RecordingState.Idle) null
+                        else if (opened != null) Triple(opened!!.id, opened!!.fileName, opened!!.toTranscript())
+                        else if (state is TranscriptionState.Done && transcriptionViewModel.lastResultId != null) {
+                            val done = state as TranscriptionState.Done
+                            Triple(transcriptionViewModel.lastResultId!!, done.fileName, done.transcript)
+                        } else null
+                    }
+
+                    LaunchedEffect(activePlaybackTarget?.first, activePlaybackTarget?.third, relinkNonce) {
+                        val target = activePlaybackTarget
+                        if (target == null) {
+                            giga.playbackController.detach()
+                        } else {
+                            val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                giga.playbackSources.resolve(target.first)
+                            }
+                            giga.playbackController.attach(target.first, target.third, resolved)
+                        }
+                    }
+
+                    androidx.compose.runtime.DisposableEffect(lifecycle) {
+                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                                giga.playbackController.pauseForExternalEvent()
+                            }
+                        }
+                        lifecycle.addObserver(observer)
+                        onDispose {
+                            lifecycle.removeObserver(observer)
+                            giga.playbackController.pauseForExternalEvent()
+                        }
+                    }
+
+                    val relinkPicker = rememberLauncherForActivityResult(
+                        contract = ActivityResultContracts.OpenDocument(),
+                    ) { uri: Uri? ->
+                        val target = activePlaybackTarget ?: return@rememberLauncherForActivityResult
+                        if (uri == null) return@rememberLauncherForActivityResult
+                        val (actualName, actualSize) = dev.dubr1k.gigaam.audio.PlaybackSourceStore.queryDocumentMeta(this@MainActivity, uri)
+                        val expectedDurationMs = (target.third.durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
+                        when (
+                            val outcome = giga.playbackSources.relink(
+                                recordId = target.first,
+                                uri = uri,
+                                expectedDisplayName = target.second,
+                                expectedDurationMs = expectedDurationMs,
+                                actualDisplayName = actualName,
+                                actualDurationMs = null,
+                                actualSizeBytes = actualSize,
+                                confirmed = false,
+                            )
+                        ) {
+                            is dev.dubr1k.gigaam.audio.RelinkOutcome.Linked -> relinkNonce++
+                            is dev.dubr1k.gigaam.audio.RelinkOutcome.NeedsConfirmation -> {
+                                pendingRelinkConfirm = Triple(target.first, uri, outcome)
+                            }
+                            is dev.dubr1k.gigaam.audio.RelinkOutcome.Rejected -> {
+                                android.widget.Toast.makeText(this@MainActivity, outcome.reason, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+
+                    pendingRelinkConfirm?.let { (recId, uri, info) ->
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { pendingRelinkConfirm = null },
+                            title = { androidx.compose.material3.Text(getString(R.string.playback_relink_confirm_title)) },
+                            text = {
+                                androidx.compose.material3.Text(
+                                    getString(R.string.playback_relink_confirm_body, info.actualName, info.expectedName),
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    giga.playbackSources.relink(
+                                        recordId = recId,
+                                        uri = uri,
+                                        expectedDisplayName = info.expectedName,
+                                        expectedDurationMs = info.expectedDurationMs,
+                                        actualDisplayName = info.actualName,
+                                        actualDurationMs = info.actualDurationMs,
+                                        confirmed = true,
+                                    )
+                                    pendingRelinkConfirm = null
+                                    relinkNonce++
+                                }) {
+                                    androidx.compose.material3.Text(getString(R.string.playback_relink_confirm_action))
+                                }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { pendingRelinkConfirm = null }) {
+                                    androidx.compose.material3.Text(getString(R.string.action_cancel))
+                                }
+                            },
+                        )
+                    }
+
                     val transfer = rememberJournalTransfer()
                     GigaAmApp(
                         state = state,
@@ -433,6 +596,34 @@ class MainActivity : ComponentActivity() {
                         onStreamingChange = { enabled ->
                             streaming = enabled
                             appearance.streaming = enabled
+                        },
+                        transcriptScalePercent = transcriptScalePercent,
+                        onTranscriptScaleChange = { percent ->
+                            val normalized = AppearanceStore.normalizeTranscriptScalePercent(percent)
+                            transcriptScalePercent = normalized
+                            appearance.transcriptScalePercent = normalized
+                        },
+                        playbackState = if (activePlaybackTarget != null) playbackState else null,
+                        onBlockTap = giga.playbackController::onBlockTap,
+                        onTogglePlayPause = giga.playbackController::togglePlayPause,
+                        onSeekTo = giga.playbackController::seekTo,
+                        onCycleSpeed = giga.playbackController::cycleSpeed,
+                        onManualScroll = giga.playbackController::onManualScroll,
+                        onReturnToPlayback = giga.playbackController::returnToPlayback,
+                        onRelinkSource = { relinkPicker.launch(arrayOf("audio/*", "video/*")) },
+                        liveLines = liveSnapshot.confirmed.map { it.text },
+                        liveDraft = liveSnapshot.draft?.text,
+                        liveRecordMode = liveRecordMode,
+                        onLiveRecordModeChange = { enabled ->
+                            liveRecordMode = enabled
+                            appearance.liveRecordMode = enabled
+                        },
+                        liveModelSummary = remember(models, tinyLanguage) {
+                            val spec = modelPreferences.spec()
+                            val base = "${spec.title} (${spec.kindLabel})"
+                            if (spec.kind == dev.dubr1k.gigaam.core.models.AsrModelKind.TINY_ASR) {
+                                "$base · ${tinyLanguage.code ?: "auto"}"
+                            } else base
                         },
                         onOpenRecord = transcriptionViewModel::openRecord,
                         onDeleteRecord = { transcriptionViewModel.deleteRecords(listOf(it), ::reportDeleteFailures) },

@@ -56,11 +56,18 @@ class MultilingualV2RnntRecognizerTest {
         ).use { recognizer ->
             val result = recognizer.recognize(features)
 
-            println("multilingual v2: токенов ${result.tokens.size}, текст: ${result.text}")
+            println("multilingual v2: токенов ${result.tokens.size}, слов ${result.words.size}, текст: ${result.text}")
             assertEquals("кадры на входе", reference["frames"]!!.jsonPrimitive.int, result.inputFrames)
             assertEquals("токены", expectedTokens, result.tokens.toList())
             assertEquals("текст", expectedText, result.text)
             assertEquals("пунктуация сохранена", true, result.text.endsWith("."))
+            assertEquals("кадры токенов извлечены из второго выхода advance", result.tokens.size, result.tokenStartFrames?.size)
+            assertEquals("слова с метками собраны", true, result.words.isNotEmpty())
+            assertEquals(
+                "слова монотонны и не выходят за текст",
+                true,
+                result.words.all { it.endMs > it.startMs && it.fromUtf16 in 0 until it.toUtf16 && it.toUtf16 <= result.text.length },
+            )
         }
     }
 

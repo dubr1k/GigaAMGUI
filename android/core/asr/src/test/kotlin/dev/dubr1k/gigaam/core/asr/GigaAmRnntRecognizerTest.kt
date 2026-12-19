@@ -79,6 +79,33 @@ class GigaAmRnntRecognizerTest {
         }
     }
 
+    @Test
+    fun alignsRussianWavWithoutChangingV4Text() {
+        val ctc = File(System.getProperty("gigaam.ctcModel").orEmpty())
+        val vocab = File(System.getProperty("gigaam.ctcVocab").orEmpty())
+        val wav = File(System.getProperty("gigaam.v3RnntExample").orEmpty())
+        assumeTrue("нужны v4, v3 CTC и example.wav", modelsPresent() && ctc.isFile && vocab.isFile && wav.isFile)
+        val clip = WavDecoder().decode(wav.readBytes())
+        val vocabulary = Vocabulary.parse(File(vocabPath).readText())
+        GigaAmRnntRecognizer(encoderPath, advancePath, vocabulary).use { recognizer ->
+            val original = TranscriptionPipeline(recognizer).transcribe(clip)
+            CtcWordAligner(ctc.path, Vocabulary.parse(vocab.readText())).use { aligner ->
+                val result = TranscriptionPipeline(recognizer, aligner = aligner).transcribe(clip)
+                assertEquals(original.text, result.text)
+                val segment = result.segments.single()
+                val words = segment.words
+                println("v4 + CTC: ${words.size} меток, текст: ${segment.text}")
+                assertEquals(true, words.isNotEmpty())
+                for (word in words) {
+                    assertEquals(WordOrigin.ALIGNED, word.origin)
+                    assertEquals(true, segment.text.substring(word.fromUtf16, word.toUtf16).isNotBlank())
+                    assertEquals(true, word.startMs >= 0 && word.endMs > word.startMs && word.endMs <= result.durationSeconds * 1000 + 1)
+                }
+                assertEquals(true, words.zipWithNext().all { (a, b) -> a.toUtf16 <= b.fromUtf16 && a.endMs <= b.startMs })
+            }
+        }
+    }
+
     private fun readText(path: String): String =
         checkNotNull(javaClass.classLoader?.getResourceAsStream(path)) { "нет ресурса $path" }
             .use { it.readBytes().decodeToString() }
