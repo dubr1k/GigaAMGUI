@@ -115,18 +115,23 @@ def sign(inputs, directory, version, code, cert):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("sign", "verify"))
+    parser.add_argument("command", choices=("sign", "verify", "check-manifests"))
     parser.add_argument("directory", type=Path)
     parser.add_argument("--inputs", type=Path)
     parser.add_argument("--gradle-file", type=Path, help="Version metadata from the verified release commit")
     args = parser.parse_args()
-    cert = os.environ.get(CERT, "").strip()
-    require(re.fullmatch(r"[a-fA-F0-9]{64}", cert), f"Set {CERT} to 64 hex digits")
     require(not args.gradle_file or args.command == "verify", "Signing always uses the checked-out version")
     gradle_path = args.gradle_file or Path(__file__).resolve().parents[1] / "app/build.gradle.kts"
     gradle = gradle_path.read_text(encoding="utf-8")
     version, = re.findall(r'^\s*versionName\s*=\s*"(\d+\.\d+\.\d+)"\s*$', gradle, re.M)
     code, = re.findall(r"^\s*versionCode\s*=\s*(\d+)\s*$", gradle, re.M)
+    if args.command == "check-manifests":
+        for variant in VARIANTS:
+            apk = args.directory / f"app-{variant}-release-unsigned.apk"
+            check_manifest(tool("aapt2", "dump", "badging", apk), version, code)
+        return
+    cert = os.environ.get(CERT, "").strip()
+    require(re.fullmatch(r"[a-fA-F0-9]{64}", cert), f"Set {CERT} to 64 hex digits")
     if args.command == "sign":
         require(args.inputs, "--inputs required for signing")
         sign(args.inputs, args.directory, version, code, cert)

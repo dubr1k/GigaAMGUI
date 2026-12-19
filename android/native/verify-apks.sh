@@ -40,14 +40,12 @@ check_elf() {
 shopt -s nullglob
 packages=("$release"/*.apk)
 (( ${#packages[@]} == 5 )) || fail 'expected five APKs'
+python3 -I "$root/tools/release_apks.py" check-manifests "$release"
 for variant in "${abis[@]}" universal; do
     apk=$release/app-$variant-release-unsigned.apk
     [[ -s $apk ]] || fail 'missing APK'
     unzip -tq "$apk"
     "$tools/zipalign" -c -P 16 4 "$apk"
-    info=$("$tools/aapt2" dump badging "$apk")
-    [[ $info == *"package: name='dev.dubr1k.gigaam' versionCode='3080000' versionName='3.8.0'"* ]] || fail 'package/version'
-    [[ $info != *application-debuggable* ]] || fail 'debuggable'
     entries=$(unzip -Z1 "$apk")
     for file in classes.dex assets/ffaudio/NOTICE.txt assets/ffaudio/COPYING.LGPLv2.1 assets/TinyASR-GPL-3.0.txt; do
         grep -Fxq "$file" <<< "$entries" || fail "missing $file"
