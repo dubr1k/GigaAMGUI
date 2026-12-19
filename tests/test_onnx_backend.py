@@ -191,7 +191,8 @@ def test_transcribe_short_file_returns_absolute_words_and_progress(tmp_path):
             "transcription": "первый второй",
             "boundaries": (0.0, 2.0),
             "words": [
-                {"text": "первый", "start": 0.1, "end": 0.8},
+                # A 700 ms gap must clear the highlight before the second word.
+                {"text": "первый", "start": 0.1, "end": 0.35},
                 {"text": "второй", "start": 0.8, "end": 0.84},
             ],
         }

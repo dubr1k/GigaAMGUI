@@ -373,3 +373,52 @@ def test_issue_46_padded_vad_regions_do_not_break_diarization(make_manager):
         start, end = turn["boundaries"]
         assert start >= previous_end
         previous_end = end
+
+
+@_MANAGER_FACTORIES
+def test_touching_timed_and_untimed_turns_do_not_drop_known_word_timestamps(make_manager):
+    """Слияние соседних реплик одного спикера не должно стирать известные метки слов."""
+    from src.core.playback_timeline import PlaybackTimeline
+
+    mgr = make_manager()
+    speaker_segs = [SpeakerSegment(0.0, 5.0, "A")]
+    trans = [
+        {
+            "transcription": "Да, да",
+            "boundaries": (0.3, 1.15),
+            "words": [
+                {"text": "Да,", "start": 0.3, "end": 0.51},
+                {"text": "да", "start": 0.95, "end": 1.15},
+            ],
+        },
+        {
+            "transcription": "в пять",
+            "boundaries": (1.15, 2.55),
+        },
+        {
+            "transcription": "точно",
+            "boundaries": (2.55, 3.1),
+            "words": [
+                {"text": "точно", "start": 2.55, "end": 3.1},
+            ],
+        },
+    ]
+
+    mapped = mgr.map_speakers_to_transcription(trans, speaker_segs)
+
+    assert len(mapped) == 3
+    assert mapped[0]["words"] == [
+        {"text": "Да,", "start": 0.3, "end": 0.51},
+        {"text": "да", "start": 0.95, "end": 1.15},
+    ]
+    assert "words" not in mapped[1]
+    assert mapped[2]["words"] == [{"text": "точно", "start": 2.55, "end": 3.1}]
+
+    timeline = PlaybackTimeline.from_utterances(mapped)
+    assert timeline.target(0, 1).start_ms == 950
+    assert timeline.target(0, 1).level == "word"
+    assert timeline.target(1, None).start_ms == 1150
+    assert timeline.target(1, None).level == "segment"
+    assert timeline.target(2, 0).start_ms == 2550
+    assert timeline.target(2, 0).level == "word"
+

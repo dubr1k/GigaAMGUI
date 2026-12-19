@@ -6,7 +6,7 @@ import numpy as np
 import soundfile as sf
 
 from src.core.diarization.base import SpeakerSegment
-from src.live.recorder import SessionRecorder
+from src.live.recorder import SessionRecorder, resolve_recording_position
 from src.live.session import LiveSession
 from src.live.types import CaptureSource, DiarizationMode, LiveSettings, PcmChunk, TranscriptEvent
 from src.services.live_worker_service import LiveWorkerService
@@ -131,3 +131,68 @@ def test_worker_reports_every_recording_file(tmp_path):
     assert stopped["type"] == "live_stopped"
     assert stopped["recordings"] == {"mic": str(session_dir / "mic.flac")}
     assert stopped["recording_files"] == {"mic": [str(session_dir / "mic.flac"), str(session_dir / "mic-002.flac")]}
+
+
+def test_resolve_recording_position_handles_1800s_rollover_gaps_and_rates(tmp_path):
+    """Часть 1 заканчивается на 1800-й секунде -> resolve(1800950) == (part2, 950)."""
+    part1 = str(tmp_path / "mic.flac")
+    part2 = str(tmp_path / "mic-002.flac")
+    manifest_1800 = {
+        "rate": 48_000,
+        "channels": 1,
+        "segments": [
+            {
+                "path": part1,
+                "frames": 1800 * 48_000,
+                "start_ms": 0,
+                "end_ms": 1_800_000,
+                "spans": [
+                    {
+                        "session_start_sample": 0,
+                        "session_end_sample": 1800 * 48_000,
+                        "file_start_frame": 0,
+                        "frames": 1800 * 48_000,
+                    }
+                ],
+            },
+            {
+                "path": part2,
+                "frames": 600 * 48_000,
+                "start_ms": 1_800_000,
+                "end_ms": 2_400_000,
+                "spans": [
+                    {
+                        "session_start_sample": 1800 * 48_000,
+                        "session_end_sample": 2400 * 48_000,
+                        "file_start_frame": 0,
+                        "frames": 600 * 48_000,
+                    }
+                ],
+            },
+        ],
+    }
+    assert resolve_recording_position(manifest_1800, 1_800_950) == (part2, 950)
+    assert resolve_recording_position(manifest_1800, 950) == (part1, 950)
+
+    # Разрыв захвата (capture gap) и разные частоты дорожек (48 кГц mic и 44.1 кГц system).
+    recorder = SessionRecorder(tmp_path / "gap", record_sources=True, record_mix=False, segment_max_bytes=SEGMENT_BYTES)
+    # 0.5 с записано, затем разрыв 2.0 с (sample_offset прыгнул на +2.0 с), затем ещё 1.0 с.
+    recorder.write(PcmChunk(CaptureSource.MIC, 48_000, 1, 0, np.full((24_000, 1), 0.1, dtype=np.float32), 1))
+    recorder.write(PcmChunk(CaptureSource.MIC, 48_000, 1, 120_000, np.full((48_000, 1), 0.1, dtype=np.float32), 2))
+    recorder.write(PcmChunk(CaptureSource.SYSTEM, 44_100, 1, 0, np.full((44_100, 1), 0.1, dtype=np.float32), 3))
+    recorder.close()
+    artifacts = recorder.playback_manifest()
+
+    # Внутри разрыва захвата (1000 мс) — None; после разрыва (2600 мс) — 600 мс в файле (0.5 с + 0.1 с)!
+    assert resolve_recording_position(artifacts["mic"], 1_000) is None
+    resolved_after_gap = resolve_recording_position(artifacts["mic"], 2_600)
+    assert resolved_after_gap is not None
+    assert resolved_after_gap[0].endswith("mic.flac")
+    assert resolved_after_gap[1] == 600
+    # Вторая дорожка (44.1 кГц) разрешается по собственной частоте.
+    resolved_sys = resolve_recording_position(artifacts["system"], 500)
+    assert resolved_sys is not None
+    assert resolved_sys[0].endswith("system.flac")
+    assert resolved_sys[1] == 500
+    # Режим без записи возвращает None.
+    assert resolve_recording_position(None, 500) is None

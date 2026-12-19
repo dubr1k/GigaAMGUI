@@ -406,10 +406,14 @@ class MLXBackend:
         except Exception:
             return None
 
+        emission_lag = (
+            0.16 if self.model_name in {"multilingual_v2_rnnt", "v4_e2e_rnnt", "v4_rnnt"} else 0.0
+        )
         relative_words = tokens_to_words(
             pieces,
             [frame * frame_seconds for frame in frames],
             duration=duration,
+            emission_lag_seconds=emission_lag,
         )
         if relative_words is None:
             return None

@@ -409,3 +409,41 @@ def test_live_stop_with_failed_stages_reports_saved_files_and_the_error(tmp_path
     assert any(name.endswith("transcript.txt") for name in stopped["saved_files"])
     assert "decoder crashed" in stopped["message"]
     assert not svc.is_running()
+
+
+def test_live_worker_emits_words_deduplicates_final_and_reports_no_recording(service):
+    svc, output, tmp_path = service
+    _start(svc, tmp_path, record_mic=False, record_system=False)
+    svc.audio({"type": "live_audio", "source": "mic", "seq": 0, "sample_offset": 0, "timestamp_ns": 0, "pcm": _pcm()})
+
+    words = (
+        {"text": "Да", "start": 0.3, "end": 0.51},
+        {"text": "да", "start": 0.95, "end": 1.15},
+    )
+    event = TranscriptEvent(
+        event_id="mic-4800",
+        revision=1,
+        source=CaptureSource.MIC,
+        sample_start=4_800,
+        sample_end=18_400,
+        timestamp_ns=100,
+        text="Да, да",
+        status="final",
+        words=words,
+    )
+    # Повторное событие финала с тем же (event_id, revision) не дублируется.
+    svc.session._on_final(event)
+    svc.session._on_final(event)
+
+    finals = [m for m in _messages(output) if m["type"] == "live_final"]
+    assert len(finals) == 1
+    assert finals[0]["words"] == list(words)
+
+    svc.stop()
+    stopped = _messages(output)[-1]
+    assert stopped["type"] == "live_stopped"
+    assert stopped["audio_recorded"] is False
+    assert stopped["recordings"] == {}
+    assert stopped["has_word_timestamps"] is True
+    assert len(stopped["timeline"]) == 1
+    assert stopped["timeline"][0]["words"][1]["startMs"] == 950

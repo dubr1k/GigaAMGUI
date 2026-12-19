@@ -226,8 +226,13 @@ def test_real_frontend_encoder_decoder_and_longform(tiny_export, tmp_path):
         assert "words" not in segments[0]
     else:
         assert [word["text"] for word in segments[0]["words"]] == ["hello", "world"]
-        assert segments[0]["words"][0]["start"] == pytest.approx(0.08)
-        assert segments[0]["words"][1]["start"] == pytest.approx(0.2)
+        # The decoder reports emission frames 2 and 5. Playback compensates
+        # for the 160 ms lag once and never seeks before the window.
+        decoded = backend.model.recognize(audio, sample_rate=16_000)
+        assert decoded.timestamps == pytest.approx([0.08, 0.20])
+        assert [word["start"] for word in segments[0]["words"]] == pytest.approx([0.0, 0.04])
+        shifted = backend.transcribe_window(audio, 16_000, 32_000)
+        assert [word["start"] for word in shifted[0]["words"]] == pytest.approx([2.0, 2.04])
     # The output comes from actual frontend values, not a canned model response.
     silent = backend.transcribe_window(np.zeros(16_000, dtype=np.float32), 16_000, 0)
     assert silent[0]["transcription"] == "goodbye world"

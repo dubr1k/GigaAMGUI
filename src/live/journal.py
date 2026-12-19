@@ -80,6 +80,10 @@ class EventJournal:
         payload = asdict(event)
         payload.pop("source_label", None)
         payload["source"] = event.source.value
+        if payload.get("words"):
+            payload["words"] = list(payload["words"])
+        else:
+            payload.pop("words", None)
         line = json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n"
         with self._lock:
             latest = self._loaded()
@@ -132,6 +136,11 @@ def _parse_event(line: str) -> TranscriptEvent | None:
     try:
         data = json.loads(line)
         data["source"] = CaptureSource(data["source"])
+        raw_words = data.get("words")
+        if isinstance(raw_words, list):
+            data["words"] = tuple(w for w in raw_words if isinstance(w, dict))
+        elif "words" in data:
+            data.pop("words", None)
         return TranscriptEvent(**data)
     except (ValueError, TypeError, KeyError):
         return None

@@ -1,0 +1,294 @@
+{
+  "schema": 1,
+  "description": "Shared cross-client transcript playback timeline fixture (Python, Kotlin, Swift, Rust, JS).",
+  "cases": {
+    "repeated_word_and_silence": {
+      "utterances": [
+        {
+          "transcription": "Да, да, в пять",
+          "boundaries": [0.3, 2.55],
+          "words": [
+            {"text": "Да", "start": 0.3, "end": 0.51},
+            {"text": "да", "start": 0.95, "end": 1.15},
+            {"text": "в", "start": 2.1, "end": 2.22},
+            {"text": "пять", "start": 2.22, "end": 2.55}
+          ]
+        }
+      ],
+      "expectedSegments": [
+        {
+          "id": 0,
+          "startMs": 300,
+          "endMs": 2550,
+          "text": "Да, да, в пять",
+          "words": [
+            {"startMs": 300, "endMs": 510, "fromUtf16": 0, "toUtf16": 2, "origin": "asr"},
+            {"startMs": 950, "endMs": 1150, "fromUtf16": 4, "toUtf16": 6, "origin": "asr"},
+            {"startMs": 2100, "endMs": 2220, "fromUtf16": 8, "toUtf16": 9, "origin": "asr"},
+            {"startMs": 2220, "endMs": 2550, "fromUtf16": 10, "toUtf16": 14, "origin": "asr"}
+          ]
+        }
+      ],
+      "targetChecks": [
+        {"segmentId": 0, "wordIndex": 0, "expectedStartMs": 300, "expectedLevel": "word"},
+        {"segmentId": 0, "wordIndex": 1, "expectedStartMs": 950, "expectedLevel": "word"},
+        {"segmentId": 0, "wordIndex": 2, "expectedStartMs": 2100, "expectedLevel": "word"},
+        {"segmentId": 0, "wordIndex": 3, "expectedStartMs": 2220, "expectedLevel": "word"},
+        {"segmentId": 0, "wordIndex": null, "expectedStartMs": 300, "expectedLevel": "segment"}
+      ],
+      "activeChecks": [
+        {"positionMs": 299, "expected": null},
+        {"positionMs": 300, "expected": [0, 0]},
+        {"positionMs": 509, "expected": [0, 0]},
+        {"positionMs": 510, "expected": null},
+        {"positionMs": 949, "expected": null},
+        {"positionMs": 950, "expected": [0, 1]},
+        {"positionMs": 1149, "expected": [0, 1]},
+        {"positionMs": 1150, "expected": null},
+        {"positionMs": 1800, "expected": null},
+        {"positionMs": 2099, "expected": null},
+        {"positionMs": 2100, "expected": [0, 2]},
+        {"positionMs": 2220, "expected": [0, 3]},
+        {"positionMs": 2549, "expected": [0, 3]},
+        {"positionMs": 2550, "expected": null}
+      ]
+    },
+    "emoji_prefix_non_bmp": {
+      "utterances": [
+        {
+          "transcription": "🎙 Да, да, в пять",
+          "boundaries": [0.3, 2.55],
+          "words": [
+            {"text": "Да,", "start": 0.3, "end": 0.51},
+            {"text": "да,", "start": 0.95, "end": 1.15},
+            {"text": "в", "start": 2.1, "end": 2.22},
+            {"text": "пять", "start": 2.22, "end": 2.55}
+          ]
+        }
+      ],
+      "expectedSegments": [
+        {
+          "id": 0,
+          "startMs": 300,
+          "endMs": 2550,
+          "text": "🎙 Да, да, в пять",
+          "words": [
+            {"startMs": 300, "endMs": 510, "fromUtf16": 3, "toUtf16": 6, "origin": "asr"},
+            {"startMs": 950, "endMs": 1150, "fromUtf16": 7, "toUtf16": 10, "origin": "asr"},
+            {"startMs": 2100, "endMs": 2220, "fromUtf16": 11, "toUtf16": 12, "origin": "asr"},
+            {"startMs": 2220, "endMs": 2550, "fromUtf16": 13, "toUtf16": 17, "origin": "asr"}
+          ]
+        }
+      ],
+      "targetChecks": [
+        {"segmentId": 0, "wordIndex": 1, "expectedStartMs": 950, "expectedLevel": "word"}
+      ],
+      "activeChecks": [
+        {"positionMs": 950, "expected": [0, 1]},
+        {"positionMs": 1150, "expected": null},
+        {"positionMs": 1800, "expected": null}
+      ]
+    },
+    "multiple_speakers": {
+      "utterances": [
+        {
+          "transcription": "Да, да, в пять",
+          "boundaries": [0.3, 2.55],
+          "speaker": "Спикер №1",
+          "words": [
+            {"text": "Да", "start": 0.3, "end": 0.51},
+            {"text": "да", "start": 0.95, "end": 1.15},
+            {"text": "в", "start": 2.1, "end": 2.22},
+            {"text": "пять", "start": 2.22, "end": 2.55}
+          ]
+        },
+        {
+          "transcription": "Отлично, до встречи",
+          "boundaries": [3.0, 4.4],
+          "speaker": "Спикер №2",
+          "words": [
+            {"text": "Отлично,", "start": 3.0, "end": 3.55},
+            {"text": "до", "start": 3.7, "end": 3.85},
+            {"text": "встречи", "start": 3.85, "end": 4.4}
+          ]
+        }
+      ],
+      "expectedSegments": [
+        {
+          "id": 0,
+          "startMs": 300,
+          "endMs": 2550,
+          "text": "Да, да, в пять",
+          "speaker": "Спикер №1",
+          "words": [
+            {"startMs": 300, "endMs": 510, "fromUtf16": 0, "toUtf16": 2, "origin": "asr"},
+            {"startMs": 950, "endMs": 1150, "fromUtf16": 4, "toUtf16": 6, "origin": "asr"},
+            {"startMs": 2100, "endMs": 2220, "fromUtf16": 8, "toUtf16": 9, "origin": "asr"},
+            {"startMs": 2220, "endMs": 2550, "fromUtf16": 10, "toUtf16": 14, "origin": "asr"}
+          ]
+        },
+        {
+          "id": 1,
+          "startMs": 3000,
+          "endMs": 4400,
+          "text": "Отлично, до встречи",
+          "speaker": "Спикер №2",
+          "words": [
+            {"startMs": 3000, "endMs": 3550, "fromUtf16": 0, "toUtf16": 8, "origin": "asr"},
+            {"startMs": 3700, "endMs": 3850, "fromUtf16": 9, "toUtf16": 11, "origin": "asr"},
+            {"startMs": 3850, "endMs": 4400, "fromUtf16": 12, "toUtf16": 19, "origin": "asr"}
+          ]
+        }
+      ],
+      "activeChecks": [
+        {"positionMs": 950, "expected": [0, 1]},
+        {"positionMs": 2800, "expected": null},
+        {"positionMs": 3550, "expected": null},
+        {"positionMs": 3700, "expected": [1, 1]}
+      ]
+    },
+    "no_words_segment_only": {
+      "utterances": [
+        {
+          "transcription": "Да, да, в пять",
+          "boundaries": [0.3, 2.55]
+        }
+      ],
+      "expectedSegments": [
+        {
+          "id": 0,
+          "startMs": 300,
+          "endMs": 2550,
+          "text": "Да, да, в пять",
+          "words": []
+        }
+      ],
+      "targetChecks": [
+        {"segmentId": 0, "wordIndex": null, "expectedStartMs": 300, "expectedLevel": "segment"},
+        {"segmentId": 0, "wordIndex": 1, "expectedStartMs": 300, "expectedLevel": "segment"}
+      ],
+      "activeChecks": [
+        {"positionMs": 299, "expected": null},
+        {"positionMs": 300, "expected": [0, null]},
+        {"positionMs": 1800, "expected": [0, null]},
+        {"positionMs": 2550, "expected": null}
+      ]
+    },
+    "invalid_word_boundaries": {
+      "utterances": [
+        {
+          "transcription": "Сломанные метки",
+          "boundaries": [0.5, 2.0],
+          "words": [
+            {"text": "Сломанные", "start": 1.2, "end": 1.1},
+            {"text": "метки", "start": 1.0, "end": 1.5}
+          ]
+        },
+        {
+          "transcription": "Нормальная фраза",
+          "boundaries": [2.2, 3.4],
+          "words": [
+            {"text": "Нормальная", "start": 2.2, "end": 2.8},
+            {"text": "фраза", "start": 2.9, "end": 3.4}
+          ]
+        }
+      ],
+      "expectedSegments": [
+        {
+          "id": 0,
+          "startMs": 500,
+          "endMs": 2000,
+          "text": "Сломанные метки",
+          "words": []
+        },
+        {
+          "id": 1,
+          "startMs": 2200,
+          "endMs": 3400,
+          "text": "Нормальная фраза",
+          "words": [
+            {"startMs": 2200, "endMs": 2800, "fromUtf16": 0, "toUtf16": 10, "origin": "asr"},
+            {"startMs": 2900, "endMs": 3400, "fromUtf16": 11, "toUtf16": 16, "origin": "asr"}
+          ]
+        }
+      ],
+      "targetChecks": [
+        {"segmentId": 0, "wordIndex": 0, "expectedStartMs": 500, "expectedLevel": "segment"},
+        {"segmentId": 1, "wordIndex": 1, "expectedStartMs": 2900, "expectedLevel": "word"}
+      ],
+      "activeChecks": [
+        {"positionMs": 1100, "expected": [0, null]},
+        {"positionMs": 2850, "expected": null},
+        {"positionMs": 2900, "expected": [1, 1]}
+      ]
+    },
+    "aligned_origin": {
+      "utterances": [
+        {
+          "transcription": "Да, да, в пять",
+          "boundaries": [0.3, 2.55],
+          "words": [
+            {"text": "Да", "start": 0.3, "end": 0.51, "origin": "aligned"},
+            {"text": "да", "start": 0.95, "end": 1.15, "origin": "aligned"},
+            {"text": "в", "start": 2.1, "end": 2.22, "origin": "aligned"},
+            {"text": "пять", "start": 2.22, "end": 2.55, "origin": "aligned"}
+          ]
+        }
+      ],
+      "expectedSegments": [
+        {
+          "id": 0,
+          "startMs": 300,
+          "endMs": 2550,
+          "text": "Да, да, в пять",
+          "words": [
+            {"startMs": 300, "endMs": 510, "fromUtf16": 0, "toUtf16": 2, "origin": "aligned"},
+            {"startMs": 950, "endMs": 1150, "fromUtf16": 4, "toUtf16": 6, "origin": "aligned"},
+            {"startMs": 2100, "endMs": 2220, "fromUtf16": 8, "toUtf16": 9, "origin": "aligned"},
+            {"startMs": 2220, "endMs": 2550, "fromUtf16": 10, "toUtf16": 14, "origin": "aligned"}
+          ]
+        }
+      ]
+    },
+    "duplicate_filenames": {
+      "files": [
+        {
+          "fileId": "file-a",
+          "displayName": "meeting.wav",
+          "sourcePath": "/recordings/a/meeting.wav",
+          "utterances": [
+            {
+              "transcription": "Да, да, в пять",
+              "boundaries": [0.3, 2.55],
+              "words": [
+                {"text": "Да", "start": 0.3, "end": 0.51},
+                {"text": "да", "start": 0.95, "end": 1.15},
+                {"text": "в", "start": 2.1, "end": 2.22},
+                {"text": "пять", "start": 2.22, "end": 2.55}
+              ]
+            }
+          ],
+          "expectedSecondDaMs": 950
+        },
+        {
+          "fileId": "file-b",
+          "displayName": "meeting.wav",
+          "sourcePath": "/recordings/b/meeting.wav",
+          "utterances": [
+            {
+              "transcription": "Да, да, в пять",
+              "boundaries": [0.4, 2.9],
+              "words": [
+                {"text": "Да", "start": 0.4, "end": 0.65},
+                {"text": "да", "start": 1.42, "end": 1.68},
+                {"text": "в", "start": 2.3, "end": 2.45},
+                {"text": "пять", "start": 2.45, "end": 2.9}
+              ]
+            }
+          ],
+          "expectedSecondDaMs": 1420
+        }
+      ]
+    }
+  }
+}

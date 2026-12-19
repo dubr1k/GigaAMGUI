@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -12,8 +13,10 @@ from typing import Any
 import numpy as np
 
 from src.config import DIARIZATION_BACKEND
+from src.core.playback_timeline import PlaybackTimeline
 from src.live.asr import asr_scheduler_factory
 from src.live.asr_backend import LazyModelBackend
+from src.live.capture.factory import CaptureUnavailable, create_capture_adapter
 from src.live.capture.push import PushCaptureAdapter
 from src.live.diarization import BuiltinDiarizers
 from src.live.exports import ExportSelection
@@ -42,14 +45,21 @@ class LiveWorkerService:
         session_factory: Callable[..., LiveSession] = LiveSession,
         scheduler_factory: Callable[..., Any] | None = None,
         model_loader_factory: Callable[[dict[str, Any]], Any] | None = None,
+        local_adapter_factory: Callable[[CaptureSource, str | None], Any] | None = None,
     ) -> None:
         self._emit = emit
         self._session_factory = session_factory
         self._scheduler_factory = scheduler_factory
         self._model_loader_factory = model_loader_factory or self._default_model_loader
+        self._local_adapter_factory = local_adapter_factory or (
+            lambda source, device_id: create_capture_adapter(sys.platform, source, device_id=device_id)
+        )
         self._session: LiveSession | None = None
         self._adapters: dict[CaptureSource, PushCaptureAdapter] = {}
+        self._capture_mode: str = "push"
         self._sample_rate = 16_000
+        self._asr_sample_rate = 16_000
+        self._emitted_finals: set[tuple[str, int]] = set()
         self._run_provider = llm_service.run_provider
         self._thread_factory: Callable[..., Any] = threading.Thread
         self._ask_cancel = threading.Event()
@@ -116,7 +126,30 @@ class LiveWorkerService:
         except TypeError as exc:
             self._error("live_start", f"Invalid exports: {exc}")
             return
-        adapters = {source: PushCaptureAdapter(source, self._sample_rate) for source in sources}
+        capture_mode = str(command.get("capture") or "push").strip().lower()
+        if capture_mode not in {"push", "local"}:
+            self._error("live_start", f"Unknown live capture mode: {capture_mode!r}")
+            return
+        push_adapters: dict[CaptureSource, PushCaptureAdapter] = {}
+        if capture_mode == "local":
+            adapters: dict[CaptureSource, Any] = {}
+            for source in sources:
+                device_id = (
+                    command.get("mic_device_id")
+                    if source is CaptureSource.MIC
+                    else command.get("system_device_id")
+                )
+                try:
+                    adapters[source] = self._local_adapter_factory(source, device_id)
+                except CaptureUnavailable as exc:
+                    self._error("live_start", f"Local capture unavailable: {exc}")
+                    return
+                except Exception as exc:
+                    self._error("live_start", f"Could not open local audio device: {exc}")
+                    return
+        else:
+            push_adapters = {source: PushCaptureAdapter(source, self._sample_rate) for source in sources}
+            adapters = dict(push_adapters)
         scheduler_factory = self._scheduler_factory
         if scheduler_factory is None:
             scheduler_factory = self._prepare_scheduler_factory(command)
@@ -137,8 +170,10 @@ class LiveWorkerService:
         except Exception as exc:
             self._error("live_start", f"Could not start live session: {exc}")
             return
-        self._adapters = adapters
+        self._adapters = push_adapters
+        self._capture_mode = capture_mode
         self._session = session
+        self._emitted_finals = set()
 
     def audio(self, command: dict[str, Any]) -> None:
         adapter = self._adapter_for(command, "live_audio")
@@ -202,6 +237,26 @@ class LiveWorkerService:
         except Exception as exc:
             self._emit("live_stopped", session_dir=str(session.session_dir), saved_files=[], recordings={}, message=str(exc))
         else:
+            utterances = [
+                {
+                    "transcription": ev.text,
+                    "boundaries": (
+                        ev.sample_start / self._asr_sample_rate,
+                        ev.sample_end / self._asr_sample_rate,
+                    ),
+                    **({"speaker": ev.speaker} if ev.speaker else {}),
+                    **({"language": ev.language} if ev.language else {}),
+                    **({"words": list(ev.words)} if ev.words else {}),
+                }
+                for ev in result.final_events
+            ]
+            timeline = PlaybackTimeline.from_utterances(utterances)
+            audio_recorded = bool(result.recording_files)
+            timeline_segments = timeline.to_segments_list()
+            for idx, ev in enumerate(result.final_events):
+                if idx < len(timeline_segments):
+                    timeline_segments[idx]["source"] = ev.source.value
+                    timeline_segments[idx]["eventId"] = ev.event_id
             payload: dict[str, Any] = {
                 "session_dir": str(result.session_dir),
                 "saved_files": [str(path) for path in result.exports],
@@ -211,6 +266,11 @@ class LiveWorkerService:
                 "recording_files": {
                     track: [str(path) for path in paths] for track, paths in result.recording_files.items()
                 },
+                "recording_manifest": result.recording_manifest,
+                "timeline": timeline_segments,
+                "has_word_timestamps": timeline.has_word_timestamps,
+                "audio_recorded": audio_recorded,
+                "can_align_words": bool(audio_recorded and utterances and not timeline.has_word_timestamps),
             }
             # stop() finishes even when a stage fails; `message` is what clients
             # already show as the stop error next to whatever was saved.
@@ -220,6 +280,7 @@ class LiveWorkerService:
         finally:
             self._session = None
             self._adapters = {}
+            self._emitted_finals = set()
 
     # -- assistant questions ------------------------------------------------
 
@@ -314,6 +375,11 @@ class LiveWorkerService:
         elif isinstance(value, CaptureEvent):
             self._emit("live_capture_event", source=value.source.value, kind=value.kind.value, detail=value.detail)
         elif isinstance(value, TranscriptEvent):
+            if value.status == "final":
+                key = (value.event_id, value.revision)
+                if key in self._emitted_finals:
+                    return
+                self._emitted_finals.add(key)
             self._emit(
                 "live_final" if value.status == "final" else "live_partial",
                 event_id=value.event_id,
@@ -325,6 +391,7 @@ class LiveWorkerService:
                 speaker=value.speaker,
                 paragraph_break_after=value.paragraph_break_after,
                 **({"language": value.language} if value.language else {}),
+                **({"words": list(value.words)} if value.status == "final" and value.words else {}),
             )
 
     def _prepare_scheduler_factory(self, command: dict[str, Any]):

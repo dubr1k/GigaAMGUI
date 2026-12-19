@@ -197,6 +197,7 @@ class OnnxBackend:
             getattr(decoded, "tokens", None),
             getattr(decoded, "timestamps", None),
             duration=len(window) / 16_000,
+            emission_lag_seconds=self._emission_lag_seconds(),
         )
         if relative_words is not None:
             segment["words"] = [
@@ -373,6 +374,7 @@ class OnnxBackend:
                 getattr(decoded, "tokens", None),
                 getattr(decoded, "timestamps", None),
                 duration=float(end - start) / sample_rate,
+                emission_lag_seconds=self._emission_lag_seconds(),
             )
             # Времена токенов — float32-шаг энкодера: округляем, чтобы сдвиг на
             # начало окна не давал хвостов вроде 10.100000000000001.
@@ -390,6 +392,13 @@ class OnnxBackend:
             progress_callback=progress_callback,
             cancel_check=cancel_check,
         )
+
+    def _emission_lag_seconds(self) -> float:
+        # Zapformer RNN-T (Multilingual v2) выдаёт первый токен фразы с задержкой ~160 мс
+        # относительно начала речи; для слов с отдельным «▁» задержка уже снята по «▁».
+        if self.model_revision in {"multilingual_v2_rnnt", "v4_rnnt"}:
+            return 0.16
+        return 0.0
 
     def unload(self) -> None:
         with self._inference_lock:

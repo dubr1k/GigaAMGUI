@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any
 
 import numpy as np
 
@@ -137,6 +138,7 @@ class TranscriptEvent:
     supersedes: int | None = None
     paragraph_break_after: bool = False
     language: str | None = None
+    words: tuple[dict[str, Any], ...] = ()
     source_label: str = field(init=False)
 
     def __post_init__(self) -> None:

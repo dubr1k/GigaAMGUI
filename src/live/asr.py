@@ -499,6 +499,25 @@ class LiveAsrScheduler:
             self._partial_hypotheses.pop(event_id, None)
         revision = self._partial_revisions.get(event_id, -1) + 1
         self._partial_revisions[event_id] = revision
+        final_words: tuple[dict, ...] = ()
+        if job.is_final:
+            collected: list[dict] = []
+            for segment in segments:
+                seg_words = segment.get("words")
+                if isinstance(seg_words, list):
+                    for w in seg_words:
+                        if isinstance(w, dict) and "text" in w and "start" in w and "end" in w:
+                            item = {
+                                "text": str(w["text"]),
+                                "start": float(w["start"]),
+                                "end": float(w["end"]),
+                            }
+                            if "origin" in w:
+                                item["origin"] = str(w["origin"])
+                            collected.append(item)
+            if collected:
+                final_words = tuple(collected)
+
         event = TranscriptEvent(
             event_id=event_id,
             revision=revision,
@@ -510,6 +529,7 @@ class LiveAsrScheduler:
             status="final" if job.is_final else "partial",
             supersedes=revision - 1 if revision else None,
             paragraph_break_after=job.paragraph_break_after,
+            words=final_words,
         )
         callback = self._on_final if job.is_final else self._on_partial
         if callback is not None:

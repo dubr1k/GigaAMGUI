@@ -68,6 +68,10 @@ class SessionResult:
     """Stages of stop() that failed; the rest still ran (see `LiveSession.stop`)."""
     recording_files: dict[str, list[Path]] = field(default_factory=dict)
     """Every segment of every track, "mix" included; `recordings` has the first only."""
+    recording_manifest: dict[str, dict[str, object]] = field(default_factory=dict)
+    """Track sample rates and per-part session-sample spans for playback resolution."""
+    final_events: list[TranscriptEvent] = field(default_factory=list)
+    """Deduplicated latest final transcript events (with optional words)."""
 
 
 SchedulerFactory = Callable[
@@ -256,6 +260,8 @@ class LiveSession:
         errors: list[str] = []
         recordings: dict[CaptureSource, Path] = {}
         recording_files: dict[str, list[Path]] = {}
+        recording_manifest: dict[str, dict[str, object]] = {}
+        final_events: list[TranscriptEvent] = []
         exports: list[Path] = []
         try:
             self._notify_status()
@@ -276,6 +282,11 @@ class LiveSession:
                 self._attempt(errors, "flush mix", self._mix.flush)
                 recordings = self._close_recorder(errors)
                 recording_files = self._recording_files(recordings)
+                manifest_fn = getattr(self._recorder, "playback_manifest", None) or getattr(
+                    self._recorder, "artifacts", None
+                )
+                if callable(manifest_fn):
+                    recording_manifest = dict(manifest_fn() or {})
                 self._attempt(errors, "update metadata", self._record_artifacts)
                 if self._settings.diarization_mode is DiarizationMode.AFTER_STOP:
                     self._attempt(errors, "diarize", lambda: self._speakers.diarize_recordings(
@@ -287,6 +298,10 @@ class LiveSession:
                         work_dir=self._session_dir,
                     ))
                 self._attempt(errors, "freeze conversation", self._conversation.freeze)
+                final_events = sorted(
+                    (ev for ev in self._journal.latest_events() if ev.status == "final"),
+                    key=lambda ev: (ev.sample_start, ev.event_id),
+                )
                 exports = self._attempt(
                     errors, "export",
                     lambda: export_session(self._session_dir, self._journal.latest_events(), self._export_selection),
@@ -307,7 +322,15 @@ class LiveSession:
                 ),
             ))
         self._notify_status()
-        return SessionResult(self._session_dir, recordings, exports, errors, recording_files)
+        return SessionResult(
+            self._session_dir,
+            recordings,
+            exports,
+            errors,
+            recording_files,
+            recording_manifest,
+            final_events,
+        )
 
     def _attempt(self, errors: list[str], stage: str, action: Callable[[], object]):
         try:

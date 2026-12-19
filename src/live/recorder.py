@@ -63,6 +63,7 @@ class SessionRecorder:
         self._total_bytes: dict[CaptureSource | str, int] = {}
         self._formats: dict[CaptureSource | str, tuple[int, int]] = {}
         self._segments: dict[CaptureSource | str, list[dict[str, int | str]]] = {}
+        self._segment_spans: dict[CaptureSource | str, list[list[dict[str, int]]]] = {}
 
     def write(self, chunk: PcmChunk) -> None:
         if self._record_sources is True or (
@@ -121,6 +122,36 @@ class SessionRecorder:
             for source, paths in self._paths.items()
         }
 
+    def playback_manifest(self) -> dict[str, dict[str, Any]]:
+        """Подробная карта частей и session-sample диапазонов для плеера Live."""
+        manifest: dict[str, dict[str, Any]] = {}
+        for source, paths in self._paths.items():
+            key = source.value if isinstance(source, CaptureSource) else source
+            rate, channels = self._formats[source]
+            segs = self._segments[source]
+            spans_per_seg = self._segment_spans.get(source, [])
+            detailed = []
+            for idx, seg in enumerate(segs):
+                spans = spans_per_seg[idx] if idx < len(spans_per_seg) else []
+                start_ms = int(round(spans[0]["session_start_sample"] * 1000.0 / rate)) if spans else 0
+                end_ms = int(round(spans[-1]["session_end_sample"] * 1000.0 / rate)) if spans else 0
+                detailed.append({
+                    "path": seg["path"],
+                    "frames": seg["frames"],
+                    "bytes": seg["bytes"],
+                    "start_ms": start_ms,
+                    "end_ms": end_ms,
+                    "spans": list(spans),
+                })
+            manifest[key] = {
+                "paths": [str(p) for p in paths],
+                "rate": rate,
+                "channels": channels,
+                "frames": self._total_frames[source],
+                "segments": detailed,
+            }
+        return manifest
+
     def _write(self, track: CaptureSource | str, chunk: PcmChunk) -> None:
         if len(chunk.frames) > self._max_block_frames:
             raise ValueError("recording block exceeds frame limit")
@@ -140,12 +171,31 @@ class SessionRecorder:
                 self._open_segment(track, chunk)
                 writer = self._writers[track]
             writable = min(remaining, self._segment_limit_frames(chunk) - self._segment_frames[track])
+            file_start_frame = self._segment_frames[track]
+            session_start_sample = chunk.sample_offset + start
+            session_end_sample = session_start_sample + writable
             writer.write(chunk.frames[start:start + writable])
             self._segment_frames[track] += writable
             self._total_frames[track] += writable
             self._total_bytes[track] += writable * frame_bytes
-            self._segments[track][-1]["frames"] += writable
-            self._segments[track][-1]["bytes"] += writable * frame_bytes
+            seg_info = self._segments[track][-1]
+            seg_info["frames"] += writable
+            seg_info["bytes"] += writable * frame_bytes
+            spans = self._segment_spans[track][-1]
+            if (
+                spans
+                and spans[-1]["session_end_sample"] == session_start_sample
+                and spans[-1]["file_start_frame"] + spans[-1]["frames"] == file_start_frame
+            ):
+                spans[-1]["session_end_sample"] = session_end_sample
+                spans[-1]["frames"] += writable
+            else:
+                spans.append({
+                    "session_start_sample": session_start_sample,
+                    "session_end_sample": session_end_sample,
+                    "file_start_frame": file_start_frame,
+                    "frames": writable,
+                })
             start += writable
             remaining -= writable
 
@@ -178,6 +228,7 @@ class SessionRecorder:
         )
         paths.append(path)
         self._segments.setdefault(track, []).append({"path": str(path), "frames": 0, "bytes": 0})
+        self._segment_spans.setdefault(track, []).append([])
         self._segment_frames[track] = 0
         self._total_frames.setdefault(track, 0)
         self._total_bytes.setdefault(track, 0)
@@ -186,6 +237,46 @@ class SessionRecorder:
         bytes_limit = self._segment_max_bytes // (chunk.channels * 3)
         duration_limit = chunk.sample_rate * self._segment_max_duration_seconds
         return max(1, min(bytes_limit, duration_limit))
+
+
+def resolve_recording_position(
+    track_manifest: dict[str, Any] | None,
+    position_ms: int,
+) -> tuple[str, int] | None:
+    """Сопоставить позицию сессии (мс) с файлом части и позицией внутри неё (мс).
+
+    Учитывает фактические границы частей (включая разделение по размеру и по
+    длительности), нативную частоту дорожки и разрывы захвата (capture gaps).
+    Если позиция попадает в незаписанный разрыв или звук не сохранялся,
+    возвращает ``None``.
+    """
+    if not track_manifest or position_ms < 0:
+        return None
+    rate = int(track_manifest.get("rate") or 0)
+    segments = track_manifest.get("segments") or []
+    if rate <= 0 or not segments:
+        return None
+
+    target_sample = int(round(position_ms * rate / 1000.0))
+    for segment in segments:
+        path = str(segment.get("path") or "")
+        if not path:
+            continue
+        spans = segment.get("spans") or []
+        for span in spans:
+            s_start = int(span["session_start_sample"])
+            s_end = int(span["session_end_sample"])
+            if s_start <= target_sample < s_end:
+                file_frame = int(span["file_start_frame"]) + (target_sample - s_start)
+                offset_ms = int(round(file_frame * 1000.0 / rate))
+                return path, offset_ms
+        # Fallback для старых артефактов без подробных spans: используем последовательное смещение.
+        if not spans:
+            seg_start_ms = int(segment.get("start_ms", 0))
+            seg_end_ms = int(segment.get("end_ms", 0))
+            if seg_start_ms <= position_ms < seg_end_ms:
+                return path, position_ms - seg_start_ms
+    return None
 
 
 def join_segments(paths: list[Path], destination: Path, *, block_frames: int = 480_000) -> Path:

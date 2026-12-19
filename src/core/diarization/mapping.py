@@ -44,7 +44,10 @@ def _validated_timed_words(trans_seg: dict) -> list[dict]:
             or start < previous_end
         ):
             return []
-        validated.append({"text": raw_text.strip(), "start": start, "end": end})
+        entry = {"text": raw_text.strip(), "start": start, "end": end}
+        if "origin" in word:
+            entry["origin"] = word["origin"]
+        validated.append(entry)
         previous_end = end
     return validated
 
@@ -92,19 +95,28 @@ class SpeakerMappingMixin:
                 previous_end = float(previous_end)
                 if start < previous_end - TIMELINE_EPSILON_SEC:
                     raise ValueError("Diarization output overlap between adjacent ASR chunks")
+                previous_words = mapped[-1].get("words")
+                turn_words = turn.get("words")
+                # Не сливаем размеченную по словам реплику с неразмеченной:
+                # иначе теряются уже известные временные метки слов.
+                same_word_timing = bool(previous_words) == bool(turn_words)
+                words_monotonic = (
+                    not (previous_words and turn_words)
+                    or float(turn_words[0]["start"]) >= float(previous_words[-1]["end"]) - TIMELINE_EPSILON_SEC
+                )
                 if (
                     abs(start - previous_end) <= TIMELINE_EPSILON_SEC
                     and mapped[-1]["speaker"] == turn["speaker"]
                     and mapped[-1].get("language") == turn.get("language")
+                    and same_word_timing
+                    and words_monotonic
                 ):
                     mapped[-1]["transcription"] += f' {turn["transcription"]}'
                     mapped[-1]["boundaries"] = (
                         float(previous_start),
                         max(previous_end, end),
                     )
-                    previous_words = mapped[-1].get("words")
-                    turn_words = turn.get("words")
-                    if previous_words is not None and turn_words is not None:
+                    if previous_words and turn_words:
                         previous_words.extend(turn_words)
                     else:
                         mapped[-1].pop("words", None)
@@ -128,12 +140,15 @@ class SpeakerMappingMixin:
             text = word["text"]
             start = word["start"]
             end = word["end"]
-            resolved.append({
+            item = {
                 "text": text,
                 "start": start,
                 "end": end,
                 "speaker": self._find_speaker_for_word(start, end, speaker_segments),
-            })
+            }
+            if "origin" in word:
+                item["origin"] = word["origin"]
+            resolved.append(item)
         return resolved
 
     def _find_speaker_for_word(self, start, end, speaker_segments):
@@ -165,6 +180,8 @@ class SpeakerMappingMixin:
                 "start": word["start"],
                 "end": word["end"],
             }
+            if "origin" in word:
+                timed_word["origin"] = word["origin"]
             if turns and turns[-1]["speaker"] == word["speaker"]:
                 turns[-1]["transcription"] += f' {word["text"]}'
                 turns[-1]["boundaries"] = (turns[-1]["boundaries"][0], word["end"])

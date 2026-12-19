@@ -91,6 +91,7 @@ class TinyASRScheduler:
                 revision += 1
                 text = " ".join(word["text"] for word in words)
                 final_language = language
+                replaced_by_correct = False
                 if final and self._selected_language == "auto" and self._correct and start >= history_start:
                     left = max(0, start - history_start)
                     right = min(len(history), end - history_start)
@@ -98,11 +99,33 @@ class TinyASRScheduler:
                         corrected = self._correct(history[left:right], language)
                         if corrected is not None:
                             final_language, text = corrected
+                            replaced_by_correct = True
                 if self._aborted.is_set():
                     return
-                entry = TranscriptEvent(event_id, revision, self._source, start, end,
-                                        round(start * 1e9 / RATE), text, "final" if final else "partial",
-                                        language=final_language if final_language != "auto" else None)
+                final_words: tuple[dict, ...] = ()
+                if final and not replaced_by_correct:
+                    base_sec = offset / RATE
+                    final_words = tuple(
+                        {
+                            "text": str(word["text"]),
+                            "start": round(max(0.0, base_sec + float(word["start"])), 6),
+                            "end": round(max(0.0, base_sec + float(word["end"])), 6),
+                        }
+                        for word in words
+                        if str(word.get("text", "")).strip()
+                    )
+                entry = TranscriptEvent(
+                    event_id,
+                    revision,
+                    self._source,
+                    start,
+                    end,
+                    round(start * 1e9 / RATE),
+                    text,
+                    "final" if final else "partial",
+                    language=final_language if final_language != "auto" else None,
+                    words=final_words,
+                )
                 if final:
                     self._on_final(entry)
                     event_id, revision = uuid4().hex, 0
