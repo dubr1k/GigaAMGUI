@@ -150,7 +150,14 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends \
             webkit2gtk-driver xvfb xauth xdotool x11-utils openbox \
-            python3-pyatspi dbus-x11 scrot libpulse0 libegl1 libgles2
+            python3-pyatspi dbus-x11 scrot libpulse0 libegl1 libgles2 \
+            pulseaudio pulseaudio-utils libasound2-plugins
+          # CPAL needs a clocked output stream even on a runner without hardware.
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=proof rate=48000 channels=2
+          pactl set-default-sink proof
+          printf 'pcm.!default { type pulse }\n' > "$HOME/.asoundrc"
+          pactl get-default-sink | grep -Fx proof
       - name: Install Windows native dialog automation
         if: runner.os == 'Windows'
         shell: pwsh

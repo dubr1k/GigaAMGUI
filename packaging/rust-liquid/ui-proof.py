@@ -141,6 +141,10 @@ class WebDriver:
         if not executable:
             raise RuntimeError("tauri-driver is not on PATH")
         env = os.environ.copy()
+        # Pin the cache inspected by the proof even on a fresh install, where
+        # the app now defaults to shared storage. TinyASR supplies its own root.
+        if not env.get("GIGAAM_DATA_DIR"):
+            env["GIGAAM_MODELS_DIR"] = str(_community_bundle_directory(data_dir).parent)
         if sys.platform == "win32":
             env["APPDATA"] = str(data_dir / "roaming")
             env["LOCALAPPDATA"] = str(data_dir / "local")
