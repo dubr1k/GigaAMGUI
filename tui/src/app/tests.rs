@@ -292,3 +292,195 @@ fn cancelled_llm_run_is_reported_without_an_error() {
     assert_eq!(app.status, "LLM cancelled");
     assert!(!app.llm_running());
 }
+
+#[test]
+fn reader_open_next_word_enter_plays_950_and_space_pauses() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let dir = isolated_config_dir();
+    let wav = dir.join("meeting.wav");
+    let txt = dir.join("meeting.txt");
+    std::fs::write(&wav, b"RIFF....WAVE").unwrap();
+    std::fs::write(&txt, "🎙 Да, да, в пять").unwrap();
+    let wav_str = wav.to_string_lossy().into_owned();
+    let txt_str = txt.to_string_lossy().into_owned();
+
+    let mut app = crate::test_support::ready_app();
+    app.queue.add(wav_str.clone());
+    app.activity.start(JobKind::Asr);
+    app.handle_message(json!({"type": "started", "total_files": 1, "backend": "auto"}));
+    app.handle_message(json!({
+        "type": "file_started", "file": wav_str, "file_index": 0, "total_files": 1
+    }));
+    app.handle_message(json!({
+        "type": "file_completed", "file": wav_str, "file_index": 0,
+        "result": {"success": true, "saved_files": [txt_str]}
+    }));
+    app.handle_message(json!({"type": "completed", "success": true, "cancelled": false}));
+
+    // Open Results picker → Enter opens reader and requests timeline on demand.
+    dispatch(&mut app, Action::ShowResults(true));
+    let open_cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(open_cmds.len(), 1);
+    assert_eq!(open_cmds[0]["type"], "get_timeline");
+    assert_eq!(open_cmds[0]["file_index"], 0);
+    assert!(app.reader.is_some());
+
+    // Deliver chunked timeline ("🎙 Да, да, в пять": second "да" at 950..1150 ms).
+    app.handle_message(json!({
+        "type": "timeline_chunk",
+        "file_index": 0,
+        "seq": 0,
+        "last": true,
+        "segments": [{
+            "id": 0,
+            "startMs": 300,
+            "endMs": 2600,
+            "text": "🎙 Да, да, в пять",
+            "words": [
+                {"startMs": 300, "endMs": 510, "fromUtf16": 3, "toUtf16": 5, "origin": "asr"},
+                {"startMs": 950, "endMs": 1150, "fromUtf16": 7, "toUtf16": 9, "origin": "asr"},
+                {"startMs": 2100, "endMs": 2250, "fromUtf16": 11, "toUtf16": 12, "origin": "asr"},
+                {"startMs": 2250, "endMs": 2600, "fromUtf16": 13, "toUtf16": 17, "origin": "asr"}
+            ]
+        }]
+    }));
+    let reader = app.reader.as_ref().unwrap();
+    assert!(!reader.loading);
+    assert_eq!(reader.selected_start_ms(), Some(300));
+    assert_eq!(reader.active_at(950), Some((0, Some(1))));
+    assert_eq!(reader.active_at(1150), None);
+    assert_eq!(reader.active_at(1800), None);
+
+    // Right → move to second "да" (950 ms).
+    let nav_cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Right, KeyModifiers::NONE),
+    );
+    assert!(nav_cmds.is_empty());
+    assert_eq!(app.reader.as_ref().unwrap().selected_start_ms(), Some(950));
+
+    // Enter → play(950).
+    let play_cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert_eq!(play_cmds.len(), 1);
+    assert_eq!(play_cmds[0]["type"], "playback_play");
+    assert_eq!(play_cmds[0]["file_index"], 0);
+    assert_eq!(play_cmds[0]["position_ms"], 950);
+
+    // Worker confirms playing state; Space → pause.
+    app.handle_message(json!({
+        "type": "playback_state", "file_index": 0, "position_ms": 950, "state": "playing"
+    }));
+    let pause_cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE),
+    );
+    assert_eq!(pause_cmds.len(), 1);
+    assert_eq!(pause_cmds[0]["type"], "playback_pause");
+
+    // Render full-screen reader at 80×24 in both languages without panic.
+    for lang in [Lang::Ru, Lang::En] {
+        app.lang = lang;
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let screen = terminal.backend().to_string();
+        assert!(screen.contains("Да, да, в пять"), "{screen}");
+        assert!(screen.contains("Esc"), "{screen}");
+        assert!(screen.contains(crate::i18n::t(lang, "reader.font_hint")), "{screen}");
+    }
+
+    // Esc closes reader and sends playback_stop.
+    let close_cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    );
+    assert_eq!(close_cmds.len(), 1);
+    assert_eq!(close_cmds[0]["type"], "playback_stop");
+    assert!(app.reader.is_none());
+}
+
+#[test]
+fn old_worker_without_new_capabilities_falls_back_gracefully() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let dir = isolated_config_dir();
+    let saved = dir.join("legacy.txt");
+    std::fs::write(&saved, "Обычный текст со старого воркера").unwrap();
+
+    let mut app = crate::test_support::legacy_ready_app();
+    app.result_files.push(saved.to_string_lossy().into_owned());
+    app.result_file_indices
+        .insert(saved.to_string_lossy().into_owned(), 0);
+    dispatch(&mut app, Action::ShowResults(true));
+
+    // Opening reader does NOT emit get_timeline on old worker, reads file from disk.
+    let cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert!(cmds.is_empty());
+    let reader = app.reader.as_ref().unwrap();
+    assert!(!reader.loading);
+    assert!(reader.plain_fallback.contains("Обычный текст"));
+
+    // Pressing Enter does NOT send playback_play; reports unsupported cleanly.
+    let play = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+    );
+    assert!(play.is_empty());
+    assert!(!app.reader.as_ref().unwrap().notice.is_empty());
+
+    // Close reader + close results, try /live → blocked gracefully with no live_start.
+    dispatch(&mut app, Action::CloseReader);
+    dispatch(&mut app, Action::ShowResults(false));
+    let live_cmds = dispatch(&mut app, Action::StartLive);
+    assert!(live_cmds.is_empty());
+    assert!(!app.live.open);
+    assert!(!app.live_running());
+}
+
+#[test]
+fn live_command_starts_local_capture_renders_at_80x24_and_stops_cleanly() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let mut app = crate::test_support::ready_app();
+    app.input
+        .open(crate::input::InputMode::Command, "/live".into());
+    crate::commands::run_command(&mut app);
+    let sent = app.take_outbox();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["type"], "live_start");
+    assert_eq!(sent[0]["capture"], "local");
+    assert!(app.live.open);
+    assert!(app.live_running());
+
+    app.handle_message(json!({"type": "live_status", "state": "recording", "session_dir": "/tmp/live/s1"}));
+    app.handle_message(json!({"type": "live_partial", "event_id": "e1", "revision": 2, "text": "добрый"}));
+    app.handle_message(json!({"type": "live_partial", "event_id": "e1", "revision": 1, "text": "доб"}));
+    assert_eq!(app.live.partial.as_ref().map(|p| p.2.as_str()), Some("добрый"));
+    app.handle_message(json!({"type": "live_final", "event_id": "e1", "revision": 2, "text": "добрый день"}));
+    assert!(app.live.partial.is_none());
+    assert_eq!(app.live.finals.len(), 1);
+
+    let mut terminal =
+        ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+    terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen = terminal.backend().to_string();
+    assert!(screen.contains("добрый день"), "{screen}");
+
+    // Esc requests live_stop cleanly.
+    let stop_cmds = crate::keys::handle_key(
+        &mut app,
+        KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+    );
+    assert_eq!(stop_cmds.len(), 1);
+    assert_eq!(stop_cmds[0]["type"], "live_stop");
+    app.handle_message(json!({"type": "live_stopped", "session_dir": "/tmp/live/s1", "saved_files": ["/tmp/live/s1/transcript.txt"]}));
+    assert!(!app.live_running());
+    assert!(app.result_files.contains(&"/tmp/live/s1/transcript.txt".to_owned()));
+}

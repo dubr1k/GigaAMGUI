@@ -1,6 +1,9 @@
 //! Чистые переходы соединения и активности; запуск процесса не равен готовности.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
 use serde_json::Value;
 
@@ -17,6 +20,7 @@ pub(crate) enum ConnectionState {
 pub(crate) struct Connection {
     pub state: ConnectionState,
     pub generation: u64,
+    pub capabilities: HashSet<String>,
     started_at: Instant,
 }
 
@@ -25,8 +29,13 @@ impl Connection {
         Self {
             state: ConnectionState::Connecting,
             generation,
+            capabilities: HashSet::new(),
             started_at: now,
         }
+    }
+
+    pub(crate) fn has_capability(&self, name: &str) -> bool {
+        self.capabilities.contains(name)
     }
 
     pub(crate) fn ready(&mut self, value: &Value) -> Result<(), String> {
@@ -50,6 +59,11 @@ impl Connection {
         if self.state != ConnectionState::Connecting {
             return Err("ready received twice".into());
         }
+        self.capabilities = capabilities
+            .into_iter()
+            .flatten()
+            .filter_map(|item| item.as_str().map(str::to_owned))
+            .collect();
         self.state = ConnectionState::Ready;
         Ok(())
     }
@@ -64,6 +78,7 @@ impl Connection {
 pub(crate) enum JobKind {
     Asr,
     Llm,
+    Live,
 }
 
 impl JobKind {
@@ -72,6 +87,7 @@ impl JobKind {
         match self {
             Self::Asr => "start",
             Self::Llm => "llm_start",
+            Self::Live => "live_start",
         }
     }
 }
@@ -93,6 +109,10 @@ impl Activity {
 
     pub(crate) fn is_llm(self) -> bool {
         self.kind() == Some(JobKind::Llm)
+    }
+
+    pub(crate) fn is_live(self) -> bool {
+        self.kind() == Some(JobKind::Live)
     }
 
     pub(crate) fn is_stopping(self) -> bool {

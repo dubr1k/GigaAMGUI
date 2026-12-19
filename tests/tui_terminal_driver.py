@@ -116,7 +116,7 @@ class TerminalScreen:
 
 
 class TerminalSession:
-    def __init__(self, binary, directory, **overrides):
+    def __init__(self, binary, directory, *, width=160, height=40, **overrides):
         import fcntl
         import pty
         import struct
@@ -124,9 +124,9 @@ class TerminalSession:
 
         self.master, slave = pty.openpty()
         self.initial_termios = termios.tcgetattr(slave)
-        self.screen = TerminalScreen(160, 40)
+        self.screen = TerminalScreen(width, height)
         self.output = bytearray()
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 160, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
 
         def controlling_terminal():
             os.setsid()

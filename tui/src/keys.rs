@@ -315,10 +315,35 @@ fn modal_key(app: &mut App, raw: KeyCode, code: KeyCode, ctrl: bool) -> Option<V
             _ => Vec::new(),
         });
     }
+    if app.reader.is_some() && !(ctrl && code == KeyCode::Char('c')) {
+        return Some(match raw {
+            KeyCode::Esc => dispatch(app, Action::CloseReader),
+            KeyCode::Right | KeyCode::Down => dispatch(app, Action::ReaderNext),
+            KeyCode::Left | KeyCode::Up => dispatch(app, Action::ReaderPrev),
+            KeyCode::Enter => dispatch(app, Action::ReaderPlay),
+            KeyCode::Char(' ') => dispatch(app, Action::ReaderTogglePause),
+            KeyCode::PageUp => dispatch(app, Action::Scroll(AreaId::Reader, -ANSWER_PAGE)),
+            KeyCode::PageDown => dispatch(app, Action::Scroll(AreaId::Reader, ANSWER_PAGE)),
+            KeyCode::Char('e' | 'E' | 'у' | 'У') => dispatch(app, Action::OpenResult(false)),
+            KeyCode::Char('o' | 'O' | 'щ' | 'Щ') => dispatch(app, Action::OpenResult(true)),
+            _ => Vec::new(),
+        });
+    }
+    if app.live.open && !(ctrl && code == KeyCode::Char('c')) {
+        return Some(match code {
+            KeyCode::Esc => dispatch(app, Action::CloseLive),
+            KeyCode::Up => dispatch(app, Action::Scroll(AreaId::Live, -1)),
+            KeyCode::Down => dispatch(app, Action::Scroll(AreaId::Live, 1)),
+            KeyCode::PageUp => dispatch(app, Action::Scroll(AreaId::Live, -ANSWER_PAGE)),
+            KeyCode::PageDown => dispatch(app, Action::Scroll(AreaId::Live, ANSWER_PAGE)),
+            _ => Vec::new(),
+        });
+    }
     if app.results_open {
         return Some(match code {
             KeyCode::Esc | KeyCode::F(9) => dispatch(app, Action::ShowResults(false)),
-            KeyCode::Enter => dispatch(app, Action::OpenResult(false)),
+            KeyCode::Enter => dispatch(app, Action::OpenReader),
+            KeyCode::Char('e' | 'E' | 'у' | 'У') => dispatch(app, Action::OpenResult(false)),
             KeyCode::Char('o' | 'O' | 'щ' | 'Щ') => dispatch(app, Action::OpenResult(true)),
             KeyCode::Up => dispatch(app, Action::Scroll(AreaId::Results, -1)),
             KeyCode::Down => dispatch(app, Action::Scroll(AreaId::Results, 1)),

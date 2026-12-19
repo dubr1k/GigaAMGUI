@@ -37,6 +37,7 @@ pub(crate) fn accept_command_suggestion(app: &mut App, command: &str) {
             | "/run-selected"
             | "/retry-input"
             | "/reconnect"
+            | "/live"
     ) {
         run_command(app);
     } else {
@@ -46,9 +47,6 @@ pub(crate) fn accept_command_suggestion(app: &mut App, command: &str) {
 }
 
 pub(crate) fn run_command(app: &mut App) {
-    if app.running() || app.rerun_confirmation.is_some() {
-        return;
-    }
     let command = app.input.trim().to_owned();
     let mut parts = command.splitn(2, char::is_whitespace);
     // Pasted commands often contain a typographic dash (–/—/−) instead of
@@ -57,6 +55,15 @@ pub(crate) fn run_command(app: &mut App) {
         .next()
         .unwrap_or_default()
         .replace(['–', '—', '−'], "-");
+    if name == "/live" && app.live_running() {
+        app.input.close();
+        let messages = crate::app::dispatch(app, crate::action::Action::StopLive);
+        app.outbox.extend(messages);
+        return;
+    }
+    if app.running() || app.rerun_confirmation.is_some() {
+        return;
+    }
     let argument = parts.next().unwrap_or_default().trim();
     let action = match name.as_str() {
         "/add" => Some(crate::action::Action::AddFiles),
@@ -69,6 +76,7 @@ pub(crate) fn run_command(app: &mut App) {
         )),
         "/retry-input" => Some(crate::action::Action::RetryInputs),
         "/reconnect" => Some(crate::action::Action::Reconnect),
+        "/live" => Some(crate::action::Action::StartLive),
         _ => None,
     };
     if let Some(action) = action {

@@ -93,6 +93,12 @@ pub(crate) fn draw(frame: &mut ratatui::Frame, app: &mut App) {
     if app.results_open {
         results::draw(frame, area, app);
     }
+    if app.reader.is_some() {
+        results::draw_reader(frame, area, app);
+    }
+    if app.live.open {
+        results::draw_live(frame, area, app);
+    }
 }
 
 fn draw_header(frame: &mut ratatui::Frame, area: Rect, app: &mut App) {

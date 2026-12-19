@@ -3,13 +3,304 @@ use crate::{
     app::App,
     i18n::{t, tf},
 };
+use serde_json::Value;
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     io,
     path::Path,
     process::{Command, Stdio},
     sync::mpsc,
 };
+
+/// One timed word in a transcript segment (half-open `[start_ms, end_ms)` and
+/// UTF-16 code-unit span `[from_utf16, to_utf16)` relative to `segment.text`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReaderWord {
+    pub(crate) start_ms: u64,
+    pub(crate) end_ms: u64,
+    pub(crate) from_utf16: usize,
+    pub(crate) to_utf16: usize,
+}
+
+/// One transcript segment in the TUI full-screen reader.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReaderSegment {
+    pub(crate) id: usize,
+    pub(crate) start_ms: u64,
+    pub(crate) end_ms: u64,
+    pub(crate) text: String,
+    pub(crate) speaker: Option<String>,
+    pub(crate) words: Vec<ReaderWord>,
+}
+
+/// Playback status reported by the worker (`playback_state`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PlaybackState {
+    pub(crate) playing: bool,
+    pub(crate) paused: bool,
+    pub(crate) position_ms: u64,
+    pub(crate) file_index: Option<usize>,
+    pub(crate) error: Option<String>,
+}
+
+/// Full-screen transcript reader state (opened on demand from the Results list).
+#[derive(Clone, Debug)]
+pub(crate) struct TranscriptReader {
+    pub(crate) path: String,
+    pub(crate) file_index: Option<usize>,
+    pub(crate) loading: bool,
+    pub(crate) pending_chunks: BTreeMap<usize, Vec<ReaderSegment>>,
+    pub(crate) segments: Vec<ReaderSegment>,
+    pub(crate) plain_fallback: String,
+    pub(crate) cursor_seg: usize,
+    pub(crate) cursor_word: Option<usize>,
+    pub(crate) playback: PlaybackState,
+    pub(crate) notice: String,
+}
+
+/// State of local microphone Live transcription (`/live`) in the TUI.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LiveTuiState {
+    pub(crate) open: bool,
+    pub(crate) state: String,
+    pub(crate) session_dir: Option<String>,
+    pub(crate) finals: Vec<(String, String, Option<String>)>,
+    pub(crate) partial: Option<(String, u64, String)>,
+    pub(crate) notice: String,
+}
+
+/// Maps UTF-16 code unit offsets `[from_utf16, to_utf16)` into valid UTF-8 byte
+/// indices in `text` (safe for non-BMP characters such as `"🎙 "`).
+pub(crate) fn utf16_to_byte_span(text: &str, from_utf16: usize, to_utf16: usize) -> Option<(usize, usize)> {
+    if to_utf16 <= from_utf16 {
+        return None;
+    }
+    let mut u16_pos = 0usize;
+    let mut start_byte = None;
+    let mut end_byte = None;
+    for (byte_idx, ch) in text.char_indices() {
+        if start_byte.is_none() && u16_pos == from_utf16 {
+            start_byte = Some(byte_idx);
+        }
+        let next_u16 = u16_pos + ch.len_utf16();
+        if end_byte.is_none() && next_u16 == to_utf16 {
+            end_byte = Some(byte_idx + ch.len_utf8());
+            break;
+        }
+        u16_pos = next_u16;
+    }
+    match (start_byte, end_byte) {
+        (Some(s), Some(e)) if s < e => Some((s, e)),
+        _ => None,
+    }
+}
+
+pub(crate) fn parse_timeline_segments(raw: &Value) -> Vec<ReaderSegment> {
+    let Some(items) = raw.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(id) = item["id"].as_u64().map(|v| v as usize) else {
+            continue;
+        };
+        let start_ms = item["startMs"].as_u64().unwrap_or(0);
+        let end_ms = item["endMs"].as_u64().unwrap_or(start_ms).max(start_ms);
+        let Some(text) = item["text"].as_str() else {
+            continue;
+        };
+        let speaker = item["speaker"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let words = item["words"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|w| {
+                        let ws = w["startMs"].as_u64()?;
+                        let we = w["endMs"].as_u64()?;
+                        let from = w["fromUtf16"].as_u64()? as usize;
+                        let to = w["toUtf16"].as_u64()? as usize;
+                        if we > ws && to > from {
+                            Some(ReaderWord {
+                                start_ms: ws,
+                                end_ms: we,
+                                from_utf16: from,
+                                to_utf16: to,
+                            })
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        out.push(ReaderSegment {
+            id,
+            start_ms,
+            end_ms,
+            text: text.to_owned(),
+            speaker,
+            words,
+        });
+    }
+    out
+}
+
+impl TranscriptReader {
+    pub(crate) fn open(path: String, file_index: Option<usize>, request_timeline: bool) -> Self {
+        let plain_fallback = std::fs::read_to_string(&path).unwrap_or_default();
+        Self {
+            path,
+            file_index,
+            loading: request_timeline && file_index.is_some(),
+            pending_chunks: BTreeMap::new(),
+            segments: Vec::new(),
+            plain_fallback,
+            cursor_seg: 0,
+            cursor_word: None,
+            playback: PlaybackState::default(),
+            notice: String::new(),
+        }
+    }
+
+    pub(crate) fn has_word_timestamps(&self) -> bool {
+        self.segments.iter().any(|seg| !seg.words.is_empty())
+    }
+
+    /// Consumes a `timeline_chunk` event if it matches this reader's `file_index`.
+    /// Merges split segments with the same `id` when `last == true`.
+    pub(crate) fn apply_chunk(&mut self, file_index: usize, seq: usize, raw_segments: &Value, last: bool) -> bool {
+        if self.file_index != Some(file_index) {
+            return false;
+        }
+        let parsed = parse_timeline_segments(raw_segments);
+        self.pending_chunks.insert(seq, parsed);
+        if !last {
+            return true;
+        }
+        // Validate contiguous sequence 0..=seq before committing.
+        if (0..=seq).any(|expected| !self.pending_chunks.contains_key(&expected)) {
+            self.pending_chunks.clear();
+            self.loading = false;
+            return true;
+        }
+        let mut merged: Vec<ReaderSegment> = Vec::new();
+        for (_, chunk_segs) in std::mem::take(&mut self.pending_chunks) {
+            for seg in chunk_segs {
+                if let Some(existing) = merged.iter_mut().find(|s| s.id == seg.id) {
+                    existing.words.extend(seg.words);
+                    if existing.text.is_empty() && !seg.text.is_empty() {
+                        existing.text = seg.text;
+                    }
+                    existing.end_ms = existing.end_ms.max(seg.end_ms);
+                } else {
+                    merged.push(seg);
+                }
+            }
+        }
+        self.segments = merged;
+        self.loading = false;
+        self.reset_cursor();
+        true
+    }
+
+    pub(crate) fn reset_cursor(&mut self) {
+        self.cursor_seg = 0;
+        self.cursor_word = self
+            .segments
+            .first()
+            .and_then(|seg| (!seg.words.is_empty()).then_some(0));
+    }
+
+    pub(crate) fn next_target(&mut self) {
+        if self.segments.is_empty() {
+            return;
+        }
+        let seg = &self.segments[self.cursor_seg.min(self.segments.len() - 1)];
+        if let Some(word_idx) = self.cursor_word {
+            if word_idx + 1 < seg.words.len() {
+                self.cursor_word = Some(word_idx + 1);
+                return;
+            }
+        }
+        if self.cursor_seg + 1 < self.segments.len() {
+            self.cursor_seg += 1;
+            self.cursor_word = (!self.segments[self.cursor_seg].words.is_empty()).then_some(0);
+        }
+    }
+
+    pub(crate) fn prev_target(&mut self) {
+        if self.segments.is_empty() {
+            return;
+        }
+        if let Some(word_idx) = self.cursor_word {
+            if word_idx > 0 {
+                self.cursor_word = Some(word_idx - 1);
+                return;
+            }
+        }
+        if self.cursor_seg > 0 {
+            self.cursor_seg -= 1;
+            let prev = &self.segments[self.cursor_seg];
+            self.cursor_word = prev.words.len().checked_sub(1);
+        }
+    }
+
+    pub(crate) fn select_target(&mut self, seg_idx: usize, word_idx: Option<usize>) {
+        if self.segments.is_empty() {
+            return;
+        }
+        self.cursor_seg = seg_idx.min(self.segments.len() - 1);
+        let seg = &self.segments[self.cursor_seg];
+        self.cursor_word = word_idx.filter(|&idx| idx < seg.words.len());
+        if self.cursor_word.is_none() && !seg.words.is_empty() {
+            self.cursor_word = Some(0);
+        }
+    }
+
+    pub(crate) fn selected_start_ms(&self) -> Option<u64> {
+        let seg = self.segments.get(self.cursor_seg)?;
+        if let Some(word_idx) = self.cursor_word {
+            if let Some(word) = seg.words.get(word_idx) {
+                return Some(word.start_ms);
+            }
+        }
+        Some(seg.start_ms)
+    }
+
+    /// Half-open `[start_ms, end_ms)` lookup matching `PlaybackTimeline.active`.
+    pub(crate) fn active_at(&self, position_ms: u64) -> Option<(usize, Option<usize>)> {
+        for (seg_idx, seg) in self.segments.iter().enumerate() {
+            if position_ms < seg.start_ms || position_ms >= seg.end_ms {
+                continue;
+            }
+            if seg.words.is_empty() {
+                return Some((seg_idx, None));
+            }
+            for (w_idx, word) in seg.words.iter().enumerate() {
+                if position_ms >= word.start_ms && position_ms < word.end_ms {
+                    return Some((seg_idx, Some(w_idx)));
+                }
+            }
+            return None;
+        }
+        None
+    }
+}
+
+pub(crate) fn format_time_ms(ms: u64) -> String {
+    let secs = ms / 1000;
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    let s = secs % 60;
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
 
 /// `canonicalize` on Windows returns verbatim paths (`\\?\C:\…`). explorer.exe
 /// does not understand them, and they look alien in the UI. The prefix is

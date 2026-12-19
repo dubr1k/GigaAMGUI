@@ -37,7 +37,19 @@ def main():
             if stopped.wait(0.02):
                 return
         version = 99 if os.environ.get("GIGAAM_TEST_INVALID_HELLO") else 1
-        emit("ready", protocol_version=version, capabilities=["resolve_inputs", "asr", "llm", "compact_completed"])
+        if os.environ.get("GIGAAM_TEST_LEGACY_WORKER"):
+            caps = ["resolve_inputs", "asr", "llm"]
+        else:
+            caps = [
+                "resolve_inputs",
+                "asr",
+                "llm",
+                "compact_completed",
+                "timeline_chunks_v1",
+                "playback_v1",
+                "live_local_capture_v1",
+            ]
+        emit("ready", protocol_version=version, capabilities=caps)
 
     def run(command):
         if os.environ.get("GIGAAM_TEST_REJECT_AFTER_CANCEL"):
@@ -65,8 +77,8 @@ def main():
                     if closing.wait(0.02):
                         return
             saved = Path(file).with_suffix(".txt")
-            saved.write_text("Тестовый транскрипт", encoding="utf-8")
-            emit("file_completed", file=file, result={"success": True, "saved_files": [str(saved)]})
+            saved.write_text("Да, да, в пять", encoding="utf-8")
+            emit("file_completed", file=file, file_index=index, result={"success": True, "saved_files": [str(saved)]})
         emit("completed", success=True, cancelled=stopped.is_set())
 
     def reject_start(request):
@@ -104,6 +116,50 @@ def main():
             elif kind == "cancel":
                 stopped.set()
                 emit("cancelling")
+            elif kind == "get_timeline":
+                file_index = int(command.get("file_index", 0))
+                emit(
+                    "timeline_chunk",
+                    file_index=file_index,
+                    seq=0,
+                    last=True,
+                    segments=[
+                        {
+                            "id": 0,
+                            "startMs": 300,
+                            "endMs": 2600,
+                            "text": "Да, да, в пять",
+                            "words": [
+                                {"startMs": 300, "endMs": 510, "fromUtf16": 0, "toUtf16": 2, "origin": "asr"},
+                                {"startMs": 950, "endMs": 1150, "fromUtf16": 4, "toUtf16": 6, "origin": "asr"},
+                                {"startMs": 2100, "endMs": 2250, "fromUtf16": 8, "toUtf16": 9, "origin": "asr"},
+                                {"startMs": 2250, "endMs": 2600, "fromUtf16": 10, "toUtf16": 14, "origin": "asr"},
+                            ],
+                        }
+                    ],
+                )
+            elif kind == "playback_play":
+                emit(
+                    "playback_state",
+                    file_index=int(command.get("file_index", 0)),
+                    position_ms=int(command.get("position_ms", 0)),
+                    state="playing",
+                    rate=1.0,
+                )
+            elif kind == "playback_pause":
+                emit("playback_state", file_index=0, position_ms=950, state="paused", rate=1.0)
+            elif kind == "playback_stop":
+                emit("playback_state", file_index=0, position_ms=0, state="stopped", rate=1.0)
+            elif kind == "live_start":
+                live_dir = directory / "live_stub"
+                live_dir.mkdir(parents=True, exist_ok=True)
+                emit("live_status", session_dir=str(live_dir), state="recording", active_sources=["mic"], failed_sources=[])
+                emit("live_final", event_id="e1", revision=1, source="mic", sample_start=0, sample_end=16000, text="Живая фраза")
+            elif kind == "live_stop":
+                live_dir = directory / "live_stub"
+                saved = live_dir / "transcript.txt"
+                saved.write_text("Живая фраза", encoding="utf-8")
+                emit("live_stopped", session_dir=str(live_dir), saved_files=[str(saved)], recordings={}, audio_recorded=False)
             elif kind == "llm_start" and os.environ.get("GIGAAM_TEST_REJECT_AFTER_CANCEL"):
                 threading.Thread(target=reject_start, args=("llm_start",), daemon=True).start()
             elif kind == "llm_start" and os.environ.get("GIGAAM_TEST_LONG_LLM_RESULT"):

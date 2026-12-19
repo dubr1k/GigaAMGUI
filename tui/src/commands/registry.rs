@@ -11,7 +11,7 @@ use crate::{
 pub(crate) const BACK_MENU_OPTION: &str = "← Back";
 pub(crate) const ENTER_MANUALLY_OPTION: &str = "Enter manually";
 
-pub(crate) const COMMANDS: [(&str, &str); 41] = [
+pub(crate) const COMMANDS: [(&str, &str); 42] = [
     (
         "/reconnect",
         "reconnect the worker without repeating processing",
@@ -76,6 +76,7 @@ pub(crate) const COMMANDS: [(&str, &str); 41] = [
     ("/retry", "retry failed files"),
     ("/run-selected", "process the selected file"),
     ("/retry-input", "retry the last failed input"),
+    ("/live", "start or stop local microphone Live transcription"),
     ("/exit", "exit the terminal UI"),
 ];
 

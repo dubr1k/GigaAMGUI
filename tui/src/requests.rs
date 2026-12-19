@@ -46,6 +46,55 @@ pub(crate) fn start_payload(app: &App, files: &[String]) -> Value {
     })
 }
 
+pub(crate) fn get_timeline_payload(file_index: usize) -> Value {
+    json!({
+        "type": "get_timeline",
+        "file_index": file_index,
+    })
+}
+
+pub(crate) fn playback_play_payload(file_index: usize, position_ms: u64) -> Value {
+    json!({
+        "type": "playback_play",
+        "file_index": file_index,
+        "position_ms": position_ms,
+    })
+}
+
+pub(crate) fn playback_pause_payload() -> Value {
+    json!({"type": "playback_pause"})
+}
+
+pub(crate) fn playback_stop_payload() -> Value {
+    json!({"type": "playback_stop"})
+}
+
+pub(crate) fn live_start_payload(app: &App) -> Value {
+    let mut payload = json!({
+        "type": "live_start",
+        "capture": "local",
+        "sources": ["mic"],
+        "sample_rate": 16_000,
+        "diarization_mode": "off",
+        "diarization_backend": app.diarization_backend,
+        "record_mic": true,
+        "record_system": false,
+        "exports": {"txt": true},
+        "backend": app.backend,
+        "model": app.model,
+        "asr_language": app.asr_language,
+        "onnx_provider": app.onnx_provider,
+    });
+    if let Some(dir) = &app.output_dir {
+        payload["session_root"] = Value::String(dir.clone());
+    }
+    payload
+}
+
+pub(crate) fn live_stop_payload() -> Value {
+    json!({"type": "live_stop"})
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -43,7 +43,10 @@ impl WorkerRuntime {
         self.generation = app.connection.generation;
         self.stopped = false;
         self.session = Some(WorkerSession::spawn(self.generation, self.sender.clone()));
-        self.deliver(app, vec![json!({"type":"hello", "client":"tui"})]);
+        self.deliver(
+            app,
+            vec![json!({"type":"hello", "client":"tui", "features":["timeline_chunks_v1"]})],
+        );
     }
 
     pub fn deliver(&self, app: &mut App, commands: Vec<Value>) {

@@ -15,7 +15,11 @@ use crate::{
     lifecycle::{Activity, ConnectionState, JobKind},
     options::LLM_MODES,
     queue::RunSelection,
-    requests::llm_start_payload,
+    requests::{
+        get_timeline_payload, live_start_payload, live_stop_payload, llm_start_payload,
+        playback_pause_payload, playback_play_payload, playback_stop_payload,
+    },
+    results::TranscriptReader,
     setting::Setting,
     settings_page::rows as setting_rows,
 };
@@ -99,6 +103,8 @@ pub(crate) fn next_step(app: &App) -> &'static str {
         "hint.worker_connecting"
     } else if app.worker_down() {
         "hint.worker_down"
+    } else if app.live_running() {
+        "hint.stop_live"
     } else if app.llm_running() {
         "hint.cancel_llm"
     } else if !app.pending_inputs.is_empty() {
@@ -137,6 +143,13 @@ pub(crate) fn reset_after_worker_restart(app: &mut App) {
     app.activity = Activity::Idle;
     app.cancelled = true;
     app.llm_stream.clear();
+    if let Some(reader) = &mut app.reader {
+        reader.playback.playing = false;
+        reader.playback.paused = false;
+        reader.loading = false;
+    }
+    app.live.state = "idle".into();
+    app.live.partial = None;
 }
 
 /// The one place where an action changes state, whether it came from a key or a click.
@@ -150,12 +163,37 @@ pub(crate) fn dispatch(app: &mut App, action: Action) -> Vec<Value> {
     if app.rerun_confirmation.is_some() && !matches!(action, Action::ConfirmRerun(_)) {
         return Vec::new();
     }
-    if app.results_open
+    if app.reader.is_some() {
+        if !matches!(
+            action,
+            Action::CloseReader
+                | Action::ReaderNext
+                | Action::ReaderPrev
+                | Action::ReaderPlay
+                | Action::ReaderTogglePause
+                | Action::ReaderSelect { .. }
+                | Action::OpenResult(_)
+                | Action::Scroll(AreaId::Reader, _)
+        ) {
+            return Vec::new();
+        }
+    } else if app.live.open {
+        if !matches!(
+            action,
+            Action::StopLive
+                | Action::CloseLive
+                | Action::StartLive
+                | Action::Scroll(AreaId::Live, _)
+        ) {
+            return Vec::new();
+        }
+    } else if app.results_open
         && !matches!(
             action,
             Action::ShowResults(_)
                 | Action::SelectResult(_)
                 | Action::OpenResult(_)
+                | Action::OpenReader
                 | Action::Scroll(AreaId::Results | AreaId::ResultPath, _)
         )
     {
@@ -195,6 +233,146 @@ pub(crate) fn dispatch(app: &mut App, action: Action) -> Vec<Value> {
             app.scroll.insert(AreaId::ResultPath, 0);
         }
         Action::OpenResult(folder) => app.open_selected_result(folder),
+        Action::OpenReader => {
+            let Some(path) = app.saved_results().get(app.result_cursor).cloned() else {
+                return Vec::new();
+            };
+            if !Path::new(&path).is_file() {
+                let error = format!("{path}: not a regular file");
+                app.result_notice = tf(app.lang, "results.open_error", &[("error", &error)]);
+                app.status = app.result_notice.clone();
+                app.log(app.status.clone());
+                return Vec::new();
+            }
+            let file_index = app.result_file_indices.get(&path).copied();
+            let supports_timeline = app.connection.has_capability("timeline_chunks_v1");
+            let request_timeline = supports_timeline && file_index.is_some();
+            app.reader = Some(TranscriptReader::open(path, file_index, request_timeline));
+            app.scroll.insert(AreaId::Reader, 0);
+            if request_timeline {
+                if let Some(idx) = file_index {
+                    return vec![get_timeline_payload(idx)];
+                }
+            }
+        }
+        Action::CloseReader => {
+            let stop_audio = app
+                .reader
+                .as_ref()
+                .is_some_and(|r| r.playback.playing || r.playback.paused);
+            app.reader = None;
+            if stop_audio && app.connection.has_capability("playback_v1") {
+                return vec![playback_stop_payload()];
+            }
+        }
+        Action::ReaderNext => {
+            if let Some(reader) = &mut app.reader {
+                reader.next_target();
+            }
+        }
+        Action::ReaderPrev => {
+            if let Some(reader) = &mut app.reader {
+                reader.prev_target();
+            }
+        }
+        Action::ReaderSelect { seg_idx, word_idx } => {
+            if let Some(reader) = &mut app.reader {
+                reader.select_target(seg_idx, word_idx);
+            }
+            return dispatch(app, Action::ReaderPlay);
+        }
+        Action::ReaderPlay => {
+            let Some(reader) = &mut app.reader else {
+                return Vec::new();
+            };
+            if !app.connection.has_capability("playback_v1") {
+                reader.notice = t(app.lang, "reader.playback_unsupported").into();
+                app.status = reader.notice.clone();
+                return Vec::new();
+            }
+            let Some(file_index) = reader.file_index else {
+                reader.notice = t(app.lang, "reader.audio_unavailable").into();
+                app.status = reader.notice.clone();
+                return Vec::new();
+            };
+            let start_ms = reader.selected_start_ms().unwrap_or(0);
+            reader.playback.playing = true;
+            reader.playback.paused = false;
+            reader.playback.position_ms = start_ms;
+            reader.playback.file_index = Some(file_index);
+            reader.playback.error = None;
+            reader.notice.clear();
+            return vec![playback_play_payload(file_index, start_ms)];
+        }
+        Action::ReaderTogglePause => {
+            let Some(reader) = &mut app.reader else {
+                return Vec::new();
+            };
+            if !app.connection.has_capability("playback_v1") {
+                reader.notice = t(app.lang, "reader.playback_unsupported").into();
+                app.status = reader.notice.clone();
+                return Vec::new();
+            }
+            if reader.playback.playing {
+                reader.playback.playing = false;
+                reader.playback.paused = true;
+                return vec![playback_pause_payload()];
+            }
+            if let Some(file_index) = reader.file_index {
+                let pos = if reader.playback.paused {
+                    reader.playback.position_ms
+                } else {
+                    reader.selected_start_ms().unwrap_or(0)
+                };
+                reader.playback.playing = true;
+                reader.playback.paused = false;
+                reader.playback.position_ms = pos;
+                return vec![playback_play_payload(file_index, pos)];
+            }
+        }
+        Action::StartLive => {
+            if app.worker_down() {
+                app.status = t(app.lang, "status.worker_down").into();
+                return Vec::new();
+            }
+            if !app.connection.has_capability("live_local_capture_v1") {
+                app.status = t(app.lang, "live.unsupported").into();
+                app.log(app.status.clone());
+                return Vec::new();
+            }
+            if app.live_running() {
+                return dispatch(app, Action::StopLive);
+            }
+            if app.running() {
+                return Vec::new();
+            }
+            app.activity.start(JobKind::Live);
+            app.live = crate::results::LiveTuiState {
+                open: true,
+                state: "starting".into(),
+                session_dir: None,
+                finals: Vec::new(),
+                partial: None,
+                notice: t(app.lang, "live.starting").into(),
+            };
+            app.scroll.insert(AreaId::Live, 0);
+            app.status = app.live.notice.clone();
+            return vec![live_start_payload(app)];
+        }
+        Action::StopLive => {
+            if app.live_running() && app.activity.stop() {
+                app.live.state = "stopping".into();
+                app.live.notice = t(app.lang, "live.stopping").into();
+                app.status = app.live.notice.clone();
+                return vec![live_stop_payload()];
+            }
+        }
+        Action::CloseLive => {
+            if app.live_running() {
+                return dispatch(app, Action::StopLive);
+            }
+            app.live.open = false;
+        }
         Action::Scroll(AreaId::Results, delta) => {
             let index = app.result_cursor.saturating_add_signed(delta as isize);
             return dispatch(app, Action::SelectResult(index));

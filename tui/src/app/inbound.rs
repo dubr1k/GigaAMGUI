@@ -38,6 +38,120 @@ impl App {
         match kind {
             "inputs_resolved" => self.inputs_resolved(value),
             "log" => self.log(value["message"].as_str().unwrap_or("").to_string()),
+            "timeline_chunk" => {
+                if let (Some(file_index), Some(seq), Some(last)) = (
+                    value["file_index"].as_u64().map(|v| v as usize),
+                    value["seq"].as_u64().map(|v| v as usize),
+                    value["last"].as_bool(),
+                ) {
+                    if let Some(reader) = &mut self.reader {
+                        reader.apply_chunk(file_index, seq, &value["segments"], last);
+                    }
+                }
+            }
+            "playback_state" => {
+                let state = value["state"].as_str().unwrap_or("stopped");
+                let position_ms = value["position_ms"].as_u64().unwrap_or(0);
+                let file_index = value["file_index"].as_u64().map(|v| v as usize);
+                if let Some(reader) = &mut self.reader {
+                    if file_index.is_none() || reader.file_index == file_index {
+                        reader.playback.playing = state == "playing";
+                        reader.playback.paused = state == "paused";
+                        reader.playback.position_ms = position_ms;
+                        reader.playback.file_index = file_index;
+                        reader.playback.error = None;
+                        if state == "playing" {
+                            reader.notice.clear();
+                        }
+                    }
+                }
+            }
+            "live_loading" => {
+                self.live.state = "loading".into();
+                self.live.notice = t(self.lang, "live.loading").into();
+                self.status = self.live.notice.clone();
+            }
+            "live_status" => {
+                let state = value["state"].as_str().unwrap_or("recording");
+                if state == "recording" || state == "paused" {
+                    self.activity.acknowledge(JobKind::Live);
+                }
+                self.live.state = state.to_owned();
+                if let Some(dir) = value["session_dir"].as_str() {
+                    self.live.session_dir = Some(dir.to_owned());
+                }
+                self.status = match state {
+                    "recording" => t(self.lang, "live.recording").into(),
+                    "paused" => t(self.lang, "live.paused").into(),
+                    "stopping" => t(self.lang, "live.stopping").into(),
+                    other => other.to_owned(),
+                };
+            }
+            "live_partial" => {
+                let id = value["event_id"].as_str().unwrap_or("").to_owned();
+                let rev = value["revision"].as_u64().unwrap_or(0);
+                let text = value["text"].as_str().unwrap_or("").to_owned();
+                let accept = !matches!(
+                    &self.live.partial,
+                    Some((cur_id, cur_rev, _)) if !id.is_empty() && cur_id == &id && rev < *cur_rev
+                );
+                if accept {
+                    self.live.partial = Some((id, rev, text));
+                }
+            }
+            "live_final" => {
+                let id = value["event_id"].as_str().unwrap_or("").to_owned();
+                let text = value["text"].as_str().unwrap_or("").to_owned();
+                let speaker = value["speaker"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned);
+                if let Some((cur_id, _, _)) = &self.live.partial {
+                    if cur_id == &id || id.is_empty() {
+                        self.live.partial = None;
+                    }
+                }
+                if !id.is_empty() {
+                    if let Some(existing) = self.live.finals.iter_mut().find(|(eid, _, _)| eid == &id) {
+                        *existing = (id, text, speaker);
+                    } else {
+                        self.live.finals.push((id, text, speaker));
+                    }
+                } else {
+                    self.live.finals.push((id, text, speaker));
+                }
+            }
+            "live_capture_event" => {
+                let detail = value["detail"].as_str().unwrap_or("");
+                if !detail.is_empty() {
+                    self.live.notice = detail.to_owned();
+                    self.log(format!("[live] {detail}"));
+                }
+            }
+            "live_stopped" => {
+                self.activity.finish(JobKind::Live);
+                self.live.state = "stopped".into();
+                self.live.partial = None;
+                if let Some(dir) = value["session_dir"].as_str() {
+                    self.live.session_dir = Some(dir.to_owned());
+                }
+                if let Some(saved) = value["saved_files"].as_array() {
+                    for path in saved.iter().filter_map(|v| v.as_str()) {
+                        let owned = path.to_owned();
+                        if !self.result_files.contains(&owned) {
+                            self.result_files.push(owned);
+                        }
+                    }
+                }
+                if let Some(msg) = value["message"].as_str().filter(|s| !s.is_empty()) {
+                    self.live.notice = msg.to_owned();
+                    self.status = msg.to_owned();
+                } else {
+                    self.live.notice = t(self.lang, "live.stopped").into();
+                    self.status = self.live.notice.clone();
+                }
+                self.log(self.status.clone());
+            }
             "llm_started" => {
                 if !self.activity.acknowledge(JobKind::Llm)
                     && self.activity != Activity::Running(JobKind::Llm)
@@ -228,6 +342,27 @@ impl App {
                 }
                 self.status = message.unwrap_or_else(|| t(self.lang, "status.worker_error").into());
                 self.log(tf(self.lang, "log.error", &[("error", &self.status)]));
+                if matches!(
+                    command,
+                    Some("get_timeline" | "playback_play" | "playback_pause" | "playback_stop" | "playback_seek")
+                ) {
+                    if let Some(reader) = &mut self.reader {
+                        if command == Some("get_timeline") {
+                            reader.loading = false;
+                        }
+                        if command == Some("playback_play") {
+                            reader.playback.playing = false;
+                            reader.playback.error = Some(self.status.clone());
+                        }
+                        reader.notice = self.status.clone();
+                    }
+                }
+                if matches!(command, Some("live_start" | "live_stop")) {
+                    self.live.notice = self.status.clone();
+                    if command == Some("live_start") {
+                        self.live.state = "failed".into();
+                    }
+                }
                 if let Some(trace) = value["traceback"].as_str() {
                     self.log_traceback(trace);
                 }

@@ -584,6 +584,8 @@ mod tests {
                         (JobKind::Asr, Lang::En) => "Stop",
                         (JobKind::Llm, Lang::Ru) => "Отменить запрос",
                         (JobKind::Llm, Lang::En) => "Cancel request",
+                        (JobKind::Live, Lang::Ru) => "Остановить",
+                        (JobKind::Live, Lang::En) => "Stop",
                     };
                     assert_eq!(t(lang, key), label);
                     assert!(text.contains(label), "{width}×{height}\n{text}");

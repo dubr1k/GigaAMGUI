@@ -139,6 +139,7 @@ impl App {
                 if !self.activity.acknowledge(JobKind::Asr) {
                     return true;
                 }
+                self.result_file_indices.clear();
                 for item in &mut self.queue.items {
                     if self
                         .batch
@@ -211,7 +212,14 @@ impl App {
                         item.error = error.clone();
                         item.results = saved.clone();
                     }
+                    let file_index = value["file_index"]
+                        .as_u64()
+                        .map(|v| v as usize)
+                        .unwrap_or(self.progress.file_index);
                     for path in saved {
+                        if success {
+                            self.result_file_indices.insert(path.clone(), file_index);
+                        }
                         if !self.result_files.contains(&path) {
                             self.result_files.push(path);
                         }

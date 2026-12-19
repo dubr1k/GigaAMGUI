@@ -81,10 +81,13 @@ pub(crate) struct App {
     pub(crate) subtitle_max_lines: u8,
     pub(crate) subtitle_max_width: u16,
     pub(crate) result_files: Vec<String>,
+    pub(crate) result_file_indices: HashMap<String, usize>,
     pub(crate) results_open: bool,
     pub(crate) result_cursor: usize,
     pub(crate) result_notice: String,
     pub(crate) result_opening: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
+    pub(crate) reader: Option<crate::results::TranscriptReader>,
+    pub(crate) live: crate::results::LiveTuiState,
     pub(crate) selected_command: usize,
     pub(crate) command_menu: Option<String>,
     pub(crate) command_menu_index: usize,
@@ -174,10 +177,13 @@ impl Default for App {
             subtitle_max_lines: 2,
             subtitle_max_width: 64,
             result_files: Vec::new(),
+            result_file_indices: HashMap::new(),
             results_open: false,
             result_cursor: 0,
             result_notice: String::new(),
             result_opening: None,
+            reader: None,
+            live: crate::results::LiveTuiState::default(),
             selected_command: 0,
             command_menu: None,
             command_menu_index: 0,
@@ -217,6 +223,9 @@ impl App {
     }
     pub(crate) fn llm_running(&self) -> bool {
         self.activity.is_llm()
+    }
+    pub(crate) fn live_running(&self) -> bool {
+        self.activity.is_live()
     }
     pub(crate) fn worker_down(&self) -> bool {
         self.connection.state != ConnectionState::Ready
