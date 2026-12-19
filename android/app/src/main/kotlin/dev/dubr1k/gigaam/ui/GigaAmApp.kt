@@ -136,6 +136,7 @@ fun GigaAmApp(
     onJournalAction: (JournalAction, JournalSelection) -> Unit = { _, _ -> },
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
+    var creditsOpen by remember { mutableStateOf(false) }
     var showRecordings by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var selectionTab: Boolean? by remember { mutableStateOf(null) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -406,11 +407,15 @@ fun GigaAmApp(
             streaming = streaming,
             versionName = versionName,
             onUpdates = { appearanceMenu = false; onUpdates() },
+            onCredits = { appearanceMenu = false; creditsOpen = true },
             onAccentChange = onAccentChange,
             onDynamicChange = onDynamicChange,
             onStreamingChange = onStreamingChange,
             onDismiss = { appearanceMenu = false },
         )
+    }
+    if (creditsOpen) {
+        CreditsSheet(onDismiss = { creditsOpen = false })
     }
     val singleDelete = records.firstOrNull { it.id == pendingSingleDeleteId }
         ?: opened?.takeIf { it.id == pendingSingleDeleteId }

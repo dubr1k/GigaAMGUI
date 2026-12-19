@@ -95,6 +95,15 @@
     <string name="accent_sunset">Закат</string>
     <string name="accent_cherry">Вишня</string>
     <string name="accent_graphite">Графит</string>
+    <string name="credits_title">Лицензии и источники</string>
+    <string name="credits_hint">Сведения о лицензиях, исходном коде и авторах. Ссылки открываются в браузере.</string>
+    <string name="credits_project_label">Исходный код GigaAM GUI — MIT</string>
+    <string name="credits_build_label">Условия распространения сборок с TinyASR/TinyLID — GPLv3</string>
+    <string name="credits_licenses_label">Тексты лицензий компонентов</string>
+    <string name="credits_tinyasr_label">TinyASR — dkaraush и участники, GPL-3.0-or-later</string>
+    <string name="credits_tinylid_label">TinyLID — dkaraush и участники, GPL-3.0</string>
+    <string name="credits_gigaam_label">GigaAM — SaluteDevices: код модели под MIT</string>
+    <string name="credits_gigaam_body">GigaAM от SaluteDevices: код модели распространяется под MIT. Веса моделей, которые скачиваются отдельно, и сторонние компоненты сохраняют собственные лицензии и условия; лицензии приложения на них не распространяются.</string>
 
 
     <string name="speakers_auto">Авто</string>

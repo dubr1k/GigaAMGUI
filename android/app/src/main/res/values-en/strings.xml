@@ -95,6 +95,15 @@
     <string name="accent_sunset">Sunset</string>
     <string name="accent_cherry">Cherry</string>
     <string name="accent_graphite">Graphite</string>
+    <string name="credits_title">Licenses and sources</string>
+    <string name="credits_hint">Licenses, source code and authors. Links open in the browser.</string>
+    <string name="credits_project_label">GigaAM GUI source code — MIT</string>
+    <string name="credits_build_label">Distribution terms for builds with TinyASR/TinyLID — GPLv3</string>
+    <string name="credits_licenses_label">Component license texts</string>
+    <string name="credits_tinyasr_label">TinyASR — dkaraush and contributors, GPL-3.0-or-later</string>
+    <string name="credits_tinylid_label">TinyLID — dkaraush and contributors, GPL-3.0</string>
+    <string name="credits_gigaam_label">GigaAM — SaluteDevices: model code under MIT</string>
+    <string name="credits_gigaam_body">The MIT license covers the model code. Separate terms apply to model weights and third-party components.</string>
 
 
     <string name="speakers_auto">Auto</string>

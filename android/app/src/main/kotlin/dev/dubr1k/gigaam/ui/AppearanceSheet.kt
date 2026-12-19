@@ -51,6 +51,7 @@ fun AppearanceSheet(
     streaming: Boolean,
     versionName: String = "",
     onUpdates: () -> Unit = {},
+    onCredits: () -> Unit = {},
     onAccentChange: (AccentPalette?) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
     onStreamingChange: (Boolean) -> Unit,
@@ -174,9 +175,19 @@ fun AppearanceSheet(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp, bottom = 20.dp),
+                        .padding(top = 4.dp, bottom = 4.dp),
                 )
             }
+
+            // Лицензии и источники всегда доступны из настроек, даже если
+            // номер сборки не передан.
+            HorizontalDivider()
+            androidx.compose.material3.TextButton(
+                onClick = onCredits,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 20.dp),
+            ) { Text(stringResource(R.string.credits_title)) }
         }
     }
 }
