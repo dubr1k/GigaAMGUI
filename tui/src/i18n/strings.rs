@@ -255,6 +255,32 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ),
     ("help.keys", "Клавиши", "Keys"),
     ("help.commands", "Команды", "Commands"),
+    ("help.licenses", "Модели и лицензии", "Models and licenses"),
+    (
+        "help.license_gigaam",
+        "SaluteDevices / GigaAM — MIT (код модели). Для весов действуют отдельные условия.",
+        "SaluteDevices / GigaAM — MIT (model code). Model weights have separate terms.",
+    ),
+    (
+        "help.license_tinyasr",
+        "TinyASR — dkaraush и соавторы, GPL-3.0-or-later",
+        "TinyASR — dkaraush and contributors, GPL-3.0-or-later",
+    ),
+    (
+        "help.license_tinylid",
+        "TinyLID (определение языка) — dkaraush и соавторы, GPL-3.0",
+        "TinyLID (language identification) — dkaraush and contributors, GPL-3.0",
+    ),
+    (
+        "help.license_project",
+        "Исходники GigaAM GUI — MIT; сборки с TinyASR/TinyLID — GPLv3.",
+        "GigaAM GUI sources are MIT; builds including TinyASR/TinyLID are GPLv3.",
+    ),
+    (
+        "help.license_assets",
+        "Silero VAD и Whisper — MIT; у сторонних компонентов и весов свои лицензии.",
+        "Silero VAD and Whisper are MIT; third-party components and model assets keep their own licenses.",
+    ),
     (
         "help.key_tab",
         "следующая/предыдущая вкладка",

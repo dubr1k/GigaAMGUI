@@ -42,7 +42,9 @@ mod worker_session;
 
 use action::Action;
 use app::{dispatch, App};
-use cli::{apply_data_dir_argument, run_headless, strip_data_dir, utf8_args, HEADLESS_USAGE};
+use cli::{
+    apply_data_dir_argument, run_headless, strip_data_dir, utf8_args, HEADLESS_USAGE, LICENSES_TEXT,
+};
 use i18n::strip_lang;
 use keys::handle_key;
 use runtime::WorkerRuntime;
@@ -81,6 +83,10 @@ fn main() -> io::Result<()> {
         }
         Some("--help" | "-h") => {
             println!("{HEADLESS_USAGE}");
+            return Ok(());
+        }
+        Some("--licenses") => {
+            print!("{LICENSES_TEXT}");
             return Ok(());
         }
         _ => {}

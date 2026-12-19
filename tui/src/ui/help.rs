@@ -102,6 +102,13 @@ fn entry<'a>(p: &Palette, key: &str, description: &str, pad: usize, width: usize
 /// Below this inner width the commands go under the keys instead of beside them.
 const TWO_COLUMNS_MIN: u16 = 96;
 
+/// The public distribution notice and the license directory. Shown in the `?`
+/// overlay after the command list and by `gigaam --licenses`.
+pub(crate) const LICENSES_URLS: [&str; 2] = [
+    "https://github.com/dubr1k/GigaAMGUI/blob/main/licenses/TinyASR-distribution.md",
+    "https://github.com/dubr1k/GigaAMGUI/tree/main/licenses",
+];
+
 /// The box: 80 % of the screen, centred, but never narrower than the two
 /// columns need while the screen allows it (a small terminal gets nearly all of it).
 fn overlay_rect(area: Rect) -> Rect {
@@ -183,6 +190,30 @@ pub(crate) fn draw(frame: &mut ratatui::Frame, area: Rect, app: &mut App) {
     for (name, _) in COMMANDS {
         let description = t(app.lang, &format!("cmd.{}", name.trim_start_matches('/')));
         commands.extend(entry(&p, name, description, 20, command_width));
+    }
+    commands.push(Line::raw(""));
+    commands.push(heading("help.licenses"));
+    for key in [
+        "help.license_gigaam",
+        "help.license_tinyasr",
+        "help.license_tinylid",
+        "help.license_project",
+        "help.license_assets",
+    ] {
+        for chunk in wrap_words(t(app.lang, key), command_width.saturating_sub(2)) {
+            commands.push(Line::from(Span::styled(
+                format!(" {chunk}"),
+                Style::default().fg(p.text),
+            )));
+        }
+    }
+    for url in LICENSES_URLS {
+        for chunk in wrap_words(url, command_width.saturating_sub(2)) {
+            commands.push(Line::from(Span::styled(
+                format!(" {chunk}"),
+                Style::default().fg(p.accent),
+            )));
+        }
     }
     if !two_columns {
         keys.push(Line::raw(""));
@@ -280,6 +311,31 @@ mod tests {
     }
 
     #[test]
+    fn help_lists_model_credits_in_both_languages_and_narrow_layouts() {
+        let _config = isolated_config_dir();
+        for (lang, needle) in [
+            (crate::i18n::Lang::Ru, "Модели и лицензии"),
+            (crate::i18n::Lang::En, "Models and licenses"),
+        ] {
+            let mut app = App {
+                help_open: true,
+                ..App::default()
+            };
+            app.lang = lang;
+            let backend = ratatui::backend::TestBackend::new(80, 24);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            dispatch(&mut app, Action::Scroll(AreaId::Help, 500));
+            terminal.draw(|f| draw_all(f, &mut app)).unwrap();
+            let text = terminal.backend().to_string();
+            assert!(text.contains(needle), "{needle}\n{text}");
+            assert!(text.contains("GPL-3.0-or-later"), "{text}");
+            assert!(text.contains("TinyASR-distributio"), "{text}");
+            assert!(text.contains("tree/main/licenses"), "{text}");
+            assert!(text.contains("MIT"), "{text}");
+        }
+    }
+
+    #[test]
     fn wrap_words_breaks_at_spaces_and_cuts_over_long_words() {
         assert_eq!(wrap_words("один два три", 8), vec!["один два", "три"]);
         assert_eq!(
@@ -306,7 +362,7 @@ mod tests {
         let mut terminal = ratatui::Terminal::new(backend).unwrap();
         terminal.draw(|f| draw_all(f, &mut app)).unwrap();
         let offset = app.scroll[&AreaId::Help];
-        assert!(offset > 0 && offset < 60, "{offset}");
+        assert!(offset > 0 && offset < 80, "{offset}");
         let text = terminal.backend().to_string();
         assert!(text.contains("/exit"), "{text}");
         press(&mut app, KeyCode::Up);

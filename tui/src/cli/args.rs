@@ -100,6 +100,7 @@ pub(crate) const HEADLESS_USAGE: &str = "Usage:
   gigaam --check-update | --download-update | --update [--ref vX.Y.Z]
   gigaam --update-mode manual|notify|install
   gigaam --models | --model-dir PATH | --download-model ID
+  gigaam --licenses            model credits, license terms and source links
 
 transcribe options (defaults come from the saved settings):
   --output DIR                 write results into DIR (default: next to each input)
@@ -125,6 +126,32 @@ exit codes: 0 all files succeeded, 1 at least one file failed,
             2 bad arguments or an input file that does not exist
               (message on stderr; nothing on stdout even with --json),
             3 worker unavailable (run `gigaam --update`)";
+
+/// `gigaam --licenses`: the same attribution shown under `?` in the TUI, as
+/// plain text for terminals, logs and packaging.
+pub(crate) const LICENSES_TEXT: &str = "GigaAM GUI — model credits and licenses
+
+SaluteDevices / GigaAM model code is provided under its separate MIT notice (licenses/GigaAM-MIT.txt).
+GigaAM model weights and other model assets are NOT covered by that MIT license
+and retain their own licenses and terms.
+
+TinyASR — by dkaraush and contributors, GPL-3.0-or-later
+  https://github.com/dkaraush/tinyasr
+TinyLID — by dkaraush and contributors, GPL-3.0
+  https://github.com/dkaraush/tinylid
+Silero VAD — MIT (licenses/Silero-VAD-MIT.txt)
+Whisper — MIT (licenses/Whisper-MIT.txt); TinyLID uses a fine-tuned Whisper-tiny encoder
+
+The original GigaAM GUI project source files remain under the MIT License (LICENSE).
+Builds that include the TinyASR or TinyLID libraries are distributed as a combined
+work under GNU GPL version 3 (licenses/TinyASR-GPL-3.0.txt). The original copyright
+and license notices of the individual components remain applicable.
+
+Full distribution notice and corresponding source:
+https://github.com/dubr1k/GigaAMGUI/blob/main/licenses/TinyASR-distribution.md
+License files:
+https://github.com/dubr1k/GigaAMGUI/tree/main/licenses
+";
 
 #[derive(Debug)]
 pub(super) enum HeadlessCommand {

@@ -22,6 +22,7 @@ Usage: gigaam [--data-dir PATH]        launch the terminal UI
        gigaam --models                 list local weights and available models
        gigaam --model-dir PATH         select the shared model directory
        gigaam --download-model ID      fetch a model listed by --models
+       gigaam --licenses               show model credits, license terms and source links
        gigaam --install-skill          (re)install the agent skills (gigaam, gigaam-mcp) into
                                        ~/.claude, ~/.codex, ~/.agents
        gigaam --version                show the TUI version and installed revision

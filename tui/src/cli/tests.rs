@@ -294,3 +294,18 @@ fn headless_prompt_requires_custom_mode() {
     ]))
     .is_ok());
 }
+
+#[test]
+fn licenses_text_names_components_and_public_urls() {
+    for needle in [
+        "GigaAM model code is provided under its separate MIT notice",
+        "model weights and other model assets are NOT covered",
+        "TinyASR — by dkaraush and contributors, GPL-3.0-or-later",
+        "TinyLID — by dkaraush and contributors, GPL-3.0",
+        "combined\nwork under GNU GPL version 3",
+        "https://github.com/dubr1k/GigaAMGUI/blob/main/licenses/TinyASR-distribution.md",
+        "https://github.com/dubr1k/GigaAMGUI/tree/main/licenses",
+    ] {
+        assert!(LICENSES_TEXT.contains(needle), "{needle}\n{LICENSES_TEXT}");
+    }
+}
