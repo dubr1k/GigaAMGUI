@@ -27,6 +27,9 @@ interface Recorder {
     /** Начинает запись в [target]; файл создаётся заново. */
     fun start(target: File)
 
+    /** Пробный захват в память, без WAV и черновика. */
+    fun startPreview() { throw UnsupportedOperationException() }
+
     /** Останавливает запись и возвращает файл, либо null, если писать нечего. */
     fun stop(): File?
 

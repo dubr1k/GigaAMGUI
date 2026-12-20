@@ -1,6 +1,7 @@
 package dev.dubr1k.gigaam.recording
 
 import dev.dubr1k.gigaam.core.media.WavFileWriter
+import dev.dubr1k.gigaam.core.media.MicSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -15,6 +16,100 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.sin
 
 class LiveRecognitionTest {
+
+    @Test
+    fun quietSpeechIncludesOnlyLast300msOfBackground() {
+        val engine = LiveRecognition(LiveWindowRecognizer { _, _ -> LiveWindowOutput("quiet") })
+        repeat(8) { i -> engine.offer(i * 1600L, ShortArray(1600) { 12 }, 1600) }
+        val quiet = ShortArray(1600) { (180 * kotlin.math.sin(it / 8.0)).toInt().toShort() }
+        repeat(4) { engine.offer(12800L + it * 1600L, quiet, quiet.size) }
+        val finals = engine.finish()
+        check(finals.size == 1) { "Expected quiet phrase, got $finals" }
+        check(finals.single().startSample == 8000L)
+        check(finals.single().endSample == 19200L)
+    }
+
+    @Test fun manualChangesApplyAtOfferAndPauseClearsPreRoll() {
+        var settings = dev.dubr1k.gigaam.core.media.MicSettings(
+            autoGain = false, autoThreshold = false, thresholdDb = -40,
+        )
+        var peak = 0f
+        val live = LiveRecognition(
+            recognizer = LiveWindowRecognizer { samples, _ ->
+                peak = samples.maxOrNull()!!
+                LiveWindowOutput("ok")
+            },
+            settings = { settings },
+        )
+        val raw = ShortArray(1600) { 120 }
+        live.offer(0, raw, raw.size)
+        live.pause()
+        live.resume()
+        settings = settings.copy(gainDb = 16)
+        live.offer(1600, raw, raw.size)
+        assertEquals(1600L, live.finish().single().startSample)
+        assertTrue(peak in 0.02f..0.024f)
+        assertTrue(raw.all { it.toInt() == 120 })
+    }
+
+    @Test fun replaySplitsMissedSpeechAtSilence() {
+        val wav = File(temp.root, "pause.wav")
+        val blocked = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val starts = CopyOnWriteArrayList<Long>()
+        val engine = LiveRecognition(
+            recognizer = LiveWindowRecognizer { _, start ->
+                blocked.countDown()
+                check(release.await(5, TimeUnit.SECONDS))
+                starts.add(start)
+                LiveWindowOutput("ok")
+            }, maxQueuedChunks = 2, draftIntervalMs = 100,
+        )
+        try {
+            WavFileWriter(wav, sampleRate = 16000).use { writer ->
+                repeat(24) { i ->
+                    val block = if (i in 8..17) ShortArray(1600) else speechChunk()
+                    writer.append(block, block.size)
+                    engine.offer(i * 1600L, block, block.size)
+                    if (i == 1) check(blocked.await(2, TimeUnit.SECONDS))
+                }
+            }
+        } finally { release.countDown() }
+        engine.finish(wav)
+        assertTrue("No separate second phrase: $starts", starts.any { it in 15 * 1600L..18 * 1600L })
+    }
+
+    @Test fun missedAudioReplaysWithOriginalGainNotLastSetting() {
+        val wav = File(temp.root, "gain.wav")
+        val blocked = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val windows = java.util.concurrent.ConcurrentHashMap<Long, Float>()
+        var gain = 12
+        val slow = LiveRecognition(
+            recognizer = LiveWindowRecognizer { samples, start ->
+                blocked.countDown()
+                release.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                windows[start] = samples.last()
+                LiveWindowOutput("ok")
+            },
+            settings = { MicSettings(autoGain = false, gainDb = gain) },
+            maxQueuedChunks = 2, draftIntervalMs = 100,
+        )
+        val input = ShortArray(1600) { 140 }
+        WavFileWriter(wav, sampleRate = 16000).use { writer ->
+            repeat(8) { i ->
+                writer.append(input, input.size)
+                slow.offer(i * 1600L, input, input.size)
+                if (i == 1) check(blocked.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+        check(slow.snapshot.value.missedIntervals.isNotEmpty())
+        gain = 0
+        release.countDown()
+        slow.finish(wav)
+        check(windows.keys.any { it > 0L })
+        check(windows.values.all { it in 0.016f..0.018f })
+    }
 
     @get:Rule
     val temp = TemporaryFolder()

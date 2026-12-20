@@ -1,0 +1,95 @@
+<resources>
+    <string name="ai_show_key">Show entered key</string>
+    <string name="ai_settings">AI settings</string>
+    <string name="ai_process">Process text</string>
+    <string name="ai_back">Back</string>
+    <string name="ai_enable">Enable AI processing</string>
+    <string name="ai_privacy">Recognition stays on this device. After confirmation the provider receives text and instructions, never audio. Check its data retention policy.</string>
+    <string name="ai_provider">Provider</string>
+    <string name="ai_custom">Custom server</string>
+    <string name="ai_url">HTTPS base URL including /v1</string>
+    <string name="ai_invalid">Use an HTTPS URL without credentials, query or fragment.</string>
+    <string name="ai_key">API key</string>
+    <string name="ai_stored">Key saved for this URL. Enter a new key to replace it.</string>
+    <string name="ai_forget">Remove key</string>
+    <string name="ai_check">Save key and fetch models</string>
+    <string name="ai_refresh">Check connection and refresh</string>
+    <string name="ai_ok">Catalog available. Access to each model depends on the key.</string>
+    <string name="ai_failed">Request failed. Check network, URL, key and model access.</string>
+    <string name="ai_http">HTTP %1$d. Check the key, limits and model support.</string>
+    <string name="ai_short">Empty or truncated response. Try a model with a larger output limit.</string>
+    <string name="ai_models">Text models</string>
+    <string name="ai_cached">Catalog updated %1$s</string>
+    <string name="ai_search">Find a model</string>
+    <string name="ai_stars">Favorites only</string>
+    <string name="ai_free">Free only</string>
+    <string name="ai_favorite">Favorite: %1$s</string>
+    <string name="ai_price">Per million tokens: input %1$s USD, output %2$s USD</string>
+    <string name="ai_context">Context: %1$s tokens</string>
+    <string name="ai_unknown">Pricing unavailable</string>
+    <string name="ai_fallback">Context unknown. Assuming 4096 tokens.</string>
+    <string name="ai_selected">Default model: %1$s</string>
+    <string name="ai_manual">Manual model ID</string>
+    <string name="ai_choose">Set as default</string>
+    <string name="ai_prompts">Prompt library</string>
+    <string name="ai_new">New prompt</string>
+    <string name="ai_title">Title</string>
+    <string name="ai_body">Instruction</string>
+    <string name="ai_merge">Combine summaries with additional requests</string>
+    <string name="ai_duplicate">Duplicate</string>
+    <string name="ai_edit">Edit</string>
+    <string name="ai_delete">Delete</string>
+    <string name="ai_reset">Restore built-in prompts</string>
+    <string name="ai_save">Save</string>
+    <string name="ai_cancel">Cancel</string>
+    <string name="ai_language">Target language</string>
+    <string name="ai_english">English</string>
+    <string name="ai_russian">Russian</string>
+    <string name="ai_review">Review before sending</string>
+    <string name="ai_confirm">Send text?</string>
+    <string name="ai_volume">Characters: %1$d. Parts: %2$d. Requests left: %3$d.</string>
+    <string name="ai_estimate">About %1$s USD at full output. Actual cost depends on tokens and rates.</string>
+    <string name="ai_send">Send</string>
+    <string name="ai_progress">Responses saved: %1$d of %2$d</string>
+    <string name="ai_paused">Stopped. Saved parts are available in history.</string>
+    <string name="ai_resume">Resume</string>
+    <string name="ai_repeat">Run again</string>
+    <string name="ai_history">Local versions of this text</string>
+    <string name="ai_partial">Partial responses: %1$d</string>
+    <string name="ai_result">Result</string>
+    <string name="ai_version">Save new version</string>
+    <string name="ai_note">Save as note</string>
+    <string name="ai_share">Share</string>
+    <string name="ai_setup">Enable AI, save a key and select a model in settings.</string>
+    <string name="ai_budget">Not enough context. Shorten the instruction or choose another model.</string>
+    <string name="ai_source">Source text</string>
+    <string name="ai_discard">Discard unsaved changes?</string>
+    <string name="ai_remove">Delete permanently?</string>
+    <string name="ai_local">Could not open or save local data.</string>
+    <string name="ai_retry_notice">Retrying an unanswered request may incur another charge.</string>
+    <string name="ai_wrong">Select the original server and save its key in settings for this version.</string>
+    <string-array name="ai_titles">
+        <item>Clean transcript</item>
+        <item>Correct errors</item>
+        <item>Summary</item>
+        <item>Detailed notes</item>
+        <item>Meeting minutes</item>
+        <item>Action items</item>
+        <item>Lecture notes</item>
+        <item>Interview</item>
+        <item>Turn a talk into an article</item>
+        <item>Translate</item>
+    </string-array>
+    <string-array name="ai_bodies">
+        <item>Remove fillers, false starts and accidental repetition. Restore punctuation. Keep turn order, names, timestamps and meaning.</item>
+        <item>Correct only clear recognition, spelling and punctuation errors. Do not paraphrase. Preserve numbers, names and speaker turns.</item>
+        <item>State the main point in one paragraph. List conclusions and open questions briefly. Use only the source.</item>
+        <item>Organize detailed notes under topic headings. Include claims, reasoning, examples and qualifications from the source.</item>
+        <item>Write minutes with attendees, agenda, decisions, assignments and deadlines. Separate proposals from decisions. Never invent names or dates.</item>
+        <item>List only agreed tasks, each with action, owner and due date. Mark missing details. Say if no tasks were agreed.</item>
+        <item>Follow the lecture sequence. Highlight definitions, links between concepts, examples and review questions grounded in the lecture.</item>
+        <item>Format the conversation as questions and answers. Keep attribution, order, voice and qualifications. Do not invent questions.</item>
+        <item>Write an article based on the talk. Add a title, lead with the main claim, use the speaker’s examples and close with a conclusion. Do not invent facts or quotations.</item>
+        <item>Translate the entire text. Target language: {language}. Keep names, numbers, timestamps, order and speaker turns. No commentary.</item>
+    </string-array>
+</resources>

@@ -67,6 +67,10 @@ internal fun TranscriptShareButton(fileName: String, transcript: Transcript, mod
 /** Короткий текст можно вставить в сообщение; длинный передаём файлом, не через Binder. */
 internal fun transcriptShareChooser(context: Context, fileName: String, transcript: Transcript): Intent {
     val text = TranscriptExporter.render(transcript, ExportFormat.TXT_DIARIZE, fileName)
+    return textShareChooser(context, fileName, text)
+}
+
+internal fun textShareChooser(context: Context, fileName: String, text: String): Intent {
     val name = File(fileName).name.take(128)
     val send = if (text.length <= 16_384) {
         Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)

@@ -15,9 +15,10 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.abs
+import dev.dubr1k.gigaam.core.media.MicDetector
+import dev.dubr1k.gigaam.core.media.MicReading
+import dev.dubr1k.gigaam.core.media.MicSettings
 import kotlin.math.roundToLong
-import kotlin.math.sqrt
 
 /**
  * Событие распознавания в Live: новая ревизия с тем же `(sessionId, id)`
@@ -106,18 +107,23 @@ class LiveRecognition(
     private val overlapMs: Long = DEFAULT_OVERLAP_MS,
     private val draftIntervalMs: Long = DEFAULT_DRAFT_INTERVAL_MS,
     private val maxQueuedChunks: Int = DEFAULT_MAX_QUEUED_CHUNKS,
-    private val speechRmsThreshold: Float = DEFAULT_SPEECH_RMS_THRESHOLD,
+    private val settings: () -> MicSettings = { MicSettings() },
+    private val onMeter: (MicReading) -> Unit = {},
     private val onPhrase: ((LivePhrase) -> Unit)? = null,
 ) {
     private sealed interface Command {
-        class Audio(val startSample: Long, val pcm: ShortArray, val count: Int) : Command
+        class Audio(
+            val startSample: Long, val pcm: ShortArray, val count: Int,
+            val reading: MicReading, val epoch: Long,
+        ) : Command
         data object Pause : Command
-        data object Resume : Command
         data object Finish : Command
     }
 
     private val queue = ArrayBlockingQueue<Command>(maxQueuedChunks)
     private val paused = AtomicBoolean(false)
+    private val epoch = AtomicLong()
+    @Volatile private var detector = MicDetector()
     private val cancelled = AtomicBoolean(false)
     private val finished = AtomicBoolean(false)
     private val latestOfferedSample = AtomicLong(0L)
@@ -129,6 +135,10 @@ class LiveRecognition(
 
     private val confirmedPhrases = LinkedHashMap<Int, LivePhrase>()
     private val missed = mutableListOf<MissedInterval>()
+    // В WAV остаётся исходный сигнал. Для доработки храним коэффициент каждого
+    // пропущенного блока, а не PCM и не последние настройки сеанса.
+    private data class MissedBlock(val interval: MissedInterval, val scale: Float, val speech: Boolean, val epoch: Long)
+    private val missedBlocks = mutableListOf<MissedBlock>()
     private var currentDraft: LivePhrase? = null
     private var currentWarning: String? = null
 
@@ -144,13 +154,17 @@ class LiveRecognition(
     fun offer(startSample: Long, pcm16: ShortArray, count: Int) {
         if (count <= 0 || cancelled.get() || finished.get() || paused.get()) return
         val safeCount = minOf(count, pcm16.size)
+        if (safeCount == 0) return
         val endSample = startSample + safeCount.toLong()
         latestOfferedSample.set(maxOf(latestOfferedSample.get(), endSample))
         val copy = ShortArray(safeCount)
         System.arraycopy(pcm16, 0, copy, 0, safeCount)
 
-        if (!queue.offer(Command.Audio(startSample, copy, safeCount))) {
-            recordMissed(startSample, endSample)
+        val reading = detector.inspect(copy, safeCount, settings())
+        onMeter(reading)
+        val audio = Command.Audio(startSample, copy, safeCount, reading, epoch.get())
+        if (!queue.offer(audio)) {
+            recordMissed(audio)
             updateLagState()
         }
     }
@@ -158,15 +172,16 @@ class LiveRecognition(
     fun pause() {
         if (cancelled.get() || finished.get()) return
         if (paused.compareAndSet(false, true)) {
+            // Даже при полной очереди первый блок после паузы закроет прежнее окно.
+            epoch.incrementAndGet()
+            detector = MicDetector()
             queue.offer(Command.Pause)
         }
     }
 
     fun resume() {
         if (cancelled.get() || finished.get()) return
-        if (paused.compareAndSet(true, false)) {
-            queue.offer(Command.Resume)
-        }
+        paused.set(false)
     }
 
     /**
@@ -180,7 +195,7 @@ class LiveRecognition(
                 // Освобождаем один элемент, если очередь забита, записав его как пропуск.
                 val dropped = queue.poll()
                 if (dropped is Command.Audio) {
-                    recordMissed(dropped.startSample, dropped.startSample + dropped.count)
+                    recordMissed(dropped)
                 }
             }
         }
@@ -194,16 +209,22 @@ class LiveRecognition(
         }
     }
 
-    fun cancel() {
+    /** Для закрытия проверки микрофона не ждём возврата из нативного декодера на UI. */
+    internal fun requestCancel() {
         cancelled.set(true)
         finished.set(true)
         queue.clear()
         worker.interrupt()
+    }
+
+    fun cancel() {
+        requestCancel()
         worker.join(CANCEL_JOIN_TIMEOUT_MS)
         synchronized(this) {
             confirmedPhrases.clear()
             currentDraft = null
             missed.clear()
+            missedBlocks.clear()
             publishSnapshotLocked()
         }
     }
@@ -216,6 +237,9 @@ class LiveRecognition(
         var lastSpeechSample = -1L
         var lastDraftEvalSample = -1L
         var activeSpeech = false
+        var previousEnd = -1L
+        var previousEpoch = 0L
+        val preRoll = sampleRate * 300 / 1000
 
         val silenceFinalSamples = (silenceFinalMs * sampleRate) / 1000L
         val maxWindowSamples = (maxWindowMs * sampleRate) / 1000L
@@ -302,34 +326,27 @@ class LiveRecognition(
                     is Command.Audio -> {
                         val endSample = cmd.startSample + cmd.count.toLong()
                         lastProcessedSample.set(maxOf(lastProcessedSample.get(), endSample))
-                        val rms = computeRms(cmd.pcm, cmd.count)
-                        val hasSpeech = rms >= speechRmsThreshold
-
-                        if (!activeSpeech) {
-                            if (hasSpeech) {
-                                activeSpeech = true
-                                windowStartSample = cmd.startSample
-                                lastSpeechSample = endSample
-                                lastDraftEvalSample = cmd.startSample
-                                appendPcm(windowSamples, cmd.pcm, cmd.count)
+                        if (previousEnd != cmd.startSample || previousEpoch != cmd.epoch) {
+                            if (activeSpeech) evaluateWindow(isFinal = true)
+                            resetWindow(keepOverlap = false)
+                        }
+                        previousEnd = endSample
+                        previousEpoch = cmd.epoch
+                        val hasSpeech = cmd.reading.speech
+                        if (windowSamples.isEmpty()) windowStartSample = cmd.startSample
+                        appendPcm(windowSamples, cmd.pcm, cmd.count, cmd.reading.scale)
+                        if (!activeSpeech && !hasSpeech) {
+                            // Держим только последние 300 мс до срабатывания, не посылая фон в ASR.
+                            val drop = (windowSamples.size - preRoll).coerceAtLeast(0)
+                            if (drop > 0) {
+                                windowSamples.subList(0, drop).clear()
+                                windowStartSample += drop
                             }
                         } else {
-                            // Если был пропуск (разрыв отсчётов), закрываем текущее окно до разрыва.
-                            val expectedNext = windowStartSample + windowSamples.size.toLong()
-                            if (cmd.startSample > expectedNext + sampleRate / 4) {
-                                evaluateWindow(isFinal = true, keepOverlapAfterFinal = false)
-                                if (hasSpeech) {
-                                    activeSpeech = true
-                                    windowStartSample = cmd.startSample
-                                    lastSpeechSample = endSample
-                                    lastDraftEvalSample = cmd.startSample
-                                    appendPcm(windowSamples, cmd.pcm, cmd.count)
-                                }
-                                updateLagState()
-                                continue
+                            if (!activeSpeech) {
+                                activeSpeech = true
+                                lastDraftEvalSample = cmd.startSample
                             }
-
-                            appendPcm(windowSamples, cmd.pcm, cmd.count)
                             if (hasSpeech) lastSpeechSample = endSample
 
                             val lagSamples = (latestOfferedSample.get() - lastProcessedSample.get()).coerceAtLeast(0L)
@@ -368,8 +385,6 @@ class LiveRecognition(
                         }
                     }
 
-                    Command.Resume -> Unit
-
                     Command.Finish -> {
                         if (activeSpeech && windowSamples.isNotEmpty()) {
                             evaluateWindow(isFinal = true, keepOverlapAfterFinal = false)
@@ -384,17 +399,42 @@ class LiveRecognition(
     }
 
     private fun fillMissedIntervalsFromWav(wavFile: File) {
-        val pendingMissed = synchronized(this) {
-            val copy = mergeIntervals(missed)
+        val blocks = synchronized(this) {
+            val copy = missedBlocks.sortedBy { it.interval.startSample }
+            missedBlocks.clear()
             missed.clear()
             copy
         }
-        if (pendingMissed.isEmpty()) return
-
-        for (interval in pendingMissed) {
+        if (blocks.isEmpty()) return
+        var first = 0
+        while (first < blocks.size) {
             if (cancelled.get()) return
-            val samples = readWavSlice(wavFile, interval.startSample, interval.endSample) ?: continue
+            val head = blocks[first]
+            val start = head.interval.startSample
+            var end = head.interval.endSample
+            var next = first + 1
+            var speechEnd = if (head.speech) end else null
+            val silenceSamples = silenceFinalMs * sampleRate / 1000L
+            while (next < blocks.size) {
+                if (speechEnd != null && end - speechEnd >= silenceSamples) break
+                val block = blocks[next]
+                if (block.epoch != head.epoch || block.interval.startSample != end ||
+                    block.interval.endSample - start > maxWindowMs * sampleRate / 1000L) break
+                end = block.interval.endSample
+                if (block.speech) speechEnd = end
+                next++
+            }
+            val group = blocks.subList(first, next)
+            first = next
+            if (group.none { it.speech }) continue
+            val interval = MissedInterval(start, end)
+            val samples = readWavSlice(wavFile, start, end) ?: continue
             if (samples.isEmpty()) continue
+            for (block in group) {
+                val from = (block.interval.startSample - start).toInt()
+                val to = minOf(samples.size, (block.interval.endSample - start).toInt())
+                for (i in from until to) samples[i] *= block.scale
+            }
             val output = runCatching { recognizer.recognize(samples, interval.startSample) }.getOrNull() ?: continue
             val text = output.text.trim()
             if (text.isEmpty()) continue
@@ -436,10 +476,15 @@ class LiveRecognition(
         onPhrase?.invoke(phrase)
     }
 
-    private fun recordMissed(startSample: Long, endSample: Long) {
-        if (endSample <= startSample) return
+    private fun recordMissed(audio: Command.Audio) {
+        if (audio.count <= 0) return
+        val interval = MissedInterval(audio.startSample, audio.startSample + audio.count)
         synchronized(this) {
-            missed.add(MissedInterval(startSample, endSample))
+            missedBlocks.add(MissedBlock(interval, audio.reading.scale, audio.reading.speech, audio.epoch))
+            val last = missed.lastOrNull()
+            if (last != null && last.endSample == interval.startSample) {
+                missed[missed.lastIndex] = last.copy(endSample = interval.endSample)
+            } else missed.add(interval)
             publishSnapshotLocked()
         }
     }
@@ -485,39 +530,11 @@ class LiveRecognition(
         const val DEFAULT_OVERLAP_MS = 400L
         const val DEFAULT_DRAFT_INTERVAL_MS = 600L
         const val DEFAULT_MAX_QUEUED_CHUNKS = 32
-        const val DEFAULT_SPEECH_RMS_THRESHOLD = 0.012f
         private const val FINISH_JOIN_TIMEOUT_MS = 30_000L
         private const val CANCEL_JOIN_TIMEOUT_MS = 2_000L
 
-        internal fun appendPcm(dst: MutableList<Float>, src: ShortArray, count: Int) {
-            for (i in 0 until count) {
-                dst.add(src[i] / 32768f)
-            }
-        }
-
-        internal fun computeRms(pcm: ShortArray, count: Int): Float {
-            if (count <= 0) return 0f
-            var sum = 0.0
-            for (i in 0 until count) {
-                val v = pcm[i] / 32768.0
-                sum += v * v
-            }
-            return sqrt(sum / count).toFloat()
-        }
-
-        internal fun mergeIntervals(intervals: List<MissedInterval>): List<MissedInterval> {
-            if (intervals.isEmpty()) return emptyList()
-            val sorted = intervals.sortedBy { it.startSample }
-            val merged = ArrayList<MissedInterval>(sorted.size)
-            for (item in sorted) {
-                val last = merged.lastOrNull()
-                if (last != null && item.startSample <= last.endSample + SAMPLE_RATE / 2) {
-                    merged[merged.lastIndex] = last.copy(endSample = maxOf(last.endSample, item.endSample))
-                } else {
-                    merged.add(item)
-                }
-            }
-            return merged
+        private fun appendPcm(dst: MutableList<Float>, src: ShortArray, count: Int, scale: Float) {
+            for (i in 0 until count) dst.add(src[i] / 32768f * scale)
         }
 
         /**

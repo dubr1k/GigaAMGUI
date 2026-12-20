@@ -1,0 +1,31 @@
+<resources>
+    <string name="note_copy_error">Could not copy the text. Export the note to a file instead.</string>
+    <string name="note_notes">Notes</string>
+    <string name="note_new">Create note</string>
+    <string name="note_append">Append to note</string>
+    <string name="note_select">Select replies</string>
+    <string name="note_process">Post-process</string>
+    <string name="note_selected">Process selection</string>
+    <string name="note_ai">AI settings</string>
+    <string name="note_search">Search notes</string>
+    <string name="note_title">Title</string>
+    <string name="note_body">Note text</string>
+    <string name="note_pin">Pin</string>
+    <string name="note_unpin">Unpin</string>
+    <string name="note_delete">Delete note</string>
+    <string name="note_confirm">Permanently delete the note and its processing history?</string>
+    <string name="note_damaged">Some notes could not be opened. Their files were kept.</string>
+    <string name="note_cancel">Cancel</string>
+    <string name="note_error">Cannot save changes. Check free space.</string>
+    <string name="note_retry">Retry</string>
+    <string name="note_read">Cannot open notes</string>
+    <string name="note_export_error">Cannot write file</string>
+    <string name="note_export_ok">File saved</string>
+    <string name="note_share">Share</string>
+    <string name="note_more">Note actions</string>
+    <string name="note_empty">Create a note or add text from a transcript.</string>
+    <string name="note_all">Select all</string>
+    <string name="note_clear">Clear selection</string>
+    <string name="note_saved">Saved</string>
+    <string name="note_saving">Saving…</string>
+</resources>

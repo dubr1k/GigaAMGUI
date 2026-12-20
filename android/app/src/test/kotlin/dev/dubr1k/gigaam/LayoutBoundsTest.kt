@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -162,6 +163,37 @@ class LayoutBoundsTest {
         ),
         "ошибка" to TranscriptionState.Failed("битый.mkv", "В файле нет звуковой дорожки"),
     )
+
+    @Test
+    @Config(sdk = [34], qualifiers = "ru-rRU-w360dp-h800dp")
+    fun noteControlsFitNarrowScreens() {
+        val scale = androidx.compose.runtime.mutableFloatStateOf(1f)
+        val dark = androidx.compose.runtime.mutableStateOf(false)
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, scale.floatValue),
+            ) {
+                GigaAmTheme(dynamicColor = false, darkTheme = dark.value) {
+                    GigaAmApp(TranscriptionState.Empty, emptyList(), null, onPickFile = {},
+                        onOpenRecord = {}, onDeleteRecord = {}, onExport = {}, onCloseRecord = {}, onReset = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("notes-open").performClick()
+        fun checkPage(page: String) {
+            for (factor in listOf(1f, 1.5f, 2f)) for (night in listOf(false, true)) {
+                compose.runOnIdle { scale.floatValue = factor; dark.value = night }
+                compose.waitForIdle()
+                assertNothingOverlaps("$page/$factor/$night")
+                assertInsideScreen("$page/$factor/$night")
+            }
+        }
+        checkPage("notes")
+        compose.onNodeWithTag("notes-new").assertIsEnabled().performClick()
+        compose.onNodeWithTag("note-body").assertIsDisplayed()
+        checkPage("editor")
+    }
 
     @Test
     fun elementsDoNotOverlapAtNormalFont() {

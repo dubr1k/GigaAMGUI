@@ -1,0 +1,95 @@
+<resources>
+    <string name="ai_show_key">Показать вводимый ключ</string>
+    <string name="ai_settings">Настройки ИИ</string>
+    <string name="ai_process">Обработка текста</string>
+    <string name="ai_back">Назад</string>
+    <string name="ai_enable">Включить обработку с ИИ</string>
+    <string name="ai_privacy">Распознавание остаётся на устройстве. После подтверждения провайдер получит текст и инструкцию, без аудио. Проверьте его условия хранения данных.</string>
+    <string name="ai_provider">Провайдер</string>
+    <string name="ai_custom">Свой сервер</string>
+    <string name="ai_url">Базовый адрес HTTPS, включая /v1</string>
+    <string name="ai_invalid">Укажите адрес HTTPS без логина, параметров и фрагмента.</string>
+    <string name="ai_key">Ключ API</string>
+    <string name="ai_stored">Ключ сохранён для этого адреса. Введите новый для замены.</string>
+    <string name="ai_forget">Удалить ключ</string>
+    <string name="ai_check">Сохранить ключ и загрузить модели</string>
+    <string name="ai_refresh">Проверить подключение и обновить</string>
+    <string name="ai_ok">Каталог доступен. Доступ к конкретной модели зависит от ключа.</string>
+    <string name="ai_failed">Не удалось выполнить запрос. Проверьте сеть, адрес, ключ и доступ к модели.</string>
+    <string name="ai_http">Сервер ответил HTTP %1$d. Проверьте ключ, лимиты и поддержку модели.</string>
+    <string name="ai_short">Ответ пуст или оборвался. Попробуйте модель с большим лимитом ответа.</string>
+    <string name="ai_models">Текстовые модели</string>
+    <string name="ai_cached">Каталог от %1$s</string>
+    <string name="ai_search">Найти модель</string>
+    <string name="ai_stars">Только избранные</string>
+    <string name="ai_free">Только бесплатные</string>
+    <string name="ai_favorite">Избранное: %1$s</string>
+    <string name="ai_price">За миллион токенов: вход %1$s USD, выход %2$s USD</string>
+    <string name="ai_context">Контекст: %1$s токенов</string>
+    <string name="ai_unknown">Нет данных о цене</string>
+    <string name="ai_fallback">Контекст неизвестен. Для расчёта принято 4096 токенов.</string>
+    <string name="ai_selected">Основная модель: %1$s</string>
+    <string name="ai_manual">ID модели вручную</string>
+    <string name="ai_choose">Сделать основной</string>
+    <string name="ai_prompts">Библиотека промптов</string>
+    <string name="ai_new">Создать промпт</string>
+    <string name="ai_title">Название</string>
+    <string name="ai_body">Инструкция</string>
+    <string name="ai_merge">Объединить сводки отдельными запросами</string>
+    <string name="ai_duplicate">Дублировать</string>
+    <string name="ai_edit">Изменить</string>
+    <string name="ai_delete">Удалить</string>
+    <string name="ai_reset">Восстановить встроенные промпты</string>
+    <string name="ai_save">Сохранить</string>
+    <string name="ai_cancel">Отмена</string>
+    <string name="ai_language">Язык перевода</string>
+    <string name="ai_english">Английский</string>
+    <string name="ai_russian">Русский</string>
+    <string name="ai_review">Проверить перед отправкой</string>
+    <string name="ai_confirm">Отправить текст?</string>
+    <string name="ai_volume">Знаков: %1$d. Частей: %2$d. Осталось запросов: %3$d.</string>
+    <string name="ai_estimate">Ориентировочно %1$s USD при полном ответе. Итог зависит от токенов и тарифа.</string>
+    <string name="ai_send">Отправить</string>
+    <string name="ai_progress">Сохранено ответов: %1$d из %2$d</string>
+    <string name="ai_paused">Обработка остановлена. Готовые части доступны в истории.</string>
+    <string name="ai_resume">Продолжить</string>
+    <string name="ai_repeat">Повторить с начала</string>
+    <string name="ai_history">Версии этого текста на устройстве</string>
+    <string name="ai_partial">Промежуточные ответы: %1$d</string>
+    <string name="ai_result">Результат</string>
+    <string name="ai_version">Сохранить новую версию</string>
+    <string name="ai_note">Сохранить как заметку</string>
+    <string name="ai_share">Поделиться</string>
+    <string name="ai_setup">Включите ИИ, сохраните ключ и выберите модель в настройках.</string>
+    <string name="ai_budget">Не хватает контекста. Сократите инструкцию или выберите другую модель.</string>
+    <string name="ai_source">Исходный текст</string>
+    <string name="ai_discard">Отменить несохранённые изменения?</string>
+    <string name="ai_remove">Удалить без возможности восстановления?</string>
+    <string name="ai_local">Не удалось открыть или сохранить данные на устройстве.</string>
+    <string name="ai_retry_notice">При повторе запроса без ответа провайдер может списать плату ещё раз.</string>
+    <string name="ai_wrong">Для этой версии выберите в настройках прежний адрес и сохраните ключ.</string>
+    <string-array name="ai_titles">
+        <item>Чистовая стенограмма</item>
+        <item>Исправление ошибок</item>
+        <item>Краткое содержание</item>
+        <item>Подробный конспект</item>
+        <item>Протокол встречи</item>
+        <item>Список задач</item>
+        <item>Конспект лекции</item>
+        <item>Интервью</item>
+        <item>Статья из выступления</item>
+        <item>Перевод</item>
+    </string-array>
+    <string-array name="ai_bodies">
+        <item>Убери слова-паразиты, оговорки и случайные повторы. Расставь знаки препинания. Сохрани порядок реплик, имена, таймкоды и смысл каждой фразы.</item>
+        <item>Исправь только очевидные ошибки распознавания, орфографии и пунктуации. Не пересказывай. Сохрани числа, имена и деление на реплики.</item>
+        <item>В одном абзаце изложи главную мысль. Коротко перечисли выводы и открытые вопросы. Не добавляй сведений от себя.</item>
+        <item>Составь конспект по темам с подзаголовками. Для каждой темы приведи тезисы, аргументы, примеры и оговорки из текста.</item>
+        <item>Оформи протокол: участники, повестка, принятые решения, поручения и сроки. Отдели предложения от решений. Не придумывай имён и дат.</item>
+        <item>Выдели только согласованные задачи. Для каждой укажи действие, ответственного и срок. Отметь, что не указано. Если задач нет, скажи об этом.</item>
+        <item>Составь конспект лекции в порядке объяснения. Выдели определения, связи понятий, примеры и вопросы для самопроверки по материалу.</item>
+        <item>Оформи беседу как вопросы и ответы. Сохрани авторство, порядок, характер речи и оговорки по смыслу. Не сочиняй вопросов.</item>
+        <item>Напиши статью по выступлению. Дай заголовок, начни с главного тезиса, раскрой его на примерах автора и заверши выводом. Не добавляй фактов и цитат.</item>
+        <item>Переведи весь текст. Язык перевода: {language}. Сохрани имена, числа, таймкоды, порядок и границы реплик. Не добавляй комментариев.</item>
+    </string-array>
+</resources>

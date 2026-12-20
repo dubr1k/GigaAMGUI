@@ -51,7 +51,6 @@
     <string name="models_ready">Модели готовы</string>
     <string name="models_retry">Попробовать снова</string>
     <string name="models_subtitle">Модели отличаются языками и пунктуацией. Можно держать несколько и переключаться.</string>
-    <string name="models_ready_selected">Готово: %1$s</string>
     <string name="models_installed">%1$s · %2$s · уже скачана</string>
     <string name="models_not_installed">%1$s · %2$s · не скачана</string>
     <string name="models_delete_title">Удалить модель?</string>
@@ -182,4 +181,8 @@
     <string name="result_details_title">Сведения о файле</string>
     <string name="action_close">Закрыть</string>
     <string name="recording_live_draft">Черновик</string>
+    <string name="find_transcript">Поиск в стенограмме</string>
+    <string name="find_close">Закрыть поиск</string>
+    <string name="find_previous">Предыдущее совпадение</string>
+    <string name="find_next">Следующее совпадение</string>
 </resources>

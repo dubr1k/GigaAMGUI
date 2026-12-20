@@ -1,0 +1,31 @@
+<resources>
+    <string name="mic_title">Microphone and Live</string>
+    <string name="mic_hint">Gain and threshold affect Live only. The WAV keeps the original signal.</string>
+    <string name="mic_test">Test microphone</string>
+    <string name="mic_stop">Stop test</string>
+    <string name="mic_instructions">Stay quiet for a second, then say a few words. The test is not saved.</string>
+    <string name="mic_no_model">Download a model to preview speech recognition. You can still check audio levels.</string>
+    <string name="mic_preview">Recognition preview: %1$s</string>
+    <string name="mic_error">Recognition failed. Check the selected model.</string>
+    <string name="mic_reading">Input: %1$d dB · Noise: %2$d dB</string>
+    <string name="mic_output">Live: %1$d dB · Threshold: %2$d dB</string>
+    <string name="mic_speech">Triggered. If that was your voice, keep these settings.</string>
+    <string name="mic_quiet">Below threshold. If you are speaking, move closer or lower the threshold.</string>
+    <string name="mic_silent">No signal. Check microphone access and audio source.</string>
+    <string name="mic_noise">High background noise. Move closer to the microphone or find a quieter place.</string>
+    <string name="mic_limited">Limiter active. Reduce gain or move the microphone farther away.</string>
+    <string name="mic_gain_auto">Automatic gain</string>
+    <string name="mic_gain">Gain: +%1$d dB</string>
+    <string name="mic_threshold_auto">Automatic threshold based on noise</string>
+    <string name="mic_threshold">Speech threshold: %1$d dB</string>
+    <string name="mic_sensitivity">A lower threshold picks up quieter speech but also triggers more often on noise.</string>
+    <string name="mic_source">Audio source</string>
+    <string name="mic_next">You can change the source before the next recording.</string>
+    <string name="mic_auto">Auto</string>
+    <string name="mic_mic">Microphone</string>
+    <string name="mic_recognition">Voice recognition</string>
+    <string name="mic_raw">Unprocessed</string>
+    <string name="mic_reset">Reset microphone settings</string>
+    <string name="mic_triggered">Signal above threshold</string>
+    <string name="mic_waiting">Signal below threshold</string>
+</resources>

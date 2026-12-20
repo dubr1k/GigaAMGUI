@@ -61,6 +61,8 @@ class RecordingViewModelTest {
             activePcmListener = listener
         }
 
+        override fun startPreview() { isRecording = true }
+
         override fun start(target: File) {
             failOnStart?.let { throw IllegalStateException(it) }
             started += 1
@@ -88,6 +90,57 @@ class RecordingViewModelTest {
             isRecording = false
             target?.delete()
         }
+    }
+
+    @Test
+    fun micTestDoesNotPublishRecordingsAndReleasesInputForNormalCapture() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        val vm = viewModel(recorder)
+        vm.startMicTest(withRecognition = false)
+        assertTrue(recorder.isRecording)
+        assertEquals(RecordingState.Idle, vm.state.value)
+        recorder.activePcmListener!!.onPcm(0L, ShortArray(1600) { 130 }, 1600)
+        assertTrue(vm.meter.value!!.speech)
+        vm.stopMicTest()
+        advanceUntilIdle()
+        assertFalse(recorder.isRecording)
+        assertTrue(store.list().isEmpty())
+        vm.start()
+        vm.pause(true)
+        assertEquals(null, vm.meter.value)
+        vm.pause(false)
+        vm.cancel()
+        advanceUntilIdle()
+        assertEquals(RecordingState.Idle, vm.state.value)
+    }
+
+    @Test
+    fun previewRecognizesQuietSpeechButDoesNotSaveIt() = runTest(dispatcher) {
+        val recorder = FakeRecorder()
+        val recognized = java.util.concurrent.CountDownLatch(2)
+        val vm = RecordingViewModel(
+            recorder, store, dispatcher,
+            liveRecognizerFactory = {
+                LiveWindowRecognizer { _, _ ->
+                    recognized.countDown()
+                    LiveWindowOutput("preview")
+                }
+            },
+            onLiveCompleted = { _, _ -> error("preview must not be published") },
+        )
+        vm.startMicTest(withRecognition = true)
+        try {
+            // Вход во второй вызов гарантирует публикацию первого черновика.
+            repeat(14) { i -> recorder.activePcmListener!!.onPcm(i * 1600L, ShortArray(1600) { 140 }, 1600) }
+            assertTrue(recognized.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            advanceTimeBy(110)
+            assertEquals("preview", vm.liveSnapshot.value.draft?.text)
+        } finally {
+            vm.stopMicTest()
+        }
+        advanceUntilIdle()
+        assertTrue(vm.liveSnapshot.value.allPhrases.isEmpty())
+        assertTrue(store.list().isEmpty())
     }
 
     private fun viewModel(recorder: Recorder) =

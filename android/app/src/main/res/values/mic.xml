@@ -1,0 +1,31 @@
+<resources>
+    <string name="mic_title">Микрофон и Live</string>
+    <string name="mic_hint">Усиление и порог меняют только звук для Live. В WAV сохраняется исходный сигнал.</string>
+    <string name="mic_test">Проверить микрофон</string>
+    <string name="mic_stop">Остановить проверку</string>
+    <string name="mic_instructions">Помолчите секунду, затем скажите несколько слов. Проба не сохраняется.</string>
+    <string name="mic_no_model">Для пробной расшифровки скачайте модель. Уровень звука можно проверить и без неё.</string>
+    <string name="mic_preview">Пробная расшифровка: %1$s</string>
+    <string name="mic_error">Не удалось распознать речь. Проверьте выбранную модель.</string>
+    <string name="mic_reading">Вход: %1$d дБ · Шум: %2$d дБ</string>
+    <string name="mic_output">Live: %1$d дБ · Порог: %2$d дБ</string>
+    <string name="mic_speech">Порог пройден. Если это ваш голос, оставьте настройки.</string>
+    <string name="mic_quiet">Ниже порога. Если вы говорите, поднесите микрофон ближе или снизьте порог.</string>
+    <string name="mic_silent">Нет сигнала. Проверьте доступ к микрофону и источник звука.</string>
+    <string name="mic_noise">Много фонового шума. Подойдите ближе к микрофону или найдите место потише.</string>
+    <string name="mic_limited">Сработала защита от перегрузки. Уменьшите усиление или отодвиньте микрофон.</string>
+    <string name="mic_gain_auto">Автоусиление</string>
+    <string name="mic_gain">Усиление: +%1$d дБ</string>
+    <string name="mic_threshold_auto">Автопорог по уровню шума</string>
+    <string name="mic_threshold">Порог речи: %1$d дБ</string>
+    <string name="mic_sensitivity">Чем ниже порог, тем лучше слышна тихая речь и тем чаще Live реагирует на шум.</string>
+    <string name="mic_source">Источник звука</string>
+    <string name="mic_next">Источник можно сменить перед следующей записью.</string>
+    <string name="mic_auto">Авто</string>
+    <string name="mic_mic">Микрофон</string>
+    <string name="mic_recognition">Распознавание речи</string>
+    <string name="mic_raw">Без обработки</string>
+    <string name="mic_reset">Сбросить настройки микрофона</string>
+    <string name="mic_triggered">Сигнал выше порога</string>
+    <string name="mic_waiting">Сигнал ниже порога</string>
+</resources>

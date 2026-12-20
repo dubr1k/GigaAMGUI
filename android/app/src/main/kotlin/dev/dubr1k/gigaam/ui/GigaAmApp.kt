@@ -18,6 +18,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import dev.dubr1k.gigaam.notes.NotesScreen
+import dev.dubr1k.gigaam.notes.Page
+import dev.dubr1k.gigaam.notes.noteLines
+import dev.dubr1k.gigaam.notes.rememberNotebook
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -134,6 +139,7 @@ fun GigaAmApp(
     liveRecordMode: Boolean = false,
     onLiveRecordModeChange: ((Boolean) -> Unit)? = null,
     liveModelSummary: String = "",
+    onMicrophone: (() -> Unit)? = null,
 ) {
     var appearanceMenu by remember { mutableStateOf(false) }
     var creditsOpen by remember { mutableStateOf(false) }
@@ -168,6 +174,7 @@ fun GigaAmApp(
         else -> null
     }
 
+    var searchQuery by remember(activeResultKey) { mutableStateOf<String?>(null) }
     LaunchedEffect(availableIds, selectionTab) {
         if (selectionTab != null) {
             if (selectionTab != showRecordings) clearSelection() else {
@@ -225,9 +232,14 @@ fun GigaAmApp(
     // Системный жест «назад» и кнопка на панели делают одно и то же —
     // так требует Android: приложение не должно заставлять искать кнопку.
     androidx.activity.compose.BackHandler(enabled = selecting || canGoBack) {
-        if (selecting) clearSelection() else onBack()
+        if (searchQuery != null) searchQuery = null else if (selecting) clearSelection() else onBack()
     }
 
+    val notebook = rememberNotebook()
+    if (notebook.page != Page.HOME) {
+        NotesScreen(notebook)
+        return
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -244,6 +256,9 @@ fun GigaAmApp(
                     onAction = ::dispatchSelection,
                 )
 
+                showingResult && searchQuery != null -> TranscriptSearchBar(
+                    searchQuery.orEmpty(), { searchQuery = it }, { searchQuery = null },
+                )
                 showingResult -> {
                     val resultFileName = opened?.fileName ?: (state as TranscriptionState.Done).fileName
                     val resultTranscript = opened?.toTranscript() ?: (state as TranscriptionState.Done).transcript
@@ -256,6 +271,7 @@ fun GigaAmApp(
                         null
                     }
                     ResultTopBar(
+                        onSearch = { searchQuery = "" },
                         fileName = resultFileName,
                         transcript = resultTranscript,
                         transcriptScalePercent = transcriptScalePercent,
@@ -265,6 +281,7 @@ fun GigaAmApp(
                         onEdit = onEdit,
                         onShowDetails = { resultDetailsOpen = true },
                         onShowExport = { resultExportOpen = true },
+                        onNote = { notebook.route(it, resultFileName, resultTranscript.noteLines()) },
                         onDelete = deleteAction,
                     )
                 }
@@ -288,6 +305,11 @@ fun GigaAmApp(
                         }
                     },
                     actions = {
+                        if (recording is RecordingState.Recording && onMicrophone != null) {
+                            IconButton(onClick = onMicrophone) {
+                                Icon(AppIcons.Mic, contentDescription = stringResource(R.string.mic_title))
+                            }
+                        }
                         TranscriptScaleButton(
                             scalePercent = transcriptScalePercent,
                             onClick = { scaleSheetOpen = true },
@@ -335,7 +357,11 @@ fun GigaAmApp(
                         )
                     },
                     navigationIcon = {
-                        if (canGoBack) {
+                        if (!canGoBack) {
+                            IconButton(onClick = { notebook.list() }, modifier = Modifier.testTag("notes-open")) {
+                                Icon(Icons.Default.Edit, stringResource(R.string.note_notes))
+                            }
+                        } else {
                             IconButton(onClick = onBack) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -419,10 +445,11 @@ fun GigaAmApp(
 
             opened != null -> key(opened.id) {
                 ResultContent(
+                    searchQuery = searchQuery,
                     modifier = contentModifier,
                     fileName = opened.fileName,
                     modelLabel = opened.modelLabel,
-                    transcript = opened.toTranscript(),
+                    transcript = remember(opened) { opened.toTranscript() },
                     transcriptScalePercent = transcriptScalePercent,
                     onExport = onExport,
                     createdAtMillis = opened.createdAtMillis,
@@ -442,6 +469,7 @@ fun GigaAmApp(
             }
 
             state is TranscriptionState.Done -> ResultContent(
+                searchQuery = searchQuery,
                 modifier = contentModifier,
                 fileName = state.fileName,
                 modelLabel = state.modelLabel,
@@ -550,8 +578,10 @@ fun GigaAmApp(
             dynamicAvailable = dynamicAvailable,
             streaming = streaming,
             versionName = versionName,
+            onMicrophone = onMicrophone?.let { open -> { appearanceMenu = false; open() } },
             onUpdates = { appearanceMenu = false; onUpdates() },
             onCredits = { appearanceMenu = false; creditsOpen = true },
+            onAi = { appearanceMenu = false; notebook.settings() },
             onAccentChange = onAccentChange,
             onDynamicChange = onDynamicChange,
             onStreamingChange = onStreamingChange,

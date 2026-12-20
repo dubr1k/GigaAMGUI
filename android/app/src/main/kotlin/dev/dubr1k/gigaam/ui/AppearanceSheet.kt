@@ -53,9 +53,11 @@ fun AppearanceSheet(
     versionName: String = "",
     onUpdates: () -> Unit = {},
     onCredits: () -> Unit = {},
+    onAi: () -> Unit = {},
     onAccentChange: (AccentPalette?) -> Unit,
     onDynamicChange: (Boolean) -> Unit,
     onStreamingChange: (Boolean) -> Unit,
+    onMicrophone: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     transcriptScalePercent: Int = AppearanceStore.DEFAULT_TRANSCRIPT_SCALE_PERCENT,
     onTranscriptScaleChange: (Int) -> Unit = {},
@@ -83,6 +85,11 @@ fun AppearanceSheet(
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
 
+            if (onMicrophone != null) {
+                androidx.compose.material3.TextButton(onClick = onMicrophone, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.mic_title))
+                }
+            }
             AccentPalette.entries.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier
@@ -187,6 +194,9 @@ fun AppearanceSheet(
                 )
             }
 
+            androidx.compose.material3.TextButton(onClick = onAi, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.note_ai))
+            }
             // Номер сборки в интерфейсе: без него нельзя отличить новый APK от
             // старого, а жалоба «ничего не изменилось» оказывается про установку.
             if (versionName.isNotBlank()) {

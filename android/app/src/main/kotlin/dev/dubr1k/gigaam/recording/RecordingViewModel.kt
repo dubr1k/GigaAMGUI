@@ -8,6 +8,9 @@ import dev.dubr1k.gigaam.audio.PcmListener
 import dev.dubr1k.gigaam.audio.Recorder
 import dev.dubr1k.gigaam.audio.RecordingException
 import dev.dubr1k.gigaam.core.asr.Transcript
+import dev.dubr1k.gigaam.core.media.MicDetector
+import dev.dubr1k.gigaam.core.media.MicReading
+import dev.dubr1k.gigaam.core.media.MicSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
@@ -62,7 +65,80 @@ open class RecordingViewModel(
     private val now: () -> Long = { System.currentTimeMillis() },
     private val liveRecognizerFactory: (() -> LiveWindowRecognizer?)? = null,
     private val onLiveCompleted: ((File, Transcript) -> Unit)? = null,
+    initialMicSettings: MicSettings = MicSettings(),
+    private val saveMicSettings: (MicSettings) -> Unit = {},
 ) : ViewModel() {
+
+    private val _micSettings = MutableStateFlow(initialMicSettings.bounded())
+    val micSettings = _micSettings.asStateFlow()
+    private val _meter = MutableStateFlow<MicReading?>(null)
+    val meter = _meter.asStateFlow()
+    private val _testing = MutableStateFlow(false)
+    val testing = _testing.asStateFlow()
+    private val _testFailed = MutableStateFlow(false)
+    val testFailed = _testFailed.asStateFlow()
+    private var testTicker: Job? = null
+    private var preview: LiveRecognition? = null
+    @Volatile private var detector = MicDetector()
+
+    fun changeMicSettings(settings: MicSettings) {
+        val safe = settings.bounded()
+        if (_testing.value && safe.source != micSettings.value.source) stopMicTest()
+        _micSettings.value = safe
+        saveMicSettings(safe)
+    }
+
+    private fun attachInput(recognizer: LiveWindowRecognizer?): LiveRecognition? {
+        _meter.value = null
+        detector = MicDetector()
+        val engine = recognizer?.let {
+            LiveRecognition(it, settings = { micSettings.value }, onMeter = { value -> _meter.value = value })
+        }
+        recorder.setPcmListener(PcmListener { start, pcm, count ->
+            if (engine != null) engine.offer(start, pcm, count)
+            else _meter.value = detector.inspect(pcm, count, micSettings.value)
+        })
+        return engine
+    }
+
+    /** Проба не создаёт WAV, запись в журнале или фоновую службу. */
+    fun startMicTest(withRecognition: Boolean) {
+        if (_state.value !is RecordingState.Idle || _testing.value) return
+        _testFailed.value = false
+        _testing.value = true
+        try {
+            preview = attachInput(if (withRecognition) liveRecognizerFactory?.invoke() else null)
+            recorder.startPreview()
+        } catch (_: Exception) {
+            stopMicTest()
+            _testFailed.value = true
+            return
+        }
+        testTicker = viewModelScope.launch {
+            while (_testing.value) {
+                delay(TICK_MILLIS)
+                if (recorder.captureFailed) {
+                    stopMicTest()
+                    _testFailed.value = true
+                    break
+                }
+                preview?.let { _liveSnapshot.value = it.snapshot.value }
+            }
+        }
+    }
+
+    fun stopMicTest() {
+        if (!_testing.value) return
+        _testing.value = false
+        testTicker?.cancel()
+        testTicker = null
+        recorder.setPcmListener(null)
+        preview?.requestCancel()
+        preview = null
+        recorder.cancel()
+        _meter.value = null
+        _liveSnapshot.value = LiveRecognitionSnapshot()
+    }
 
     private val _state = MutableStateFlow<RecordingState>(RecordingState.Idle)
     val state: StateFlow<RecordingState> = _state.asStateFlow()
@@ -114,22 +190,11 @@ open class RecordingViewModel(
         val name = nameFor(stamp)
         var draft: File? = null
 
-        val liveRecognizer = if (liveMode) liveRecognizerFactory?.invoke() else null
-        val engine = if (liveMode && liveRecognizer != null) {
-            LiveRecognition(recognizer = liveRecognizer)
-        } else {
-            null
-        }
-
+        stopMicTest()
+        var engine: LiveRecognition? = null
         try {
             draft = store.newDraft()
-            if (engine != null) {
-                recorder.setPcmListener(PcmListener { startSample, pcm16, count ->
-                    engine.offer(startSample, pcm16, count)
-                })
-            } else {
-                recorder.setPcmListener(null)
-            }
+            engine = attachInput(if (liveMode) liveRecognizerFactory?.invoke() else null)
             recorder.start(draft)
         } catch (error: Exception) {
             recorder.setPcmListener(null)
@@ -182,8 +247,13 @@ open class RecordingViewModel(
     fun pause(paused: Boolean) {
         val current = _state.value as? RecordingState.Recording ?: return
         try {
+            if (!paused) liveEngine?.resume()
             recorder.setPaused(paused)
-            if (paused) liveEngine?.pause() else liveEngine?.resume()
+            if (paused) {
+                liveEngine?.pause()
+                detector = MicDetector()
+                _meter.value = null
+            }
             _state.value = current.copy(paused = paused, level = 0f)
         } catch (_: Exception) {
             stop()
@@ -213,8 +283,8 @@ open class RecordingViewModel(
             try {
                 // Once Stop is accepted, closing and publishing must finish even if the screen closes.
                 withContext(dispatcher + NonCancellable) {
-                    recorder.setPcmListener(null)
                     if (!save) {
+                        recorder.setPcmListener(null)
                         activeLive?.cancel()
                         recorder.cancel()
                         return@withContext
@@ -237,8 +307,12 @@ open class RecordingViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 _liveSnapshot.value = LiveRecognitionSnapshot()
+                activeLive?.requestCancel()
                 _state.value = error.failure(R.string.recording_save_failed)
                 return@launch
+            } finally {
+                recorder.setPcmListener(null)
+                _meter.value = null
             }
             if (savedFile != null) refreshRecordings()
             _liveSnapshot.value = LiveRecognitionSnapshot()
@@ -269,6 +343,7 @@ open class RecordingViewModel(
     }
 
     override fun onCleared() {
+        stopMicTest()
         ticker?.cancel()
         liveCollector?.cancel()
         liveEngine?.cancel()

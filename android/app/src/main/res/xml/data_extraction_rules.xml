@@ -1,0 +1,8 @@
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="ai-v1.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="ai-v1.xml" />
+    </device-transfer>
+</data-extraction-rules>

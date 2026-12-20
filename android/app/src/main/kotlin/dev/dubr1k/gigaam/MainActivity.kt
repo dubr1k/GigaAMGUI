@@ -521,6 +521,15 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    var micOpen by remember(active) { mutableStateOf(false) }
+                    if (micOpen) {
+                        MicSettingsRoute(
+                            giga = giga,
+                            modelReady = (models as? ModelsState.Ready)?.usable == true,
+                            canTest = active == null && !isTranscriptionActive() && recovery == null,
+                            onDismiss = { micOpen = false },
+                        )
+                    }
                     val transfer = rememberJournalTransfer()
                     GigaAmApp(
                         state = state,
@@ -581,6 +590,7 @@ class MainActivity : ComponentActivity() {
                                 recordingViewModel.reportError(getString(R.string.recording_share_unavailable))
                             }
                         },
+                        onMicrophone = { micOpen = true },
                         onRecord = { record() },
                         onPauseRecording = recordingViewModel::pause,
                         onStopRecording = { recordingViewModel.stop() },

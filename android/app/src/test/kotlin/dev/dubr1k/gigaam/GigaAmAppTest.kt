@@ -8,6 +8,12 @@ import dev.dubr1k.gigaam.transcription.TranscriptionViewModel
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import dev.dubr1k.gigaam.ai.AiModel
+import dev.dubr1k.gigaam.ai.AiStore
+import dev.dubr1k.gigaam.ai.Draft
+import dev.dubr1k.gigaam.ai.ROUTER
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -66,6 +72,17 @@ class GigaAmAppTest {
                 )
             }
         }
+    }
+
+    @Test fun createAndReopenLocalNote() {
+        setState(TranscriptionState.Empty)
+        compose.onNodeWithTag("notes-open").performClick()
+        compose.onNodeWithTag("notes-new").performClick()
+        compose.onNodeWithTag("note-body").performTextReplacement("Meeting draft")
+        compose.onNodeWithTag("notes-back").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("note-body").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Meeting draft").performClick()
+        compose.onNodeWithTag("note-body").assert(hasText("Meeting draft"))
     }
 
     @Test
@@ -149,6 +166,39 @@ class GigaAmAppTest {
         compose.onNodeWithText("Раз. Два. Три.").assertIsDisplayed()
         compose.onNodeWithText("Спикер 1").assertIsDisplayed()
         compose.onNodeWithText("0:00 — 0:06").assertIsDisplayed()
+    }
+
+    @Test fun offlineHistoryFromTranscriptCreatesSeparateNote() {
+        val source = Transcript(listOf(TranscriptSegment(0.0, 1.0, "Original")), 1.0)
+        val store = AiStore(context)
+        val draft = Draft(ROUTER, AiModel("example"), "Summary", "Task", false)
+        store.finish(store.begin(source.text, draft), "Edited")
+        setState(TranscriptionState.Done("sample.wav", source, "GigaAM"))
+        compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
+        compose.onNodeWithText(context.getString(R.string.note_process)).performClick()
+        val result = context.getString(R.string.ai_result)
+        compose.waitUntil(5000) { compose.onAllNodesWithText(result).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(result).performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("Edited").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(context.getString(R.string.ai_note)).performClick()
+        compose.onNodeWithTag("note-body").assert(hasText("Edited"))
+        assertEquals("Original", source.text)
+    }
+
+    @Test fun onlyChosenRepliesReachNote() {
+        val transcript = Transcript(listOf(
+            TranscriptSegment(0.0, 1.0, "First", "A"),
+            TranscriptSegment(1.0, 2.0, "Second", "B"),
+            TranscriptSegment(2.0, 3.0, "Third", "A"),
+        ), 3.0)
+        setState(TranscriptionState.Done("sample.wav", transcript, "GigaAM"))
+        compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
+        compose.onNodeWithText(context.getString(R.string.note_select)).performClick()
+        compose.onNodeWithTag("reply-2").performClick()
+        compose.onNodeWithTag("reply-0").performClick()
+        compose.onNodeWithText(context.getString(R.string.note_new)).performClick()
+        compose.onNodeWithTag("note-body").assert(hasText("A: First\nA: Third"))
+        assertEquals("First Second Third", transcript.text)
     }
 
     @Test

@@ -1,6 +1,9 @@
 package dev.dubr1k.gigaam
 
 import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
@@ -120,7 +123,7 @@ class ModelsScreenTest {
     }
 
     @Test
-    fun installedSelectionOffersWorkInsteadOfDownload() {
+    fun installedSelectionShowsStatusWithoutRepeatingTitle() {
         setState(
             ModelsState.Ready(
                 options(selected = "v4_rnnt", installed = setOf("v4_rnnt")),
@@ -128,9 +131,13 @@ class ModelsScreenTest {
             ),
         )
 
-        val ready = context.getString(R.string.models_ready_selected, ModelCatalog.v4Rnnt.title)
-        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(ready))
-        compose.onNodeWithText(ready).assertIsDisplayed()
+        val spec = ModelCatalog.v4Rnnt
+        val status = context.getString(R.string.models_installed, spec.kindLabel,
+            formatSize(spec.files.sumOf { it.sizeBytes }, context.resources))
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(spec.title))
+        compose.onNode(hasText(spec.title) and hasText(status)).assertIsDisplayed()
+        compose.onAllNodesWithText(spec.title, substring = true).assertCountEquals(1)
+        compose.onNodeWithText(context.getString(R.string.models_download)).assertDoesNotExist()
     }
 
     @Test
@@ -476,9 +483,8 @@ class ModelsScreenTest {
         compose.onNodeWithText(diarization).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.diarization_download)).assertDoesNotExist()
 
-        val ready = context.getString(R.string.models_ready_selected, ModelCatalog.v3Ctc.title)
-        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(ready))
-        compose.onNodeWithText(ready).assertIsDisplayed()
+        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText(ModelCatalog.v3Ctc.title))
+        compose.onNodeWithText(ModelCatalog.v3Ctc.title).assertIsDisplayed()
     }
 
     @Test
@@ -522,7 +528,7 @@ class ModelsScreenTest {
             onTinyLanguageChange = { chosen = it },
         )
 
-        // Блок языка ниже списка моделей: прокручиваем к нему.
+        // Карточка TinyASR может быть за пределами экрана.
         compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText("Русский"))
         compose.onNodeWithText("Русский").performClick()
 
@@ -534,13 +540,19 @@ class ModelsScreenTest {
     }
 
     @Test
-    fun autoLanguageIsDefaultChoice() {
+    fun autoLanguageIsDefaultChoiceDirectlyBelowTinyAsr() {
+        val tiny = ModelCatalog.tinyAsr
         setState(
-            ModelsState.Ready(options(), selectedKey = "v3_ctc"),
+            ModelsState.Ready(listOf(
+                ModelOption(tiny, installed = true, selected = true),
+                ModelOption(ModelCatalog.v3Ctc, installed = false, selected = false),
+            ), selectedKey = tiny.key),
             tinyLanguage = dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage.AUTO,
         )
 
-        compose.onNodeWithTag(MODELS_LIST_TAG).performScrollToNode(hasText("Авто"))
-        compose.onNodeWithText("Авто").assertIsDisplayed()
+        val language = compose.onNodeWithText("Авто").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val model = compose.onNodeWithText(tiny.title).getUnclippedBoundsInRoot()
+        val next = compose.onNodeWithText(ModelCatalog.v3Ctc.title).getUnclippedBoundsInRoot()
+        assertEquals(true, model.bottom <= language.top && language.bottom <= next.top)
     }
 }

@@ -1,0 +1,31 @@
+<resources>
+    <string name="note_copy_error">Не удалось скопировать текст. Экспортируйте заметку в файл.</string>
+    <string name="note_notes">Заметки</string>
+    <string name="note_new">Создать заметку</string>
+    <string name="note_append">Добавить в заметку</string>
+    <string name="note_select">Выбрать реплики</string>
+    <string name="note_process">Постобработка</string>
+    <string name="note_selected">Обработать выделенное</string>
+    <string name="note_ai">Искусственный интеллект</string>
+    <string name="note_search">Поиск по заметкам</string>
+    <string name="note_title">Заголовок</string>
+    <string name="note_body">Текст заметки</string>
+    <string name="note_pin">Закрепить</string>
+    <string name="note_unpin">Открепить</string>
+    <string name="note_delete">Удалить заметку</string>
+    <string name="note_confirm">Удалить заметку и историю её обработки без возможности восстановления?</string>
+    <string name="note_damaged">Некоторые заметки не удалось прочитать. Их файлы сохранены.</string>
+    <string name="note_cancel">Отмена</string>
+    <string name="note_error">Не удалось сохранить изменения. Проверьте свободное место.</string>
+    <string name="note_retry">Повторить</string>
+    <string name="note_read">Не удалось открыть заметки</string>
+    <string name="note_export_error">Не удалось записать файл</string>
+    <string name="note_export_ok">Файл сохранён</string>
+    <string name="note_share">Поделиться</string>
+    <string name="note_more">Действия с заметкой</string>
+    <string name="note_empty">Здесь появятся заметки. Можно писать с нуля или добавить текст из расшифровки.</string>
+    <string name="note_all">Выбрать все</string>
+    <string name="note_clear">Снять выделение</string>
+    <string name="note_saved">Сохранено</string>
+    <string name="note_saving">Сохранение…</string>
+</resources>

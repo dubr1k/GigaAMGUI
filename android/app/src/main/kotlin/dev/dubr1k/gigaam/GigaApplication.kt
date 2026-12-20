@@ -33,10 +33,13 @@ open class GigaApplication : Application() {
     internal var pendingLiveMode: Boolean = false
     internal val trace = MicTrace()
     internal var capturing = false
-    internal open fun recorder(): dev.dubr1k.gigaam.audio.Recorder = MicrophoneRecorder()
+    internal val micPreferences by lazy { MicPreferences(this) }
+    internal open fun recorder(): dev.dubr1k.gigaam.audio.Recorder = MicrophoneRecorder { recording.micSettings.value.source }
     internal val recording by lazy {
         RecordingViewModel(
             recorder = recorder(),
+            initialMicSettings = micPreferences.load(),
+            saveMicSettings = micPreferences::save,
             store = audioStore,
             onErrorDismissed = ::refreshSurfaces,
             nameFor = { RecordingViewModel.defaultName(it, getString(R.string.recording_name)) },
@@ -81,6 +84,7 @@ open class GigaApplication : Application() {
         if (!ready.value || session.value != null || processing.running ||
             recording.state.value !is RecordingState.Idle ||
             (recovery.value != null && recovery.value !== queue)) return
+        recording.stopMicTest()
         val token = UUID.randomUUID().toString()
         capturing = queue == null
         pendingLiveMode = capturing && liveMode

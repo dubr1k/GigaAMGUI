@@ -46,14 +46,19 @@ class InstallTest {
         assertEquals("RSA", ReleaseCatalog.key(pem).algorithm)
     }
 
+    // Исключаем параллельную очистку кеша из GigaApplication.onCreate.
+    @Config(application = android.app.Application::class)
     @Test fun nextRunCleansOnlyPreviousInstallerAndPartialDownloads() {
+        val installed = dev.dubr1k.gigaam.BuildConfig.VERSION_CODE.toLong()
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
-        val previous = File(directory, "3080000-${"a".repeat(64)}.apk").apply { writeText("old") }
-        val future = File(directory, "3080200-${"b".repeat(64)}.apk").apply { writeText("future") }
+        val previous = File(directory, "${installed - 1}-${"a".repeat(64)}.apk").apply { writeText("old") }
+        val current = File(directory, "$installed-${"c".repeat(64)}.apk").apply { writeText("installed") }
+        val future = File(directory, "${installed + 1}-${"b".repeat(64)}.apk").apply { writeText("future") }
         val partial = File(directory, "download-15.part").apply { writeText("part") }
         val other = File(directory, "other.apk").apply { writeText("outside") }
-        ApkClient(context).cleanInstalled(3080100)
+        ApkClient(context).cleanInstalled(installed)
         assertFalse(previous.exists())
+        assertFalse(current.exists())
         assertFalse(partial.exists())
         assertTrue(future.exists())
         assertTrue(other.exists())

@@ -181,12 +181,9 @@ fun ModelsScreen(
                                 Button(onClick = onDownload, modifier = Modifier.fillMaxWidth()) {
                                     Text(stringResource(R.string.models_download))
                                 }
-                            } else if (option.selected) {
-                                Text(
-                                    text = stringResource(R.string.models_ready_selected, option.spec.title),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
+                            }
+                            if (option.spec.kind == AsrModelKind.TINY_ASR) {
+                                LanguageCard(language = tinyLanguage, onChange = onTinyLanguageChange)
                             }
                         }
 
@@ -216,14 +213,6 @@ fun ModelsScreen(
                                 }
                             }
                         }
-
-                        item {
-                            LanguageCard(
-                                language = tinyLanguage,
-                                onChange = onTinyLanguageChange,
-                            )
-                        }
-
                     }
                 }
 

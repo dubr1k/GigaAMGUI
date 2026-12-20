@@ -1,0 +1,3 @@
+<full-backup-content>
+    <exclude domain="sharedpref" path="ai-v1.xml" />
+</full-backup-content>

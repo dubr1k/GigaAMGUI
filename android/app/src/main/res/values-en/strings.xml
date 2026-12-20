@@ -34,7 +34,6 @@
     <string name="models_ready">Models are ready</string>
     <string name="models_retry">Try again</string>
     <string name="models_subtitle">Models differ in languages and punctuation. You can keep several and switch.</string>
-    <string name="models_ready_selected">Ready: %1$s</string>
     <string name="models_installed">%1$s · %2$s · downloaded</string>
     <string name="models_not_installed">%1$s · %2$s · not downloaded</string>
     <string name="models_delete_title">Delete the model?</string>
@@ -182,4 +181,8 @@
     <string name="result_details_title">File details</string>
     <string name="action_close">Close</string>
     <string name="recording_live_draft">Draft</string>
+    <string name="find_transcript">Find in transcript</string>
+    <string name="find_close">Close search</string>
+    <string name="find_previous">Previous match</string>
+    <string name="find_next">Next match</string>
 </resources>

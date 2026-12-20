@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
@@ -85,6 +89,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import dev.dubr1k.gigaam.R
+import dev.dubr1k.gigaam.notes.NoteAction
 import dev.dubr1k.gigaam.audio.PlaybackUiState
 import dev.dubr1k.gigaam.audio.UnavailableReason
 import dev.dubr1k.gigaam.core.asr.ActivePosition
@@ -295,6 +300,7 @@ internal fun TranscriptScaleSheet(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ResultTopBar(
+    onSearch: () -> Unit,
     fileName: String,
     transcript: Transcript,
     transcriptScalePercent: Int,
@@ -304,6 +310,7 @@ internal fun ResultTopBar(
     onEdit: () -> Unit,
     onShowDetails: () -> Unit,
     onShowExport: () -> Unit,
+    onNote: (NoteAction) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     @Suppress("DEPRECATION")
@@ -332,6 +339,11 @@ internal fun ResultTopBar(
             }
         },
         actions = {
+            if (!transcript.isEmpty) {
+                IconButton(onClick = onSearch, modifier = Modifier.testTag("find-open")) {
+                    Icon(Icons.Default.Search, stringResource(R.string.find_transcript))
+                }
+            }
             TranscriptScaleButton(
                 scalePercent = transcriptScalePercent,
                 onClick = onOpenScale,
@@ -397,6 +409,13 @@ internal fun ResultTopBar(
                             onShowExport()
                         },
                     )
+                    NoteAction.entries.forEach { action ->
+                        DropdownMenuItem(
+                            text = { Text(stringResource(action.label)) },
+                            enabled = !transcript.isEmpty,
+                            onClick = { menuOpen = false; onNote(action) },
+                        )
+                    }
                     if (onDelete != null) {
                         HorizontalDivider()
                         DropdownMenuItem(
@@ -433,6 +452,7 @@ internal fun ResultTopBar(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ResultContent(
+    searchQuery: String?,
     modifier: Modifier,
     fileName: String,
     modelLabel: String?,
@@ -460,6 +480,10 @@ internal fun ResultContent(
     val speakerColors = speakerColors(transcript)
     val blocks = remember(transcript) { SpeakerAssignment.readingBlocks(transcript.segments) }
     val listState = rememberScalePreservingLazyListState(transcriptScalePercent)
+    val matches = rememberMatches(blocks, searchQuery)
+    val hit = matches?.current
+    var pending by remember(matches) { mutableStateOf<TextHit?>(null) }
+    val target = remember { BringIntoViewRequester() }
     val hasNotices = journalFailed || unlabelled.isNotEmpty() || failed.isNotEmpty()
 
     // Ручная прокрутка отключает слежение; кнопка «К воспроизведению» возвращает его.
@@ -474,7 +498,17 @@ internal fun ResultContent(
     }
 
     val activePos = playbackState?.activePosition
-    val followActive = playbackState?.isFollowing == true
+    val followActive = playbackState?.isFollowing == true && searchQuery == null
+    LaunchedEffect(matches, hit) {
+        pending = null
+        if (hit != null) {
+            manualScrollCallback.value?.invoke()
+            if (listState.layoutInfo.visibleItemsInfo.none { it.index == hit.block }) {
+                listState.scrollToItem(hit.block)
+            }
+            pending = hit
+        }
+    }
     val followNonce = playbackState?.followScrollNonce ?: 0
     LaunchedEffect(activePos?.segmentId, followActive, followNonce) {
         if (!followActive || activePos == null) return@LaunchedEffect
@@ -494,8 +528,9 @@ internal fun ResultContent(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().then(if (searchQuery != null) Modifier.imePadding() else Modifier)) {
         HorizontalDivider()
+        if (!searchQuery.isNullOrBlank()) MatchNavigation(matches)
         if (hasNotices) {
             Column(
                 modifier = Modifier
@@ -560,6 +595,10 @@ internal fun ResultContent(
             ) {
                 itemsIndexed(blocks) { index, block ->
                     ReadingBlockRow(
+                        hits = matches?.byBlock?.get(index).orEmpty(),
+                        current = hit?.takeIf { it.block == index },
+                        reveal = if (pending?.block == index && pending == hit) target else null,
+                        onRevealed = { if (pending == hit) pending = null },
                         block = block,
                         blockIndex = index,
                         speakerColor = block.speaker?.let { speakerColors[it] },
@@ -734,6 +773,10 @@ fun ExportFormat.labelRes(): Int = when (this) {
 
 @Composable
 internal fun ReadingBlockRow(
+    hits: List<TextHit> = emptyList(),
+    current: TextHit? = null,
+    reveal: BringIntoViewRequester? = null,
+    onRevealed: () -> Unit = {},
     block: ReadingBlock,
     blockIndex: Int,
     speakerColor: Color?,
@@ -743,7 +786,8 @@ internal fun ReadingBlockRow(
 ) {
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
     val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-    val styledText = remember(block, activePosition, highlightBg, highlightFg) {
+    val colors = MaterialTheme.colorScheme
+    val styledText = remember(block, activePosition, colors, hits, current) {
         buildAnnotatedString {
             append(block.text)
             if (activePosition != null) {
@@ -766,6 +810,11 @@ internal fun ReadingBlockRow(
                         )
                     }
                 }
+            }
+            if (hits.isNotEmpty()) {
+                val normal = SpanStyle(background = colors.tertiaryContainer, color = colors.onTertiaryContainer)
+                val focused = SpanStyle(background = colors.tertiary, color = colors.onTertiary)
+                hits.forEach { addStyle(if (it == current) focused else normal, it.start, it.end) }
             }
         }
     }
@@ -807,6 +856,14 @@ internal fun ReadingBlockRow(
         }
         // Короткое нажатие — переход и запуск звука; долгое нажатие — стандартное выделение текста.
         var layoutResult by remember(block) { mutableStateOf<TextLayoutResult?>(null) }
+        // Реплика может занимать несколько экранов: прокручиваем до самой строки.
+        if (reveal != null && current != null) {
+            LaunchedEffect(reveal, current, layoutResult) {
+                val layout = layoutResult ?: return@LaunchedEffect
+                reveal.bringIntoView(layout.getBoundingBox(current.start))
+                onRevealed()
+            }
+        }
         val tapHandler = rememberUpdatedState(onTapUtf16)
         val tapModifier = if (onTapUtf16 != null) {
             Modifier.pointerInput(block) {
@@ -829,6 +886,7 @@ internal fun ReadingBlockRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("transcript-block-$blockIndex")
+                    .then(if (reveal != null) Modifier.bringIntoViewRequester(reveal) else Modifier)
                     .then(tapModifier),
             )
         }

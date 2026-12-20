@@ -1,6 +1,9 @@
 package dev.dubr1k.gigaam
 
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -105,6 +108,73 @@ class TranscriptPlaybackTest {
         ),
         durationSeconds = 2.55,
     )
+
+    @Test
+    fun searchHighlightsWordFragmentsAndCyclesWithoutEditingText() {
+        val transcript = sampleTranscript()
+        compose.setContent {
+            GigaAmTheme {
+                GigaAmApp(
+                    state = TranscriptionState.Done("a.wav", transcript, "v3", 1),
+                    records = emptyList(), opened = null, onPickFile = {}, onOpenRecord = {},
+                    onDeleteRecord = {}, onExport = {}, onCloseRecord = {}, onReset = {},
+                )
+            }
+        }
+        fun text() = compose.onNodeWithTag("transcript-block-0").fetchSemanticsNode()
+            .config[SemanticsProperties.Text].single()
+        fun expect(count: String) {
+            compose.waitUntil(5000) {
+                compose.onAllNodes(androidx.compose.ui.test.hasText(count)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithTag("find-count").assertTextEquals(count)
+        }
+        compose.onNodeWithTag("find-open").performClick()
+        compose.onNodeWithTag("find-query").performTextReplacement("Д")
+        expect("1 / 2")
+        val spans = text().spanStyles
+        assertEquals(listOf(0 to 1, 4 to 5), spans.map { it.start to it.end })
+        assertTrue(spans[0].item.background != spans[1].item.background)
+        compose.onNodeWithTag("find-prev").performClick()
+        expect("2 / 2")
+        assertEquals(spans[0].item.background, text().spanStyles[1].item.background)
+        compose.onNodeWithTag("find-next").performClick()
+        expect("1 / 2")
+        compose.onNodeWithTag("find-query").performTextReplacement(".*")
+        expect("0 / 0")
+        assertTrue(text().spanStyles.isEmpty())
+        compose.onNodeWithTag("find-close").performClick()
+        assertEquals("Да, да, в пять", text().text)
+    }
+
+    @Test
+    fun searchScrollsToDistantMatchesInLongTranscript() {
+        val transcript = Transcript(
+            segments = List(2000) { i ->
+                TranscriptSegment(startSeconds = i.toDouble(), endSeconds = i + 1.0,
+                    text = if (i == 0 || i == 1999) "Согласование проекта $i" else "Обсуждение $i")
+            },
+            durationSeconds = 2000.0,
+        )
+        compose.setContent {
+            GigaAmTheme {
+                GigaAmApp(
+                    state = TranscriptionState.Done("long.wav", transcript, "v3", 1),
+                    records = emptyList(), opened = null, onPickFile = {}, onOpenRecord = {},
+                    onDeleteRecord = {}, onExport = {}, onCloseRecord = {}, onReset = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("find-open").performClick()
+        compose.onNodeWithTag("find-query").performTextReplacement("ГЛАСОВАНИЕ ПРО")
+        compose.waitUntil(5000) {
+            compose.onAllNodes(androidx.compose.ui.test.hasText("1 / 2")).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("find-next").performClick()
+        compose.onNodeWithTag("transcript-block-1999").assertIsDisplayed()
+        compose.onNodeWithTag("find-prev").performClick()
+        compose.onNodeWithTag("transcript-block-0").assertIsDisplayed()
+    }
 
     @Test
     fun playSecondDaTargetsTrack2At950MsAndClearsHighlightDuringSilence() {
