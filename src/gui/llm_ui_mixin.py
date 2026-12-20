@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
 )
 
 from ..services import cli_tools
+from .transcript_find import TranscriptFind
 
 
 class _LlmWorkspace(QWidget):
@@ -294,6 +295,9 @@ class LlmUiMixin:
         self.txt_llm_transcript.setObjectName("llm_source_editor")
         self.txt_llm_transcript.setPlaceholderText("Вставьте транскрипт")
         self.txt_llm_transcript.setMinimumHeight(self._px(40))
+        self.llm_find = TranscriptFind(self, group, [self.txt_llm_transcript])
+        controls.addWidget(self.llm_find.button)
+        layout.addWidget(self.llm_find)
         layout.addWidget(self.txt_llm_transcript, 1)
         self.txt_llm_transcript.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         group.setLayout(layout)

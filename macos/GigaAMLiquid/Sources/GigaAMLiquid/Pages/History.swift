@@ -1,11 +1,19 @@
 import AppKit
+import UniformTypeIdentifiers
 
-/// The Журнал page (an empty history until the worker keeps one).
+/// The worker has no persistent history yet. Reopen a saved text or a result
+/// from the current batch in the same read-only viewer as a fresh transcript.
 extension AppController {
     func buildHistory(into content: NSStackView) {
         let history = card("История")
         let body = contentStack(history)
         body.spacing = 18
+        let open = button("Открыть стенограмму…", action: #selector(chooseSavedTranscript(_:)))
+        open.identifier = NSUserInterfaceItemIdentifier("history.openTranscript")
+        let recent = button("Результат обработки", action: #selector(reopenResult(_:)))
+        recent.isEnabled = !transcriptionResults.isEmpty
+        recent.identifier = NSUserInterfaceItemIdentifier("history.result")
+        body.addArrangedSubview(horizontal([open, recent, flexibleSpace()], spacing: 12))
         let filters = PillSelector(labels: ["Все", "Успешные", "В обработке", "Ошибки"], target: nil, action: nil)
         filters.selectedSegment = 0
         filters.heightAnchor.constraint(equalToConstant: 32).isActive = true
@@ -68,5 +76,35 @@ extension AppController {
         body.addArrangedSubview(label("0 записей", size: 12, color: Palette.muted))
         body.bottomAnchor.constraint(equalTo: history.bottomAnchor, constant: -16).isActive = true
         content.addArrangedSubview(stretchy(history))
+    }
+
+    @objc private func reopenResult(_ sender: Any?) {
+        selectedResultTab = "transcript"
+        show(page: .result)
+    }
+
+    @objc private func chooseSavedTranscript(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.allowsMultipleSelection = false
+        panel.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = panel.url else { return }
+            do { try self.openSavedTranscript(url) }
+            catch { self.showNotice("Не удалось открыть транскрипт", error.localizedDescription) }
+        }
+    }
+
+    func openSavedTranscript(_ url: URL) throws {
+        let value = try String(contentsOf: url, encoding: .utf8)
+        let result = NativeTranscriptionResult(inputURL: url, transcript: value,
+                                               outputFiles: ["txt": url], error: nil,
+                                               metadataJSON: "", audioRecorded: false)
+        if let index = transcriptionResults.firstIndex(where: { $0.inputURL == url }) {
+            transcriptionResults[index] = result
+        } else {
+            transcriptionResults.append(result)
+        }
+        selectedResultURL = url
+        reopenResult(nil)
     }
 }

@@ -18,6 +18,15 @@ extension TranscriptPlaybackControlling {
 /// offsets for click-to-seek while preserving normal drag-selection, double-click
 /// word selection, Shift-selection, and standard Copy/Paste.
 final class TranscriptTextView: NSTextView {
+    var findBar: TranscriptFindBar?
+
+    override func draw(_ dirtyRect: NSRect) {
+        // This view is transparent. Paint underneath selection and the player's
+        // temporary background attribute, without editing either of them.
+        findBar?.drawMatches(in: dirtyRect)
+        super.draw(dirtyRect)
+    }
+
     var isPlaybackInteractive = false
     var onClickUtf16Offset: ((Int) -> Void)?
 
@@ -194,6 +203,9 @@ extension AppController {
         controlRow.addArrangedSubview(flexibleSpace())
 
         let hasReadableCopy = !readableTranscriptText(for: selected).isEmpty
+        let find = compactIconButton("magnifyingglass", hint: "Поиск по стенограмме", identifier: "result.find")
+        find.isEnabled = !resultPages.isEmpty
+        controlRow.addArrangedSubview(find)
         let edit = compactIconButton("square.and.pencil", hint: "Редактировать стенограмму", identifier: "result.edit", action: #selector(editTranscript(_:)))
         edit.isEnabled = hasReadableCopy
         controlRow.addArrangedSubview(edit)
@@ -228,6 +240,12 @@ extension AppController {
         let initialText = resultPages.isEmpty ? L10n.text("Транскрипция появится после обработки файла.") : resultPages[selectedTab].text
         let (editor, textView) = makeResultTranscriptEditor(initialText)
         stretchy(editor)
+        if find.isEnabled {
+            let bar = TranscriptFindBar(owner: self, text: textView, button: find)
+            textView.findBar = bar
+            body.addArrangedSubview(bar.row)
+            bar.row.isHidden = true
+        }
         resultTranscript = textView
         resultTranscriptScroll = editor
         textView.isPlaybackInteractive = isReadableTabActive && documentLayout != nil
@@ -554,7 +572,7 @@ extension AppController {
         layoutManager.addTemporaryAttribute(.backgroundColor, value: color, forCharacterRange: clamped)
         resultHighlightedRange = clamped
 
-        if resultAutoFollow {
+        if resultAutoFollow, (textView as? TranscriptTextView)?.findBar?.find.current == nil {
             scrollResultRangeIntoViewIfNeeded(clamped)
         }
     }
@@ -775,6 +793,7 @@ extension AppController {
         }
         clearResultHighlight()
         resultActivePlayback = nil
+        (resultTranscript as? TranscriptTextView)?.findBar?.close()
         resultTranscript?.string = page.text
         if let interactiveView = resultTranscript as? TranscriptTextView {
             interactiveView.isPlaybackInteractive = isReadableTabActive && resultDocumentLayout != nil

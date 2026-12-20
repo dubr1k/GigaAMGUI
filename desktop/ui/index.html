@@ -177,6 +177,7 @@
                       </div>
                     </div>
                   </div>
+                  <button class="button button-compact" id="result-find" type="button" aria-controls="result-find-bar" aria-expanded="false" disabled>Найти</button>
                   <button class="button button-compact" id="result-edit-toggle" type="button" disabled aria-pressed="false" aria-label="Редактировать текст результата" title="Редактировать текст результата">Редактировать</button>
                   <button class="button button-compact" id="result-export-txt" type="button" disabled aria-label="Сохранить отредактированный текст в новый TXT-файл" title="Сохранить отредактированный текст в новый TXT-файл">Экспорт TXT</button>
                   <button class="button button-compact" id="copy-result" type="button" disabled aria-label="Копировать текст результата" title="Копировать текст результата">Копировать</button>
@@ -194,6 +195,13 @@
                     </div>
                   </div>
                 </div>
+              </div>
+              <div id="result-find-bar" role="search" hidden>
+                <input id="result-find-input" type="text" autocomplete="off" spellcheck="false" />
+                <output id="result-find-count" for="result-find-input" aria-live="polite"></output>
+                <button class="button button-compact" type="button" id="result-find-prev">↑</button>
+                <button class="button button-compact" type="button" id="result-find-next">↓</button>
+                <button class="button button-compact" type="button" id="result-find-close">×</button>
               </div>
               <div id="result-files" class="result-files" hidden>
                 <label class="field field-inline" for="result-file-select"><span>Файл</span>

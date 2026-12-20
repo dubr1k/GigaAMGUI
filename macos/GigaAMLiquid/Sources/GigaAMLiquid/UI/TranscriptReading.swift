@@ -226,6 +226,9 @@ extension AppController {
 
     func handleWindowKeyEquivalent(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if currentPage == .result, window.attachedSheet == nil,
+           let bar = (resultTranscript as? TranscriptTextView)?.findBar,
+           bar.handleKey(event) { return true }
         guard flags.contains(.command), !flags.contains(.control), !flags.contains(.option) else { return false }
         let chars = event.characters ?? ""
         let raw = event.charactersIgnoringModifiers ?? ""

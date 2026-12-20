@@ -190,6 +190,62 @@ struct ReadingLayoutTests {
         #expect(abs((controller.liveAnswerView?.font?.pointSize ?? 0) - 13.0) < 0.01)
     }
 
+    @MainActor @Test func findInFreshAndSavedTranscripts() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let controller = makeWindowController(defaults: defaults)
+        let item = try makeFixtureResult(in: dir, paragraphs: 100)
+        let saved = try #require(item.outputFiles["txt"])
+        let original = try Data(contentsOf: saved)
+        controller.transcriptionResults = [item]
+        controller.show(page: .result)
+
+        func send(_ key: String, _ flags: NSEvent.ModifierFlags = []) throws {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                windowNumber: controller.window.windowNumber, context: nil, characters: key,
+                charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+            #expect(controller.window.performKeyEquivalent(with: event))
+        }
+
+        for fromDisk in [false, true] {
+            if fromDisk {
+                controller.show(page: .history)
+                let history = try #require(controller.pageScroll.documentView)
+                #expect(findControl("history.openTranscript", in: history) != nil)
+                try controller.openSavedTranscript(saved)
+            }
+            let doc = try #require(controller.pageScroll.documentView)
+            let text = try #require(controller.resultTranscript as? TranscriptTextView)
+            let bar = try #require(text.findBar)
+            let button = try #require(findControl("result.find", in: doc) as? NSButton)
+            let selection = NSRange(location: 1, length: 4)
+            text.setSelectedRange(selection)
+            let position = controller.resultPlayer.positionMs
+            if fromDisk { button.performClick(nil) } else { try send("f", .command) }
+            #expect(!bar.row.isHidden)
+            bar.field.stringValue = "РЕПЛИКА стеногр"
+            bar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: bar.field))
+            let counter = try #require(findControl("result.find.count", in: doc) as? NSTextField)
+            #expect(counter.stringValue == "1 / 100")
+            try send("\r", .shift)
+            #expect(counter.stringValue == "100 / 100")
+            #expect(text.visibleRect.minY > 0)
+            try send("\r")
+            #expect(counter.stringValue == "1 / 100")
+            try send("\u{1b}")
+            #expect(bar.row.isHidden)
+            #expect(bar.find.matches.isEmpty)
+            #expect(text.selectedRange() == selection)
+            #expect(text.string == item.transcript)
+            #expect(controller.resultPlayer.positionMs == position)
+            #expect(try Data(contentsOf: saved) == original)
+        }
+    }
+
     // MARK: - Compact single-row header at 1280x720
 
     @MainActor @Test func compactSingleRowHeaderAt1280x720() throws {

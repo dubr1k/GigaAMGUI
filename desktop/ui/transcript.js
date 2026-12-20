@@ -3,6 +3,8 @@
 // stays byte-identical to the original export; word spans only wrap existing
 // characters and carry timing metadata for highlighting and click-to-play.
 
+import { setupTranscriptFind } from "./transcript-find.js";
+
 export const TRANSCRIPT_PAGE_LIMIT = 500;
 export const SEEK_KEY_STEP_MS = 1000;
 
@@ -574,6 +576,13 @@ export function setupTranscript({
   const resultSurface = createSurface("result", resultDom(doc));
   const liveSurface = createSurface("live", liveDom(doc));
   const surfaces = [resultSurface, liveSurface];
+  let findScrollTop = null;
+  const find = setupTranscriptFind(doc, win, (range) => {
+    scrollWordIntoView(resultSurface, range);
+    // WebViews can deliver the scroll event after the playback timer expires.
+    findScrollTop = resultSurface.dom.scroller.scrollTop;
+  });
+  if (find) cleanups.push(find.destroy);
 
   function surfaceState(surface) {
     return {
@@ -643,7 +652,9 @@ export function setupTranscript({
     activeElement.setAttribute("data-active", "true");
     activeElement.setAttribute("aria-current", "true");
     moveTabStop(surface, activeElement);
-    if (surface.following && surface.state === "playing") scrollWordIntoView(surface, activeElement);
+    if (surface.following && surface.state === "playing" && !(surface === resultSurface && find?.hasMatches())) {
+      scrollWordIntoView(surface, activeElement);
+    }
   }
 
   function updateBar(surface) {
@@ -829,6 +840,7 @@ export function setupTranscript({
     const labels = strings();
     content.className = "result-body transcript-scroll";
     if (surface.editing) {
+      find?.setText(null);
       renderEditor(surface);
       syncEditControls();
       return;
@@ -845,6 +857,7 @@ export function setupTranscript({
       pre.textContent = text;
     }
     content.replaceChildren(pre, outputList(surface));
+    find?.setText(pre);
     indexWords(surface);
     syncEditControls();
   }
@@ -1083,6 +1096,7 @@ export function setupTranscript({
   }
 
   function closeResult() {
+    find?.setText(null);
     stopForClose(resultSurface);
     const ids = new Set();
     if (resultSurface.fileId) ids.add(resultSurface.fileId);
@@ -1432,6 +1446,11 @@ export function setupTranscript({
       clean(dom.scroller, "wheel", manual);
       clean(dom.scroller, "touchmove", manual);
       clean(dom.scroller, "scroll", () => {
+        if (surface === resultSurface && findScrollTop !== null) {
+          const expected = findScrollTop;
+          findScrollTop = null;
+          if (dom.scroller.scrollTop === expected) return;
+        }
         if (!surface.programmatic) manual();
       });
     }
@@ -1489,7 +1508,7 @@ export function setupTranscript({
     toggleEdit() { setEditing(!resultSurface.editing); },
     playAtCaret() { return playAtCaret(resultSurface); },
     exportTxt() { return exportCurrentTxt(); },
-    localize() { syncEditControls(); updateBar(resultSurface); },
+    localize() { find?.localize(); syncEditControls(); updateBar(resultSurface); },
     openLiveFinal,
     closeLive,
     liveAudioUnavailable,

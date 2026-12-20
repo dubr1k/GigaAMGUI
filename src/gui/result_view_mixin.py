@@ -39,6 +39,7 @@ from .result_playback import (
     picker_labels,
     resolve_result_timeline,
 )
+from .transcript_find import TranscriptFind
 from .transcript_view import TranscriptView
 
 
@@ -244,6 +245,12 @@ class ResultViewMixin:
         self.result_json.setReadOnly(True)
         self.result_json.setFont(self._font(9, fixed=True))
         self.result_tabs.addTab(self.result_json, "JSON")
+        self.result_find = TranscriptFind(
+            self, result_page,
+            [self.result_transcript_view, self.result_srt, self.result_diarization, self.result_summary, self.result_json],
+            self.result_tabs,
+        )
+        result_left.addWidget(self.result_find)
         result_left.addWidget(self.result_tabs, 1)
 
         self.result_player_panel = QFrame()
@@ -345,6 +352,7 @@ class ResultViewMixin:
     def _leave_result_page(self) -> None:
         if not self._confirm_leave_result_edit():
             return
+        self.result_find.dismiss()
         self._discard_result_edit_state()
         self._detach_result_player()
         self.processing_stack.setCurrentWidget(self._processing_start_page)
@@ -634,6 +642,7 @@ class ResultViewMixin:
     def _populate_result_documents(self, record: dict) -> None:
         """Текст, SRT, диаризация, JSON и действия; без плеера — можно повторять при смене языка."""
         view = self.result_transcript_view
+        self.result_find.dismiss()
         same_record = (
             _same_result_record(getattr(self, "_result_view_record", None), record)
             and view.timeline is not None
@@ -757,11 +766,13 @@ class ResultViewMixin:
             self.result_tabs.setCurrentIndex(0)
 
     def _populate_result_transcript(self, segments: list[dict], fallback_text: str):
+        self.result_find.dismiss()
         self._set_result_text_tab_widget(self._result_transcript_scroll)
         layout = self.result_transcript_layout
         self._clear_layout(layout)
         if not segments:
             label = QLabel(fallback_text)
+            label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             label.setObjectName("result_segment")
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -783,6 +794,7 @@ class ResultViewMixin:
             meta.addStretch()
             row.addLayout(meta)
             body = QLabel(segment["text"])
+            body.setTextFormat(Qt.TextFormat.PlainText)
             body.setWordWrap(True)
             body.setObjectName("result_segment")
             body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

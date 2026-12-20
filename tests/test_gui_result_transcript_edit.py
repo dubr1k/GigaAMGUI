@@ -10,6 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QEvent, Qt  # noqa: E402
+from PyQt6.QtGui import QKeySequence  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
@@ -165,6 +166,78 @@ def _cursor_inside(view, segment_id, word_index=1, offset=1):
     cursor.setPosition(span[0] + offset)
     view.setTextCursor(cursor)
     return cursor
+
+
+def test_find_in_timeline_without_moving_caret_or_changing_draft(window, tmp_path):
+    view = _open_record(window, _record(tmp_path))
+    window.btn_result_edit.click()
+    before = view.export_text()
+    caret = _cursor_inside(view, 0).position()
+    window.result_find.button.click()
+    bar = window.result_find
+    bar.query.setText("И")
+    QTest.qWait(250)
+    assert bar.count.text() == "1 / 2"
+    assert [s.cursor.selectedText() for s in view.extraSelections()] == ["и", "и"]
+    QTest.keyClick(bar.query, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    assert bar.count.text() == "2 / 2"
+    view.set_playback_position(200)
+    assert len(view.extraSelections()) == 3
+    QTest.keyClick(bar.query, Qt.Key.Key_Return)
+    assert bar.count.text() == "1 / 2"
+    QTest.keyClick(bar.query, Qt.Key.Key_Escape)
+    assert bar.isHidden() and len(view.extraSelections()) == 1
+    assert view.textCursor().position() == caret
+    assert view.export_text() == before and not window._result_draft_dirty
+
+
+def test_find_plain_text_literal_and_long_scroll(window, tmp_path):
+    record = _record(tmp_path)
+    record.pop("utterances")
+    text = "😀 Привет <слово>.*\n" + "строка\n" * 2000 + "конец.*"
+    Path(record["saved_files"][0]).write_text(text, encoding="utf-8")
+    _open_record(window, record)
+    bar = window.result_find
+    bar.button.click()
+    bar.query.setText(".*")
+    QTest.qWait(250)
+    assert bar.count.text() == "1 / 2"
+    image = window._result_transcript_scroll.viewport().grab().toImage()
+    assert any(image.pixelColor(x, y).name() == "#ffad42"
+               for y in range(min(100, image.height())) for x in range(image.width()))
+    QTest.keyClick(bar.query, Qt.Key.Key_Return)
+    QTest.qWait(50)
+    scroll = window._result_transcript_scroll.verticalScrollBar()
+    assert scroll.value() > scroll.maximum() // 2 > 0
+    bar.query.setText("нет совпадений")
+    QTest.qWait(250)
+    assert bar.count.text() == "0 / 0"
+    assert window._result_text == text
+
+
+def test_find_shortcut_and_live_update(window, tmp_path):
+    view = _open_record(window, _record(tmp_path))
+    view.setFocus()
+    QTest.keySequence(view, QKeySequence(QKeySequence.StandardKey.Find))
+    assert window.result_find.query.hasFocus()
+    window.result_find.dismiss()
+    window._append_live_transcript("Тест ТЕСТ")
+    bar = window.live_find
+    bar.open_search()
+    bar.query.setText("тест")
+    QTest.qWait(240)
+    bar.move_hit(1)
+    assert bar.count.text() == "2 / 2"
+    window._append_live_transcript("тест")
+    QTest.qWait(240)
+    assert bar.count.text() == "2 / 3"
+    window._append_live_transcript("Тест")
+    bar.move_hit(1)
+    assert bar.count.text() == "3 / 4"
+    for _ in range(5):
+        window._append_live_transcript("тест")
+        QTest.qWait(65)
+    assert bar.count.text() not in ("", "3 / 4")
 
 
 def test_edit_mode_types_inside_body_and_guards_headers(window, tmp_path):

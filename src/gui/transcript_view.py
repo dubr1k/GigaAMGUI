@@ -88,6 +88,7 @@ class TranscriptView(QTextEdit):
 
         self._timeline: PlaybackTimeline | None = None
         self._spans: list[_SegmentSpan] = []
+        self._search_marks = []
         self._span_starts: list[int] = []
         self._spans_by_id: dict[int, _SegmentSpan] = {}
         self._active_key: tuple[int, int | None] | None = None
@@ -211,6 +212,7 @@ class TranscriptView(QTextEdit):
                 self._last_position_ms = None
                 self._follow_playback = True
                 self._dirty_segments = set()
+                self._search_marks = []
                 self.setExtraSelections([])
                 self.clear()
                 if timeline is not None and timeline.segments:
@@ -535,13 +537,24 @@ class TranscriptView(QTextEdit):
         width = max(4, r_next.left() - r_start.left()) if r_next.top() == r_start.top() else max(4, r_start.width())
         return QRect(r_start.left(), r_start.top(), width, max(1, r_start.height()))
 
+    def body_ranges(self):
+        return [(span.text_start, span.text_end) for span in self._spans]
+
+    def set_search_marks(self, marks):
+        self._search_marks = marks
+        self._apply_active_highlight()
+
+    def pause_follow_for_search(self):
+        if self._playback_available:
+            self._set_follow_playback(False)
+
     def set_playback_position(self, position_ms: int | None) -> None:
         """Обновить подсветку активного слова/сегмента по позиции плеера."""
         if position_ms is None or position_ms < 0 or self._timeline is None:
             self._last_position_ms = None
-            if self._active_key is not None or self.extraSelections():
+            if self._active_key is not None:
                 self._active_key = None
-                self.setExtraSelections([])
+                self.setExtraSelections(self._search_marks)
             return
 
         pos_ms = int(position_ms)
@@ -556,11 +569,11 @@ class TranscriptView(QTextEdit):
 
     def _apply_active_highlight(self) -> None:
         if self._active_key is None or self._timeline is None:
-            self.setExtraSelections([])
+            self.setExtraSelections(self._search_marks)
             return
         positions = self.document_span_for(*self._active_key)
         if positions is None:
-            self.setExtraSelections([])
+            self.setExtraSelections(self._search_marks)
             return
         span = self._spans_by_id.get(self._active_key[0])
         is_word = (
@@ -574,7 +587,7 @@ class TranscriptView(QTextEdit):
         cursor.setPosition(positions[1], QTextCursor.MoveMode.KeepAnchor)
         selection.cursor = cursor
         selection.format = self._active_highlight_format(is_word=is_word)
-        self.setExtraSelections([selection])
+        self.setExtraSelections([selection, *self._search_marks])
 
     def _scroll_target_doc_pos(self) -> int | None:
         if self._active_key is not None:

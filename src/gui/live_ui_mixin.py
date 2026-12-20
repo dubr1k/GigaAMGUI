@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
 )
 
 from .live_display_mixin import LIVE_READY_TEXT, LIVE_WAVEFORM_TEXTS
+from .transcript_find import TranscriptFind
 
 
 class _GrowingTextEdit(QTextEdit):
@@ -266,6 +267,9 @@ class LiveUiMixin:
         # The transcript is the page's main content: let it take the spare height.
         self.live_transcript.setMinimumHeight(self._px(60))
         self.live_transcript.setPlaceholderText(self._t("Расшифровка появится здесь", "Transcript appears here"))
+        self.live_find = TranscriptFind(self, transcript_panel, [self.live_transcript])
+        transcript_layout.addWidget(self.live_find.button, 0, Qt.AlignmentFlag.AlignRight)
+        transcript_layout.addWidget(self.live_find)
         transcript_layout.addWidget(self.live_transcript, 1)
         capture_layout.addWidget(transcript_panel, 1)
         return capture_pane
