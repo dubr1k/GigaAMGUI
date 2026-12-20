@@ -196,7 +196,8 @@ def test_choose_weights_alone_preserves_runtime_and_does_not_copy(tmp_path, exis
     monkeypatch.setattr(data_paths, "selection_path", lambda: tmp_path / "locator.json")
     from src.utils import tinyasr_assets
 
-    locator, previous, models = tmp_path / "locator.json", tmp_path / "data", tmp_path / "SSD весов"
+    models = tmp_path / ("SSD weights" if os.name == "nt" else "SSD весов")
+    locator, previous = tmp_path / "locator.json", tmp_path / "data"
     if existing:
         data_paths.save_data_dir_selection(previous, locator_path=locator)
         (previous / "models" / "old").write_bytes(b"old")

@@ -754,7 +754,10 @@ python scripts/benchmark_diarization_backends.py corpus/diarization.json --backe
 на ONNX Runtime (CoreML/CPU). Нужна macOS 13+. arm64-сборки на Intel не
 запускаются: Rosetta работает в обратную сторону.
 
+Для сборки из исходников установите Rust и OpenSSL 3 через Homebrew. На Intel пакет `cryptography` собирается локально. Для запуска готового приложения эти инструменты не нужны.
+
 ```bash
+export OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1
 python -m pip install -r requirements-macos-x86_64.txt -r requirements-live-macos.txt
 bash packaging/build_exe_mac_x86_64.sh
 ```

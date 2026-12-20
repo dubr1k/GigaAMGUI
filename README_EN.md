@@ -941,7 +941,11 @@ A separate offline asset is published for Intel Macs: the `.app` plus a
 diarization run entirely on ONNX Runtime (CoreML/CPU). macOS 13+ is required.
 arm64 builds do not run on Intel: Rosetta works only the other way around.
 
+To build from source, install Rust and OpenSSL 3 using Homebrew. Intel Macs
+build `cryptography` locally. The packaged app needs neither build tool.
+
 ```bash
+export OPENSSL_DIR="$(brew --prefix openssl@3)" OPENSSL_STATIC=1
 python -m pip install -r requirements-macos-x86_64.txt -r requirements-live-macos.txt
 bash packaging/build_exe_mac_x86_64.sh
 ```
