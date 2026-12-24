@@ -15,7 +15,7 @@ from ..config import (
 )
 from ..utils.model_cache import hf_repo_is_cached
 from .asr.factory import create_backend_from_config
-from .asr.mlx_models import asr_repo_is_cached
+from .asr.mlx_models import ZAPFORMER_MLX, asr_repo_is_cached
 from .asr.models import TINYASR_MODEL, TRANSFORMERS_ASR_MODELS, onnx_model_repo, tinyasr_language, validate_asr_model
 from .asr.pytorch_backend import PyTorchBackend, gigaam_checkpoint_files
 from .asr.types import ProgressCallback
@@ -319,7 +319,13 @@ class ModelLoader:
         return self.model is not None
 
     def diagnostics(self) -> dict[str, object]:
-        model = self._model_name
+        model = self._model_revision
+        repo = getattr(self._backend, "repo_id", None)
+        if self._backend is None and self._requested_backend == "mlx":
+            if model in ZAPFORMER_MLX:
+                repo = ZAPFORMER_MLX[model][1]
+            elif model == "v3_e2e_rnnt":
+                repo = self._mlx_model_repo
         device = "N/A"
         active = self.backend_name
         segmentation_mode = None
@@ -362,7 +368,7 @@ class ModelLoader:
             "quantization": quantization,
             "provider_fallback_reason": provider_fallback_reason,
             "cache_root": self._bundle_download_root,
-            "repo": getattr(self._backend, "repo_id", self._mlx_model_repo),
+            "repo": repo,
             "loader_loaded": self.is_loaded(),
             "error": self._factory_error,
         }

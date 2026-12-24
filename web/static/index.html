@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GigaAM v3 Transcriber</title>
-    <link rel="stylesheet" href="/static/style.css?v=20261219-licenses">
+    <title>GigaAM Transcriber</title>
+    <link rel="stylesheet" href="/static/style.css?v=3.3.3">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
 </head>
 <body>
@@ -12,7 +12,7 @@
 <!-- ===== ЭКРАН АВТОРИЗАЦИИ ===== -->
 <div id="login-screen" class="login-screen">
     <div class="login-card">
-        <h1 class="login-title">GigaAM v3</h1>
+        <h1 class="login-title">GigaAM</h1>
         <p class="login-subtitle" data-i18n="loginSubtitle">Транскрибация аудио и видео</p>
         <form id="login-form" class="login-form">
             <input type="text" id="login-username" placeholder="Логин" data-i18n-placeholder="loginPlaceholder" autocomplete="username" required>
@@ -28,7 +28,7 @@
 
     <!-- Заголовок -->
     <header class="app-header">
-        <h1 data-i18n="title">GigaAM v3: Транскрибация</h1>
+        <h1 data-i18n="title">GigaAM: Транскрибация</h1>
         <div class="header-right">
             <span id="device-badge" class="device-badge">CPU</span>
             <button id="btn-lang" class="btn-logout" type="button" title="Switch language">EN</button>
@@ -87,7 +87,7 @@
         <div class="card">
             <h2 class="card-title" data-i18n="cardAsr">2. Модель распознавания</h2>
             <div class="row mt-8">
-                <label for="asrBackend" class="label" data-i18n="asrBackend">Backend:</label>
+                <label for="asrBackend" class="label" data-i18n="asrBackend">Движок:</label>
                 <select id="asrBackend" class="input input-small">
                     <option value="auto">Auto</option>
                     <option value="onnx">ONNX Runtime</option>
@@ -113,7 +113,7 @@
                 </select>
             </div>
             <div class="row mt-8">
-                <label for="onnxProvider" class="label" data-i18n="onnxProvider">ONNX provider:</label>
+                <label for="onnxProvider" class="label" data-i18n="onnxProvider">Провайдер ONNX:</label>
                 <select id="onnxProvider" class="input input-small">
                     <option value="auto">Auto</option>
                     <option value="coreml">CoreML</option>
@@ -123,7 +123,7 @@
                     <option value="directml">DirectML</option>
                 </select>
             </div>
-            <p class="hint" data-i18n="asrHint">Пустые серверные настройки не изменяются; выбор применяется только к новым задачам.</p>
+            <p class="hint" data-i18n="asrHint">Выбор применяется только к новым задачам.</p>
         </div>
 
         <!-- 3. Диаризация -->
@@ -364,6 +364,6 @@
 </div>
 
 <script src="/static/maintenance.js?v=20261216"></script>
-<script src="/static/app.js?v=20261219-licenses"></script>
+<script src="/static/app.js?v=3.3.3"></script>
 </body>
 </html>

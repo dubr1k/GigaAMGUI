@@ -91,6 +91,7 @@ enum L10n {
         "Результат": "Result",
         "Журнал": "History",
         "Настройки": "Settings",
+        "Не удалось сохранить общие настройки распознавания": "Could not save shared recognition settings",
         "Загрузите аудио или видео и настройте параметры.": "Upload audio or video and adjust the settings.",
         "Плеер, транскрипция и экспорт обработанного файла.": "Playback, transcription and export of the processed file.",
         "Захват в реальном времени и мгновенная транскрипция.": "Real-time capture and instant transcription.",

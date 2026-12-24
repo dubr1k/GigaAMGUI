@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GigaAM v3 Transcriber — REST API, совместимый с OpenAI Audio API.
+"""GigaAM Transcriber — REST API, совместимый с OpenAI Audio API.
 
 POST /v1/audio/transcriptions, GET /v1/models, GET /health. Клиенты OpenAI SDK
 работают, поменяв base_url и ключ. Формат ошибок — конверт OpenAI.
@@ -202,7 +202,7 @@ async def lifespan(app: FastAPI):
 
     # Инициализация
     print("="*60)
-    print("🚀 Запуск GigaAM v3 Transcriber API")
+    print("Запуск GigaAM Transcriber API")
     print("="*60)
 
     # Загрузка API ключей
@@ -222,7 +222,7 @@ async def lifespan(app: FastAPI):
         logger.warning("HF_TOKEN не настроен. Диаризация будет недоступна.")
 
     # Загрузка модели
-    logger.info("Загрузка модели GigaAM-v3...")
+    logger.info("Загрузка модели распознавания...")
     model_loader = ModelLoader()
     success = model_loader.load_model(logger=logger.info)
 
@@ -255,7 +255,7 @@ async def lifespan(app: FastAPI):
 limiter = Limiter(key_func=get_remote_address, headers_enabled=True)
 
 app = FastAPI(
-    title="GigaAM v3 Transcriber API",
+    title="GigaAM Transcriber API",
     description="OpenAI-compatible speech-to-text API (POST /v1/audio/transcriptions).\n\n## Models and licenses\n\n" + license_notice(),
     version=__version__,
     lifespan=lifespan,
@@ -333,7 +333,7 @@ async def _unhandled_error_handler(_: Request, exc: Exception):
 @app.get("/")
 async def root():
     return {
-        "service": "GigaAM v3 Transcriber API",
+        "service": "GigaAM Transcriber API",
         "version": __version__,
         "docs": "/docs",
         "openai_compatible": True,

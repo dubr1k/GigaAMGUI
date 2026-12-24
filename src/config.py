@@ -231,7 +231,10 @@ if AUDIO_PREPROCESSING_MODE not in {"off", "auto", "light", "denoise"}:
     AUDIO_PREPROCESSING_MODE = "auto"
 
 # Настройки GUI
-APP_TITLE = os.getenv("APP_TITLE", "GigaAM v3 Transcriber")
+# Старые копии .env.example содержат название модели в заголовке приложения.
+APP_TITLE = os.getenv("APP_TITLE")
+if not APP_TITLE or APP_TITLE == "GigaAM v3 Transcriber":
+    APP_TITLE = "GigaAM Transcriber"
 APP_GEOMETRY = os.getenv("APP_GEOMETRY", "900x700")
 APP_THEME = os.getenv("APP_THEME", "blue")
 

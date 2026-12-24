@@ -7,7 +7,9 @@ extension AppController {
     func option(_ key: String, values: [String]) -> String {
         let stored = defaults.string(forKey: key)
         if key == "settings.diarizationEngine" || key == "live.diarizationEngine" {
-            return SettingsSchema.diarizationEngine(stored: stored, offline: offlineModelsAvailable)
+            let fallback = key == "live.diarizationEngine" && stored == nil
+                ? defaults.string(forKey: "settings.diarizationEngine") : nil
+            return SettingsSchema.diarizationEngine(stored: stored ?? fallback, offline: offlineModelsAvailable)
         }
         return SettingsSchema.choice(stored, in: values)
     }
@@ -23,11 +25,18 @@ extension AppController {
             defaults.set(liveDeviceIDs.indices.contains(sender.indexOfSelectedItem) ? liveDeviceIDs[sender.indexOfSelectedItem] : "default", forKey: key)
             return
         }
-        defaults.set(sender.selectedItem?.representedObject as? String ?? value, forKey: key)
+        let selection = sender.selectedItem?.representedObject as? String ?? value
+        defaults.set(selection, forKey: key)
+        saveRecognitionChoices([key: selection])
         if key == "settings.theme" || key == "settings.language" { rebuildInterface() }
         if key == "settings.diarizationEngine" { resetManualSpeakerCountIfUnavailable() }
         if key == "llm.provider" { refreshLLMProviderStatus() }
         refreshProcessingControls()
+    }
+
+    func saveRecognitionChoices(_ changes: [String: String]) {
+        do { try recognitionProfile?.save(changes) }
+        catch { showNotice("Не удалось сохранить общие настройки распознавания", error.localizedDescription) }
     }
 
     @objc func switchChanged(_ sender: NSButton) {

@@ -37,6 +37,7 @@
         <service android:name=".CaptureService" android:exported="false" android:foregroundServiceType="microphone" />
         <service android:name=".ProcessingService" android:exported="false" android:foregroundServiceType="mediaProcessing|dataSync" />
         <receiver android:name=".Controls" android:exported="false" />
+        <receiver android:name=".updates.InstallResult" android:exported="false" />
         <service android:name=".RecorderTile" android:exported="true" android:label="@string/bg_tile"
             android:icon="@drawable/ic_wave" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="true" />

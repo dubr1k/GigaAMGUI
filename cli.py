@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-GigaAM v3 Transcriber - CLI интерфейс
+GigaAM Transcriber - CLI интерфейс
 Продвинутый интерактивный командный интерфейс для транскрибации
 """
 
@@ -371,7 +371,7 @@ def main(
     subtitle_sentence_split, subtitle_max_lines, subtitle_max_width,
 ):
     """
-    🎙️ GigaAM v3 Transcriber - CLI
+    GigaAM Transcriber - CLI
 
     Продвинутая транскрибация аудио и видео файлов на русском языке.
 

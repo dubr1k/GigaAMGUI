@@ -39,7 +39,7 @@ def test_settings_long_paths_are_not_vertically_clipped(window, monkeypatch):
     monkeypatch.setenv("GIGAAM_DATA_DIR", path)
     window.output_dir = path
     window._show_tab("settings")
-    window.settings_categories.setCurrentRow(0)
+    window.settings_categories.setCurrentIndex(0)
     window._sync_support_surface_settings()
     window.resize(1100, 800)
     window.show()
@@ -48,6 +48,24 @@ def test_settings_long_paths_are_not_vertically_clipped(window, monkeypatch):
         assert label.text() == path
         assert label.width() > 0
         assert label.height() >= label.heightForWidth(label.width())
+
+
+def test_settings_categories_fit_and_follow_language_at_minimum_size(window):
+    window._show_tab("settings")
+    window.resize(window.minimumSize())
+    window.show()
+    tabs = window.settings_categories
+    tabs.setCurrentIndex(2)
+    for caption in ("Аудио", "Audio"):
+        QApplication.processEvents()
+        assert tabs.tabText(tabs.currentIndex()) == caption
+        assert window.settings_speakers.isVisible()
+        bar = tabs.tabBar()
+        for index in range(tabs.count()):
+            rect = bar.tabRect(index)
+            assert bar.rect().contains(rect), tabs.tabText(index)
+            assert rect.height() >= bar.fontMetrics().height()
+        window._btn_lang.click()
 
 
 def test_language_switch_keeps_running_llm_and_status_bar_messages(window):

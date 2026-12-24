@@ -1,6 +1,6 @@
 # MCP-сервер GigaAM
 
-GigaAM v3 Transcriber отдаёт распознавание речи ИИ-агентам по [Model Context
+GigaAM Transcriber предоставляет ИИ-агентам доступ к распознаванию речи по [Model Context
 Protocol](https://modelcontextprotocol.io): Claude Code, Codex, Cursor, Open
 WebUI, n8n и любой другой MCP-клиент могут вызвать `transcribe` (аудио/видео →
 текст, сегменты, субтитры, говорящие), `summarize` (транскрипт → выжимка,
@@ -47,11 +47,17 @@ gigaam mcp [--http] [--host 127.0.0.1] [--port 8765] [--config-dir DIR]
   stdio). Для `gigaam mcp --http` ключ лежит в `$PREFIX/repo/.api_keys`
   (по умолчанию `~/.local/share/gigaam-tui/repo/.api_keys`), при первом старте
   файл создаётся и ключ печатается в stdout один раз — сохраните его;
-- `--config-dir DIR` — откуда брать настройки LLM для `summarize`
-  (`user_settings.json` / `tui_settings.json` / `.env`); по умолчанию —
-  каталог настроек приложения или `GIGAAM_CONFIG_DIR`.
+- `--config-dir DIR` — каталог настроек распознавания и LLM. По умолчанию
+  сервер использует `GIGAAM_CONFIG_DIR` или системный каталог приложения.
 
-Первый запуск скачивает модель (сотни мегабайт) — как и у `gigaam transcribe`.
+Локальный `gigaam mcp` перед каждым запросом читает модель, движок, провайдер
+ONNX, язык TinyASR и модель разделения голосов из `user_settings.json`.
+Если какого-то поля нет, сервер ищет его в `tui_settings.json`. При подключении
+веса не загружаются. Если нужных файлов нет на диске, сервер скачает их
+при первом распознавании. Параметры запроса не меняют сохранённый выбор.
+
+`gigaam mcp --http` читает профиль при запуске. Встроенный `/mcp` в веб-панели
+и REST API использует настройки своего сервера.
 
 **Claude Code** (stdio):
 
@@ -159,15 +165,15 @@ curl -N -X POST https://example.com/mcp \
 | `path` | string | — | Путь к файлу в файловой системе сервера. Только stdio-сервер или HTTP с `GIGAAM_MCP_ALLOW_PATHS=1`. |
 | `audio_base64` | string | — | Содержимое файла в base64 для коротких клипов (действует лимит `max_inline_mb`). Требует `filename`. |
 | `filename` | string | — | Имя файла с расширением для `audio_base64` (`clip.wav`, `call.mp3`). |
-| `model` | string | `v3_e2e_rnnt` | Id модели или алиас (`whisper-1`, `gigaam` и другие алиасы → модель по умолчанию); список — `list_models`. |
-| `language` | string | `ru` | Подсказка языка, возвращается в ответе как есть; GigaAM распознаёт русский. |
+| `model` | string | `gigaam` | Идентификатор из `list_models` или псевдоним. `whisper-1` и `gigaam` обозначают модель с `default: true`. |
+| `language` | string | сохранённый язык TinyASR или `auto` | Для TinyASR: `auto`, `ru`, `en`, `uk`. Для других моделей это подсказка. |
 | `format` | `text` \| `json` \| `verbose` \| `diarized` \| `srt` \| `vtt` | `json` | Форма ответа (см. ниже). `text` и `json` возвращают один и тот же объект (текст + длительность + `usage`); `text` оставлен для симметрии с REST. |
 | `word_timestamps` | bool | `false` | Добавить `words` в `verbose`. |
 | `diarize` | bool | `false` | Разметить говорящих; для `format="diarized"` включается автоматически. |
 | `diarization_backend` | `pyannote-community` \| `pyannote-3.1` \| `sortformer` \| `onnx` | настройка сервера, обычно `pyannote-community` | Для загрузки Community-1 нужны доступ к модели и `HF_TOKEN`; локальная модель работает без токена. `pyannote-3.1` выбирает прежний движок с токеном и зависимостями pyannote.audio 3.1. Старое имя `pyannote` выбирает Community-1. |
 | `num_speakers` | int ≥ 1 | — | Ожидаемое число говорящих; с `sortformer` не поддерживается. |
 | `audio_preprocessing` | `off` \| `auto` \| `light` \| `denoise` | настройка сервера | Подготовка звука. |
-| `asr_backend` | string | настройка сервера | Движок (`torch`, `onnx`, …). |
+| `asr_backend` | string | настройка сервера | Движок (`auto`, `pytorch`, `mlx`, `onnx`). |
 | `onnx_provider` | string | настройка сервера | Провайдер ONNX при `asr_backend="onnx"` (`cpu`, `cuda`, …). |
 
 Ответ — объект; поля зависят от `format`:

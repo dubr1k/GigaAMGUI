@@ -372,7 +372,13 @@ fn diarization_backend_command_offers_current_backends() {
     assert!(open_command_menu(&mut app, "/diarization-backend"));
     assert_eq!(
         command_menu_options(&app),
-        vec!["pyannote-community", "onnx", "sortformer", BACK_MENU_OPTION,]
+        vec![
+            "pyannote-community",
+            "pyannote-3.1",
+            "onnx",
+            "sortformer",
+            BACK_MENU_OPTION,
+        ]
     );
 }
 

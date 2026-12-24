@@ -1,5 +1,5 @@
 """
-Точка входа GUI приложения GigaAM v3 Transcriber (PyQt6).
+Точка входа GUI приложения GigaAM Transcriber (PyQt6).
 
 Порядок запуска важен: сначала выбирается и активируется нужная сборка PyTorch
 (CPU / CUDA 12.4 / CUDA 12.8), и только ПОСЛЕ этого импортируются модули,
@@ -60,6 +60,7 @@ from src.config import ASR_BACKEND, HF_TOKEN, ONNX_PROVIDER  # noqa: E402 — п
 # Одна реализация блокировки экземпляра, очереди «открыть файлы» и разбора argv
 # для лаунчера и окна (модуль без torch и без Qt на уровне импорта).
 from src.gui import single_instance as _single_instance  # noqa: E402
+from src.utils.user_settings import recognition_settings  # noqa: E402
 
 _argv_open_paths = _single_instance.argv_open_paths
 _qt_argv = _single_instance.qt_argv
@@ -185,25 +186,17 @@ def _is_onnx_available() -> bool:
 
 def _saved_asr_backend() -> str:
     """Прочитать backend без импорта Qt и torch-тяжёлой цепочки настроек."""
-    try:
-        payload = json.loads((_user_config_dir() / "user_settings.json").read_text(encoding="utf-8"))
-        backend = str(payload.get("asr_backend") or "").strip().lower() if isinstance(payload, dict) else ""
-        if backend in {"auto", "mlx", "onnx", "pytorch"}:
-            return backend
-    except (OSError, ValueError, TypeError):
-        pass
+    backend = recognition_settings(_user_config_dir()).get("asr_backend", "").strip().lower()
+    if backend in {"auto", "mlx", "onnx", "pytorch"}:
+        return backend
     return (ASR_BACKEND or "auto").strip().lower()
 
 
 def _saved_onnx_provider() -> str:
     """Прочитать ONNX provider до импорта Qt, torch и ONNX Runtime."""
-    try:
-        payload = json.loads((_user_config_dir() / "user_settings.json").read_text(encoding="utf-8"))
-        provider = str(payload.get("onnx_provider") or "").strip().lower() if isinstance(payload, dict) else ""
-        if provider in {"auto", "cpu", "cuda", "tensorrt", "coreml", "directml"}:
-            return provider
-    except (OSError, ValueError, TypeError):
-        pass
+    provider = recognition_settings(_user_config_dir()).get("onnx_provider", "").strip().lower()
+    if provider in {"auto", "cpu", "cuda", "tensorrt", "coreml", "directml"}:
+        return provider
     return (ONNX_PROVIDER or "auto").strip().lower()
 
 
@@ -227,11 +220,7 @@ def _installed_onnx_cuda_variant(provider: str, *, runtime_manager=None) -> str 
 
 def _boot_requires_torch() -> bool:
     from src.config import ASR_MODEL
-    try:
-        payload = json.loads((_user_config_dir() / "user_settings.json").read_text(encoding="utf-8"))
-        model = payload.get("asr_model", ASR_MODEL)
-    except (OSError, ValueError, AttributeError):
-        model = ASR_MODEL
+    model = recognition_settings(_user_config_dir()).get("asr_model", ASR_MODEL)
     if model == "tinyasr-en-ru-uk":
         return False
     backend = _saved_asr_backend()

@@ -19,7 +19,6 @@ import anyio  # noqa: E402
 from mcp.client.session import ClientSession  # noqa: E402
 from mcp.shared.memory import create_client_server_memory_streams  # noqa: E402
 
-from src.config import DIARIZATION_BACKEND  # noqa: E402
 from src.services.mcp_backend import BackendError, TranscribeOptions  # noqa: E402
 from src.services.mcp_server import build_server  # noqa: E402
 
@@ -36,12 +35,16 @@ class FakeBackend:
 
     def __init__(self):
         self.calls: list[tuple[str, dict]] = []
+        self.defaults = TranscribeOptions()
         self.transcribe_error: Exception | None = None
         self.summarize_error: Exception | None = None
         self.progress_events = [("downloading", None), ("transcription", 0.5), ("transcription", 1.0)]
         self.started = threading.Event()
         self.release = threading.Event()
         self.release.set()
+
+    def transcription_defaults(self):
+        return self.defaults
 
     async def transcribe(self, *, url=None, path=None, audio_base64=None, filename=None, opts: TranscribeOptions,
                          progress):
@@ -146,8 +149,8 @@ async def test_transcribe_schema_enumerates_formats_and_backends(session):
                           "diarize", "diarization_backend", "num_speakers", "audio_preprocessing", "asr_backend",
                           "onnx_provider"}
     assert props["format"]["enum"] == ["text", "json", "verbose", "diarized", "srt", "vtt"]
-    assert props["diarization_backend"]["enum"] == ["pyannote", "pyannote-community", "pyannote-3.1", "sortformer", "onnx"]
-    assert props["diarization_backend"]["default"] == DIARIZATION_BACKEND
+    choices = next(item["enum"] for item in props["diarization_backend"]["anyOf"] if "enum" in item)
+    assert choices == ["pyannote", "pyannote-community", "pyannote-3.1", "sortformer", "onnx"]
     assert props["format"]["default"] == "json"
     assert tools["summarize"].input_schema["properties"]["mode"]["enum"] == ["summary", "tasks", "terms", "custom"]
 
@@ -200,6 +203,22 @@ async def test_transcribe_resolves_model_alias_before_backend(session, backend):
     result = await session.call_tool("transcribe", {"path": "/tmp/a.wav", "model": "whisper-1"})
     assert not result.is_error
     assert backend.calls[0][1]["opts"].model == "v3_e2e_rnnt"
+
+
+async def test_running_session_follows_profile_unless_request_overrides_it(session, backend):
+    for model in (None, "whisper-1", "gigaam"):
+        backend.defaults = TranscribeOptions(model="v4_rnnt", asr_backend="onnx", onnx_provider="cpu",
+                                            diarization_backend="sortformer")
+        args = {"path": "/tmp/a.wav", **({"model": model} if model else {})}
+        assert not (await session.call_tool("transcribe", args)).is_error
+        assert backend.calls[-1][1]["opts"] == backend.defaults
+    backend.defaults = TranscribeOptions(model="tinyasr-en-ru-uk", language="uk")
+    assert not (await session.call_tool("transcribe", {"path": "/tmp/a.wav"})).is_error
+    assert backend.calls[-1][1]["opts"].language == "uk"
+    args = {"path": "/tmp/a.wav", "model": "v3_e2e_rnnt", "asr_backend": "pytorch", "diarization_backend": "onnx"}
+    assert not (await session.call_tool("transcribe", args)).is_error
+    opts = backend.calls[-1][1]["opts"]
+    assert (opts.model, opts.asr_backend, opts.language, opts.diarization_backend) == ("v3_e2e_rnnt", "pytorch", None, "onnx")
 
 
 async def test_transcribe_unknown_model_is_model_not_found(session, backend):

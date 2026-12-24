@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.updates
 
+import dev.dubr1k.gigaam.R
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -100,11 +101,28 @@ class ReleaseTest {
     @Test fun installationRequiresMatchingIdSigningKeyAndBuild() {
         val current = PackageIdentity("dev.dubr1k.gigaam", 3080000, setOf("a"))
         val candidate = current.copy(build = 3080100)
-        assertTrue(current.accepts(candidate, 3080100))
-        assertFalse(current.accepts(candidate.copy(signers = setOf("b")), 3080100))
-        assertFalse(current.accepts(candidate.copy(id = "dev.other"), 3080100))
-        assertFalse(current.accepts(candidate, 3080200))
-        assertFalse(current.accepts(current, 3080000))
-        assertFalse(current.copy(signers = emptySet()).accepts(candidate.copy(signers = emptySet()), 3080100))
+        current.verify(candidate, 3080100)
+        fun rejected(next: PackageIdentity, expected: Long = 3080100) =
+            assertThrows(UpdateFailure::class.java) { current.verify(next, expected) }.reason
+        assertEquals(R.string.updates_wrong_signer, rejected(candidate.copy(signers = setOf("b"))))
+        assertEquals(R.string.updates_wrong_package, rejected(candidate.copy(id = "dev.other")))
+        assertEquals(R.string.updates_wrong_build, rejected(candidate, 3080200))
+        assertEquals(R.string.updates_wrong_build, rejected(current, 3080000))
+        assertEquals(R.string.updates_invalid, rejected(candidate.copy(signers = emptySet())))
+    }
+
+    @Test fun cancellationRemovesPartialDownload() {
+        val next = requireNotNull(read(catalog(listOf("arm64-v8a"))))
+        val root = java.nio.file.Files.createTempDirectory("cancel").toFile()
+        try {
+            assertThrows(kotlinx.coroutines.CancellationException::class.java) {
+                next.save(ByteArrayInputStream(data), File(root, "update.apk")) {
+                    throw kotlinx.coroutines.CancellationException()
+                }
+            }
+            assertTrue(root.listFiles()!!.isEmpty())
+        } finally {
+            root.deleteRecursively()
+        }
     }
 }

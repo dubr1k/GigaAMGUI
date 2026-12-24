@@ -77,23 +77,23 @@ def resolve_model(model: str | None) -> str:
     return name
 
 
-def model_object(model_id: str) -> dict[str, Any]:
-    aliases = sorted(alias for alias, target in MODEL_ALIASES.items() if target == model_id)
+def model_object(model_id: str, *, default_model: str = DEFAULT_MODEL) -> dict[str, Any]:
+    aliases = sorted(MODEL_ALIASES) if model_id == default_model else []
     return {
         "id": model_id,
         "object": "model",
         "created": 0,
         "owned_by": "gigaam",
         "description": ASR_MODELS[model_id],
-        "default": model_id == DEFAULT_MODEL,
+        "default": model_id == default_model,
         "aliases": aliases,
     }
 
 
-def models_payload(model_loader) -> dict[str, Any]:
+def models_payload(model_loader, *, default_model: str = DEFAULT_MODEL) -> dict[str, Any]:
     return {
         "object": "list",
-        "data": [model_object(m) for m in ASR_MODELS],
+        "data": [model_object(m, default_model=default_model) for m in ASR_MODELS],
         "gigaam": {
             "backends": transcription_service.available_asr_backends(),
             "onnx_providers": list(transcription_service.ONNX_PROVIDERS),

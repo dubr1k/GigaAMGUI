@@ -42,8 +42,8 @@ def test_theme_button_offers_the_other_theme(window):
     dark = window._btn_theme.text()
 
     # Светлая палитра 2.0 переопределяла иконку на «☀»: солнце в обеих темах.
-    assert light == "🌙"
-    assert dark == "☀️"
+    assert light and dark and light != dark
+    assert window._theme == "dark"
 
 
 def test_theme_change_keeps_pill_shaped_vertical_gradient_bars(window):

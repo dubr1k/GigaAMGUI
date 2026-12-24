@@ -8,6 +8,7 @@ import UniformTypeIdentifiers
 /// Persistence.swift). Members used across those files are internal.
 final class AppController: NSObject, NSApplicationDelegate {
     let defaults: UserDefaults
+    var recognitionProfile: RecognitionProfile?
     lazy var offlineModelsAvailable = (try? PythonRuntime.resolve())?.environment["HF_HUB_OFFLINE"] == "1"
     var window: NSWindow!
     private var shellStack: NSStackView?
@@ -206,6 +207,14 @@ final class AppController: NSObject, NSApplicationDelegate {
         // «Анимации» was a switch nothing read; the one animation (the search field)
         // follows the system's Reduce Motion setting.
         defaults.removeObject(forKey: "settings.animations")
+        do {
+            let profile = try RecognitionProfile.standard()
+            recognitionProfile = profile
+            let customDirectory = ProcessInfo.processInfo.environment["GIGAAM_CONFIG_DIR"] ?? ""
+            try profile.restore(defaults, migrate: customDirectory.isEmpty)
+        } catch {
+            NSLog("GigaAMLiquid: cannot read recognition settings: %@", error.localizedDescription)
+        }
         cleanupDownloadedMedia()
         loadLLMToolsCache()
         // The palette is baked into the views when they are built; with «Системная»

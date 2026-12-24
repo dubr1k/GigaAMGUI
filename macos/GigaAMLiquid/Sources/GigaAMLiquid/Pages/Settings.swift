@@ -127,7 +127,7 @@ extension AppController {
         case "Пути":
             body.addArrangedSubview(wrappedLabel("Хранение результатов и визуальные эффекты приложения.", size: 13, color: Palette.body))
             body.addArrangedSubview(divider())
-            body.addArrangedSubview(settingsField("Папка результатов", control: editableText(outputPathText, key: "output.path", placeholder: "Рядом с исходным файлом")))
+            body.addArrangedSubview(settingsField("Папка результатов", control: editablePath(outputPathText, key: "output.path", placeholder: "Рядом с исходным файлом")))
             body.addArrangedSubview(toggleRow("Liquid Glass", key: "settings.liquidGlass", defaultValue: true))
         case "Обновления":
             buildUpdates(into: body)

@@ -207,7 +207,7 @@ def generate_markdown(utterances: list, filename: str, time_formatter) -> str:
     lines = [
         f"# Транскрипция: {filename}",
         "",
-        "*Создано с помощью GigaAM v3 Transcriber*",
+        "*Создано с помощью GigaAM Transcriber*",
         "",
         "---",
         "",

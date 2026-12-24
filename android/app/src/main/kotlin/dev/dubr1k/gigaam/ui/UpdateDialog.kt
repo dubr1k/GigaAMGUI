@@ -1,11 +1,14 @@
 package dev.dubr1k.gigaam.ui
 
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -17,13 +20,31 @@ import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.updates.AppUpdates
 
 @Composable
-internal fun UpdateDialog(updates: AppUpdates, busy: Boolean) {
+internal fun UpdateDialog(updates: AppUpdates, busy: Boolean, resumed: Boolean) {
+    var requested by rememberSaveable { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        requested?.let(updates::permissionReturned)
+        requested = null
+    }
+    val visible by updates.visible.collectAsStateWithLifecycle()
+    if (!visible) return
+
+    val context = LocalContext.current
     val state by updates.state.collectAsStateWithLifecycle()
+    LaunchedEffect(resumed, state.step) {
+        if (resumed) updates.awaitRestoredResult()
+    }
+    LaunchedEffect(resumed, busy, state.step, state.confirmation) {
+        if (resumed) updates.proceed(busy, permission = { intent ->
+            requested = state.release?.sha256
+            permission.launch(intent)
+        }, confirm = { context.startActivity(it) })
+    }
     val prefs = updates.settings
     var automatic by remember { mutableStateOf(prefs.automatic) }
     var download by remember { mutableStateOf(prefs.download) }
     val release = state.release
-    val close = { updates.visible.value = false }
+    val close = { if (!state.running) updates.visible.value = false }
     AlertDialog(
         onDismissRequest = close,
         title = { Text(stringResource(R.string.updates_title)) },
@@ -45,11 +66,11 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean) {
                 }
                 HorizontalDivider()
                 if (release != null) {
-                    val size = Formatter.formatFileSize(LocalContext.current, release.size)
+                    val size = Formatter.formatFileSize(context, release.size)
                     Text(stringResource(R.string.updates_found, release.version, size),
                         style = MaterialTheme.typography.titleMedium)
                 }
-                state.message?.let { Text(stringResource(it)) }
+                state.message?.takeUnless { it == R.string.updates_busy && !busy }?.let { Text(stringResource(it)) }
                 if (state.running) {
                     val done = state.downloaded
                     if (done == null || release == null) {
@@ -60,7 +81,7 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean) {
                     }
                 }
                 if (release != null && !state.running) {
-                    if (busy) Text(stringResource(R.string.updates_busy))
+                    if (busy && state.message != R.string.updates_busy) Text(stringResource(R.string.updates_busy))
                     TextButton(onClick = updates::skip) { Text(stringResource(R.string.updates_skip)) }
                     TextButton(onClick = { updates.checkNow(false) }) { Text(stringResource(R.string.updates_check)) }
                     if (release.notes.isNotBlank()) Text(release.notes)
@@ -69,12 +90,15 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean) {
         },
         confirmButton = {
             when {
-                state.running -> TextButton(onClick = updates::cancel) { Text(stringResource(R.string.action_cancel)) }
-                state.ready -> Button(onClick = updates::install, enabled = !busy) { Text(stringResource(R.string.updates_install)) }
-                release != null -> Button(onClick = updates::download) { Text(stringResource(R.string.updates_download)) }
+                state.running -> if (state.canCancel) {
+                    TextButton(onClick = updates::cancel) { Text(stringResource(R.string.action_cancel)) }
+                }
+                release != null -> Button(onClick = updates::update, enabled = !busy) { Text(stringResource(R.string.updates_update)) }
                 else -> Button(onClick = { updates.checkNow(false) }) { Text(stringResource(R.string.updates_check)) }
             }
         },
-        dismissButton = { TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) } },
+        dismissButton = {
+            if (!state.running) TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
+        },
     )
 }

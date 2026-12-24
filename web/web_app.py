@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-GigaAM v3 Transcriber - Web GUI
+GigaAM Transcriber - Web GUI
 Веб-интерфейс с авторизацией, полностью дублирующий функционал desktop GUI.
 
 Здесь только сборка приложения: lifespan (модель, семафоры, ключи /mcp,
@@ -61,7 +61,7 @@ if HF_TOKEN and HF_TOKEN.startswith("hf_"):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print("=" * 60)
-    print("GigaAM v3 Transcriber - Web GUI")
+    print("GigaAM Transcriber - Web GUI")
     print("=" * 60)
 
     # Ключи /mcp; при первом старте создаётся и печатается (один раз) первый ключ
@@ -74,7 +74,7 @@ async def lifespan(app: FastAPI):
         print("ВНИМАНИЕ: HF_TOKEN не настроен!")
         print("Диаризация будет недоступна без HF_TOKEN.")
 
-    print("Загрузка модели GigaAM-v3...")
+    print("Загрузка модели распознавания...")
     state.model_loader = state.loader_factory()
     success = state.model_loader.load_model(logger=print)
     if not success:
@@ -115,7 +115,7 @@ def _mcp_backend() -> LocalBackend:
 # ==================== ПРИЛОЖЕНИЕ ====================
 
 app = FastAPI(
-    title="GigaAM v3 Transcriber - Web GUI",
+    title="GigaAM Transcriber - Web GUI",
     description="## Models and licenses\n\n" + license_notice(),
     version=__version__,
     lifespan=lifespan,

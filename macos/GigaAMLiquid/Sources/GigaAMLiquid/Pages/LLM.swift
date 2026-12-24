@@ -344,12 +344,9 @@ extension AppController {
         let version = label("", size: 12, color: Palette.muted)
         version.widthAnchor.constraint(equalToConstant: 64).isActive = true
         version.lineBreakMode = .byTruncatingTail
-        let path = editableText(defaults.string(forKey: "llm.\(tool.prefix)Path") ?? "", key: "llm.\(tool.prefix)Path", placeholder: tool.binary)
+        let path = editablePath(defaults.string(forKey: "llm.\(tool.prefix)Path") ?? "", key: "llm.\(tool.prefix)Path", placeholder: tool.binary)
         path.font = NSFont.systemFont(ofSize: 12)
-        path.lineBreakMode = .byTruncatingMiddle
         path.heightAnchor.constraint(equalToConstant: 30).isActive = true
-        path.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let browse = button("Обзор…", action: #selector(browseLLMTool(_:)), height: 30)
         browse.identifier = NSUserInterfaceItemIdentifier("llm.browse.\(tool.name)")
         browse.setContentCompressionResistancePriority(.required, for: .horizontal)

@@ -134,14 +134,14 @@ extension AppController {
             compactField("Символов", control: popup(SettingsSchema.subtitleCharacters, key: "live.characters"))
         ], spacing: 8))
         parametersBody.addArrangedSubview(toggleRow("Разбивать по предложениям", key: "live.sentences", defaultValue: true))
-        let folder = editableText(liveSessionRootText, key: "live.sessionRoot", placeholder: "Папка сессий")
+        let folder = editablePath(liveSessionRootText, key: "live.sessionRoot", placeholder: "Папка сессий")
         folder.font = NSFont.systemFont(ofSize: 12)
-        folder.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        folder.setAccessibilityLabel(L10n.text("Папка сессий"))
         liveRootField = folder
         let chooseRoot = button("Выбрать", action: #selector(chooseLiveSessionRoot(_:)), height: 28)
         chooseRoot.identifier = NSUserInterfaceItemIdentifier("live.chooseRoot")
         chooseRoot.widthAnchor.constraint(equalToConstant: 76).isActive = true
-        parametersBody.addArrangedSubview(compactField("Папка сессий", control: horizontal([folder, chooseRoot], spacing: 6)))
+        parametersBody.addArrangedSubview(compactField("Папка сессий", control: fillRow([folder, chooseRoot], spacing: 6)))
 
         let parametersPanel = NSStackView(views: [source, parameters])
         parametersPanel.orientation = .horizontal
@@ -159,6 +159,9 @@ extension AppController {
         liveSourceCard = source
         liveParametersCard = parameters
         liveParametersCardWidthConstraint = paramsWidth
+        // Constraints for an earlier Live page can still be active while it is offscreen.
+        liveSourceWidthEqualConstraint = nil
+        liveParametersFullWidthConstraint = nil
         content.addArrangedSubview(parametersPanel)
         liveParametersWidthConstraint = content.constraints.first {
             ($0.firstItem === parametersPanel || $0.secondItem === parametersPanel) && $0.firstAttribute == .width
@@ -233,24 +236,18 @@ extension AppController {
 
         let stackVertically = windowSize.width < 960
         panel.orientation = stackVertically ? .vertical : .horizontal
-        liveParametersCardWidthConstraint?.isActive = !stackVertically
         if stackVertically {
-            if let source = liveSourceCard, let parameters = liveParametersCard,
-               source.superview === panel, parameters.superview === panel {
-                if liveSourceWidthEqualConstraint?.isActive != true {
-                    let equal = source.widthAnchor.constraint(equalTo: panel.widthAnchor)
-                    equal.isActive = true
-                    liveSourceWidthEqualConstraint = equal
-                }
-                if liveParametersFullWidthConstraint?.isActive != true {
-                    let equal = parameters.widthAnchor.constraint(equalTo: panel.widthAnchor)
-                    equal.isActive = true
-                    liveParametersFullWidthConstraint = equal
-                }
+            liveParametersCardWidthConstraint?.isActive = false
+            if liveSourceWidthEqualConstraint == nil {
+                liveSourceWidthEqualConstraint = liveSourceCard?.widthAnchor.constraint(equalTo: panel.widthAnchor)
+                liveParametersFullWidthConstraint = liveParametersCard?.widthAnchor.constraint(equalTo: panel.widthAnchor)
             }
+            liveSourceWidthEqualConstraint?.isActive = true
+            liveParametersFullWidthConstraint?.isActive = true
         } else {
             liveSourceWidthEqualConstraint?.isActive = false
             liveParametersFullWidthConstraint?.isActive = false
+            liveParametersCardWidthConstraint?.isActive = true
         }
         liveLevelView?.isHidden = windowSize.width < 740
     }
@@ -398,17 +395,19 @@ extension AppController {
 
     func refreshLiveFolderLabel() {
         func short(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
+        let root = liveSessionRoot
         let text: String
         if let directory = liveSessionDir {
             text = L10n.text(liveJob == nil ? "Сохранено в " : "Запись в ") + short(directory)
-        } else if let root = liveSessionRoot {
+        } else if let root {
             text = L10n.text("Сохраняется в ") + short(root)
         } else {
             text = L10n.text("Укажите абсолютный путь к папке сессий.")
         }
         liveFolderLabel?.stringValue = text
+        liveRootField?.toolTip = root?.path ?? liveRootField?.stringValue
         let hint = L10n.text("Каждая запись сохраняется в свою папку ГГГГ-ММ-ДД_ЧЧ-ММ-СС: транскрипт, субтитры и аудио.")
-        liveFolderLabel?.toolTip = [(liveSessionDir ?? liveSessionRoot)?.path, hint].compactMap { $0 }.joined(separator: "\n")
+        liveFolderLabel?.toolTip = [(liveSessionDir ?? root)?.path, hint].compactMap { $0 }.joined(separator: "\n")
     }
 
     @objc private func revealLiveSession(_ sender: Any?) {

@@ -30,7 +30,8 @@ pub(crate) const ONNX_PROVIDERS: [&str; 6] =
 
 pub(crate) const AUDIO_MODES: [&str; 4] = ["auto", "off", "light", "denoise"];
 
-pub(crate) const DIARIZATION_BACKENDS: [&str; 3] = ["pyannote-community", "onnx", "sortformer"];
+pub(crate) const DIARIZATION_BACKENDS: [&str; 4] =
+    ["pyannote-community", "pyannote-3.1", "onnx", "sortformer"];
 
 pub(crate) const DEFAULT_DIARIZATION_BACKEND: &str =
     if cfg!(all(target_os = "macos", target_arch = "x86_64")) {

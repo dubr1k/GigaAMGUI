@@ -390,7 +390,7 @@ def build_stylesheet(
                 subcontrol-position: right center;
                 right: {px(4)}px;
             }}
-            QTabWidget#result_tabs::tab-bar {{
+            QTabWidget#result_tabs::tab-bar, QTabWidget#settings_category_tabs::tab-bar {{
                 alignment: left;
             }}
             QTabWidget#result_tabs QTabBar::tab, QTabWidget#settings_category_tabs QTabBar::tab {{
@@ -427,7 +427,10 @@ def build_stylesheet(
                 color: {c["text"]}; font-size: {pt_css(10)}pt;
             }}
             QComboBox:focus, QDoubleSpinBox:focus {{ border: 1px solid {c["accent"]}; }}
-            QComboBox::drop-down {{ border: none; width: {px(22)}px; }}
+            QComboBox:disabled {{ background-color: {c["input_dis"]}; color: {c["text_mute2"]}; }}
+            QTabWidget#settings_category_tabs QComboBox, QTabWidget#settings_category_tabs QSpinBox {{
+                padding: {px(6)}px {px(8)}px;
+            }}
             QComboBox QAbstractItemView {{
                 background-color: {c["bg_card"]}; color: {c["text"]}; border: 1px solid {c["border"]};
                 selection-background-color: {c["accent"]}; selection-color: #ffffff;
@@ -474,7 +477,7 @@ def build_stylesheet(
                 border-bottom: 1px solid {c["border"]}; padding: {px(6)}px {px(8)}px; font-weight: bold;
             }}
             QTableCornerButton::section {{ background-color: {c["bg_card"]}; border: none; }}
-            QTabWidget#result_tabs::pane, QTabWidget#settings_category_tabs::pane {{
+            QTabWidget#result_tabs::pane {{
                 border: 1px solid {c["border"]}; border-radius: {px(6)}px; background-color: {c["bg_card"]};
             }}
             QSlider::groove:horizontal {{ height: {px(6)}px; background: {c["progress_bg"]}; border-radius: {px(3)}px; }}

@@ -1,4 +1,4 @@
-// ===== GigaAM v3 Web GUI =====
+// ===== GigaAM Web GUI =====
 
 const API = '/api';
 let authToken = null;
@@ -30,7 +30,7 @@ const I18N = {
         modelReload: 'Обновить список',
         modelFolder: 'Папку на хосте задаёт администратор. В Docker модели хранятся в /data/models.',
         cancelModelDownload: 'Отменить',
-        title: 'GigaAM v3: Транскрибация',
+        title: 'GigaAM: Транскрибация',
         logout: 'Выйти',
         process: 'Обработка',
         llm: 'LLM',
@@ -53,11 +53,11 @@ const I18N = {
         dropFiles: 'Перетащите файлы сюда',
         cardFiles: '1. Выбор файлов',
         cardAsr: '2. Модель распознавания',
-        asrBackend: 'Backend:',
+        asrBackend: 'Движок:',
         asrModel: 'Модель:',
         asrLanguage: 'Язык речи (TinyASR)',
-        onnxProvider: 'ONNX provider:',
-        asrHint: 'Выбор применяется только к новым задачам; все бэкенды остаются доступны.',
+        onnxProvider: 'Провайдер ONNX:',
+        asrHint: 'Выбор применяется только к новым задачам.',
         cardDiarization: '3. Диаризация спикеров',
         enableDiarization: 'Включить диаризацию спикеров',
         diarizationBackend: 'Движок:',
@@ -139,7 +139,7 @@ const I18N = {
         modelReload: 'Refresh list',
         modelFolder: 'The administrator chooses the host folder. Docker stores the models in /data/models.',
         cancelModelDownload: 'Cancel',
-        title: 'GigaAM v3: Transcription',
+        title: 'GigaAM: Transcription',
         logout: 'Logout',
         process: 'Process',
         llm: 'LLM',
@@ -166,7 +166,7 @@ const I18N = {
         asrModel: 'Model:',
         asrLanguage: 'Speech language (TinyASR)',
         onnxProvider: 'ONNX provider:',
-        asrHint: 'The selection applies only to new tasks; every backend remains available.',
+        asrHint: 'The selection applies only to new tasks.',
         cardDiarization: '3. Speaker diarization',
         enableDiarization: 'Enable speaker diarization',
         diarizationBackend: 'Backend:',

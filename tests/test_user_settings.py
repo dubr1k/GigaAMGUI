@@ -1,6 +1,23 @@
 """Тесты пользовательских настроек (Phase 4.1)."""
 
+import json
+
 from src.utils.user_settings import UserSettings
+
+
+def test_model_choice_survives_another_open_clients_unrelated_save(tmp_path):
+    main = tmp_path / "user_settings.json"
+    (tmp_path / "tui_settings.json").write_text('{"model":"v4_rnnt","backend":"onnx","llm_api_key":"private"}')
+    settings = UserSettings(main)
+    assert settings.get_value("asr_model") == "v4_rnnt"
+    assert settings.get_value("asr_backend") == "onnx"
+    assert "llm_api_key" not in settings.settings
+    main.write_text('{"asr_model":"multilingual_ctc"}')
+    settings.set_value("theme", "dark")
+    settings.set_value("asr_model", "v4_rnnt")
+    assert json.loads(main.read_text())["asr_model"] == "multilingual_ctc"
+    settings.set_value("asr_model", "tinyasr-en-ru-uk")
+    assert UserSettings(main).get_value("asr_model") == "tinyasr-en-ru-uk"
 
 
 def test_output_dir_roundtrip(tmp_path):

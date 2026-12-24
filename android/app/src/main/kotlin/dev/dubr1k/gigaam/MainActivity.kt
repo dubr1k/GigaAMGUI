@@ -151,16 +151,13 @@ class MainActivity : ComponentActivity() {
                     val lifecycleState by lifecycle.currentStateFlow.collectAsStateWithLifecycle()
                     val resumed = lifecycleState == androidx.lifecycle.Lifecycle.State.RESUMED
                     val updates = giga.updates
-                    val showUpdates by updates.visible.collectAsStateWithLifecycle()
                     val updateBusy = !ready || active != null || recovery != null ||
                         recording !is RecordingState.Idle || models is ModelsState.Downloading ||
                         transcriptionViewModel.running || cancelling
                     LaunchedEffect(resumed, updateBusy) {
                         if (resumed && !updateBusy) updates.checkNow(background = true)
                     }
-                    if (showUpdates) {
-                        dev.dubr1k.gigaam.ui.UpdateDialog(updates, updateBusy)
-                    }
+                    dev.dubr1k.gigaam.ui.UpdateDialog(updates, updateBusy, resumed && ready)
                     var requestingNotice by remember { mutableStateOf(false) }
                     val notices = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
                         requestingNotice = false

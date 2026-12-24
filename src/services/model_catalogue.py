@@ -51,20 +51,20 @@ def catalogue(apple: bool):
             if model == "multilingual_large_ctc" and not int8:
                 files += (model + suffix + ".data",)
             size = sizes[model][int8]
-        title = ASR_MODELS[model].removesuffix(" (current)")
+        title = ASR_MODELS[model]
         yield Model(f"onnx:{model}", f"{title} · ONNX {precision}", size, files, repo)
 
     if apple:
         for model, size in (("v3_e2e_rnnt", 890), ("v4_rnnt", 476), ("multilingual_v2_rnnt", 1559)):
             repo = ZAPFORMER_MLX[model][1] if model in ZAPFORMER_MLX else "aystream/GigaAM-v3-e2e-rnnt-mlx"
             revision = MULTILINGUAL_REVISION if model == "multilingual_v2_rnnt" else None
-            title = ASR_MODELS[model].removesuffix(" (current)")
+            title = ASR_MODELS[model]
             yield Model(f"mlx:{model}", f"{title} · MLX", size, MULTILINGUAL_FILES, repo, revision)
 
     if not ONNX_ONLY_BUILD:
         for model, size in (("v3_e2e_rnnt", 449), ("multilingual_ctc", 883), ("multilingual_large_ctc", 2342),
                             ("v4_rnnt", 492), ("multilingual_v2_rnnt", 1581)):
-            title = ASR_MODELS[model].removesuffix(" (current)")
+            title = ASR_MODELS[model]
             if model in TRANSFORMERS_ASR_MODELS:
                 repo, revision = TRANSFORMERS_ASR_MODELS[model]
                 yield Model(f"pytorch:{model}", f"{title} · PyTorch", size, TRANSFORMERS_ASR_FILES, repo, revision)

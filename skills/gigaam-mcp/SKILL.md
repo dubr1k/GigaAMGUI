@@ -24,8 +24,8 @@ The `gigaam` MCP server runs GigaAM speech recognition either on this machine (s
 | `url` | — | http(s) file or a page yt-dlp understands; the server downloads it. Use for anything remote. |
 | `path` | — | File on the **server's** filesystem. Only with a local (stdio) server, or when the operator set `GIGAAM_MCP_ALLOW_PATHS=1`; remote servers answer `[paths_not_allowed]`. |
 | `audio_base64`, `filename` | — | Inline file for short clips only; must fit `server_status().limits.max_inline_mb` (25 MB default). `filename` needs a media extension. |
-| `model` | `v3_e2e_rnnt` | `v4_rnnt` selects GigaAM v4 (Russian and English). See `list_models` for the connected server’s supported IDs and aliases. |
-| `language` | `ru` | Language hint echoed into the result. Recognition languages depend on the selected model. |
+| `model` | `gigaam` | Omit for the selected model (`default: true` in `list_models`). Local stdio reads the saved desktop/TUI settings for each request. An explicit ID such as `v4_rnnt` overrides them for one request. |
+| `language` | saved TinyASR language or `auto` | TinyASR accepts `auto`, `ru`, `en`, `uk`. Other models accept a language hint. |
 | `format` | `json` | `text` / `json` (same object: text + duration + usage), `verbose` (`segments`, `words` with `word_timestamps=true`), `diarized` (`segments` with `speaker` A/B/…), `srt` / `vtt` (`subtitles` string). |
 | `word_timestamps` | `false` | Include words in `verbose` when the selected backend returns them. With v4 on ONNX, use segment timestamps. |
 | `diarize` | `false` | Speaker labels; implied by `format="diarized"`. |

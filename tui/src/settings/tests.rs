@@ -44,6 +44,19 @@ fn community_diarization_survives_settings_roundtrip() {
 }
 
 #[test]
+fn explicit_desktop_pyannote_version_is_not_replaced_by_community() {
+    let directory = isolated_config_dir();
+    fs::write(
+        directory.join("user_settings.json"),
+        r#"{"diarization_backend":"pyannote-3.1"}"#,
+    )
+    .unwrap();
+    let mut app = crate::test_support::ready_app();
+    apply_settings(&mut app, load_settings(), None);
+    assert_eq!(app.diarization_backend, "pyannote-3.1");
+}
+
+#[test]
 fn legacy_pyannote_setting_restores_as_community() {
     let directory = isolated_config_dir();
     let main = directory.join("user_settings.json");

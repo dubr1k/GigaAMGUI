@@ -16,8 +16,8 @@ android {
         applicationId = "dev.dubr1k.gigaam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3080202
-        versionName = "3.8.2"
+        versionCode = 3080300
+        versionName = "3.8.3"
     }
 
     splits {

@@ -45,6 +45,7 @@ def test_live_device_combos_are_usable(window):
 
 def test_live_captions_are_not_truncated(window):
     widgets = [
+        window.btn_live_start,
         window.cb_live_mic_audio,
         window.cb_live_system_audio,
         window.cb_live_export_txt_timecodes,

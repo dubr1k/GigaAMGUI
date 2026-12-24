@@ -120,7 +120,7 @@ class AppLogger:
     def log_session_start(self):
         """Логирует начало сессии"""
         self.logger.info("=" * 60)
-        self.logger.info("GigaAM v3 Transcriber - Запуск приложения")
+        self.logger.info("GigaAM Transcriber - Запуск приложения")
         self.logger.info(f"Сессия: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}")
         self.logger.info(f"Логи сохраняются в: {self.session_dir}")
         self.logger.info("=" * 60)

@@ -127,8 +127,9 @@ class LocalBackend:
                  media_downloader, loader_factory, logger, http_mode: bool, allow_paths: bool,
                  path_root: Path | None, max_file_size: int, max_inline_bytes: int,
                  hf_token: str | None = HF_TOKEN, llm_config_dir: Path | None = None,
-                 max_concurrent: int | None = None):
+                 max_concurrent: int | None = None, recognition_profile=None):
         self.model_loader = model_loader
+        self._recognition_profile = recognition_profile
         self.stats_manager = stats_manager
         self.semaphore = semaphore
         self.upload_dir = Path(upload_dir)
@@ -315,8 +316,22 @@ class LocalBackend:
 
     # ---------- introspection ----------
 
+    def transcription_defaults(self) -> TranscribeOptions:
+        # Встроенный /mcp у REST и Web сохраняет их собственные умолчания.
+        if self._recognition_profile is None:
+            return TranscribeOptions()
+        loader, diarization = self._recognition_profile()
+        return TranscribeOptions(
+            model=loader.requested_model, asr_backend=loader.requested_backend,
+            onnx_provider=loader.requested_provider, language=loader.requested_language,
+            diarization_backend=diarization,
+        )
+
     def models(self) -> dict[str, Any]:
-        return models_payload(self.model_loader)
+        if self._recognition_profile is None:
+            return models_payload(self.model_loader)
+        loader, _ = self._recognition_profile()
+        return models_payload(loader, default_model=loader.requested_model)
 
     def llm_providers(self) -> dict[str, Any]:
         settings = llm_settings.resolve(config_dir=self.llm_config_dir)
@@ -342,7 +357,9 @@ class LocalBackend:
         return {
             "version": __version__,
             "runtime": health_service.runtime_info(_platform, _machine),
-            "asr": health_service.asr_health(self.model_loader),
+            "asr": health_service.asr_health(
+                self._recognition_profile()[0] if self._recognition_profile else self.model_loader
+            ),
             "busy": {"active": self.active_jobs(), "max": self.max_concurrent},
             "limits": {
                 "max_file_mb": self.max_file_size / _MiB,

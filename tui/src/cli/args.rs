@@ -107,7 +107,7 @@ transcribe options (defaults come from the saved settings):
   --formats LIST               comma-separated: txt,txt_timecodes,srt,vtt,md,txt_diarize,txt_diarize_timecodes
   --diarize                    enable speaker diarization
   --speakers N|auto            fixed speaker count or automatic detection
-  --diarization-backend NAME   pyannote-community|onnx|sortformer (pyannote is a legacy alias)
+  --diarization-backend NAME   pyannote-community|pyannote-3.1|onnx|sortformer (pyannote is a legacy alias)
   --backend NAME               auto|pytorch|mlx|onnx (mlx: macOS only)
   --language CODE              TinyASR: auto|ru|en|uk
   --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk

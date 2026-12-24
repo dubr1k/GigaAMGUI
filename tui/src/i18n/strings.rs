@@ -962,8 +962,8 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ),
     (
         "usage.diarization-backend",
-        "Использование: /diarization-backend pyannote-community|onnx|sortformer",
-        "Usage: /diarization-backend pyannote-community|onnx|sortformer",
+        "Использование: /diarization-backend pyannote-community|pyannote-3.1|onnx|sortformer",
+        "Usage: /diarization-backend pyannote-community|pyannote-3.1|onnx|sortformer",
     ),
     (
         "usage.speakers",

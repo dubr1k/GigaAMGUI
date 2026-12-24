@@ -94,13 +94,13 @@ class MaintenanceMixin:
 
     def _start_update_service(self):
         self._update_timer.start(3600_000)
-        self.settings_categories.currentRowChanged.connect(self._load_visible_library)
+        self.settings_categories.currentChanged.connect(self._load_visible_library)
         self.tabs.currentChanged.connect(self._load_visible_library)
         self._load_visible_library()
         self._run_update("update_status")
 
     def _load_visible_library(self):
-        if self.tabs.currentWidget() is self._tab_pages["settings"] and self.settings_categories.currentRow() == 1:
+        if self.tabs.currentWidget() is self._tab_pages["settings"] and self.settings_categories.currentIndex() == 1:
             self._refresh_library()
 
     def _check_automatically(self):
@@ -113,8 +113,8 @@ class MaintenanceMixin:
     def _show_maintenance(self, models=False):
         if models:
             self._show_tab("settings")
-            self.settings_categories.setCurrentRow(1)
-            self.settings_stack.currentWidget().ensureWidgetVisible(self.library_box)
+            self.settings_categories.setCurrentIndex(1)
+            self.settings_categories.currentWidget().ensureWidgetVisible(self.library_box)
             self._refresh_library()
         else:
             self._go_to_updates()
@@ -194,8 +194,8 @@ class MaintenanceMixin:
 
     def _go_to_updates(self):
         self._show_tab("settings")
-        self.settings_categories.setCurrentRow(0)
-        self.settings_stack.currentWidget().ensureWidgetVisible(self.update_box)
+        self.settings_categories.setCurrentIndex(0)
+        self.settings_categories.currentWidget().ensureWidgetVisible(self.update_box)
 
     def _update_error(self, message):
         self._update_error_text = message

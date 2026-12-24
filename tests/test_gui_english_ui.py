@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (  # noqa: E402
     QLabel,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPlainTextEdit,
     QSpinBox,
     QTableWidget,
@@ -106,6 +107,23 @@ def test_switching_to_english_leaves_no_russian_text(window):
     leftovers = _russian_leftovers([window, window._llm_settings_dialog, window.live_overlay])
 
     assert leftovers == [], "\n".join(leftovers)
+
+
+def test_window_header_and_about_keep_product_name_across_languages(window, monkeypatch):
+    from html import escape
+
+    from src import __version__
+
+    messages = []
+    monkeypatch.setattr(QMessageBox, "about", lambda parent, title, text: messages.append(text))
+    name = os.environ.get("APP_TITLE")
+    if name in (None, "", "GigaAM v3 Transcriber"):
+        name = "GigaAM Transcriber"
+    for version_label in ("Версия", "Version"):
+        assert window.windowTitle() == window._title_label.text() == name
+        window._act_about.trigger()
+        assert messages[-1].startswith(f"<b>{escape(name)}</b><br>{version_label} {__version__}")
+        window._btn_lang.click()
 
 
 def test_live_overlay_follows_the_window_language(window):

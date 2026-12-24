@@ -261,7 +261,7 @@ class LiveDisplayMixin:
         """Вкладка Live."""
         if not hasattr(self, "grp_live_source"):
             return
-        self.grp_live_source.setTitle("1. Захват в реальном времени" if is_ru else "1. Live capture")
+        self.grp_live_source.setTitle("1. Захват звука" if is_ru else "1. Live capture")
         self.grp_live_output.setTitle("2. Папка сессий" if is_ru else "2. Session folder")
         self.grp_live_exports.setTitle("3. Форматы вывода" if is_ru else "3. Output formats")
         self.lbl_live_source.setText("Источник:" if is_ru else "Source:")
@@ -287,7 +287,7 @@ class LiveDisplayMixin:
         self.lbl_live_subtitle_max_lines.setText("Строк:" if is_ru else "Lines:")
         self.lbl_live_subtitle_max_width.setText("Символов:" if is_ru else "Characters:")
         self.btn_live_pause.setText("Пауза" if is_ru else "Pause")
-        self.btn_live_stop.setText("Остановить" if is_ru else "Stop")
+        self.btn_live_stop.setText("Стоп" if is_ru else "Stop")
         self.btn_live_clear.setText("Очистить" if is_ru else "Clear")
         self.btn_live_overlay.setText("Оверлей" if is_ru else "Overlay")
         source_labels = (("Микрофон", "Microphone"), ("Системный звук", "System audio"), ("Микрофон + системный звук", "Microphone + system audio"))

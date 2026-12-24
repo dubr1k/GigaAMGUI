@@ -215,7 +215,6 @@ def test_swift_empty_output_path_keeps_the_start_button_enabled() -> None:
     assert "(outputPathText as NSString).expandingTildeInPath" in directory
     controls = _swift_block(main, "private func refreshProcessingControls() {")
     assert "outputDestination == nil" in controls
-    assert main.count('editableText(outputPathText, key: "output.path"') == 2
 
 
 def test_swift_disabled_primary_button_is_visibly_dimmed() -> None:

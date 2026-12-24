@@ -40,9 +40,9 @@ def test_isolated_worker_reads_local_status_and_list(window):
     assert window.update_mode_combo.currentData() == "manual"
     assert window.update_mode_combo.count() == 2  # исходники не перезаписываются
     window._show_tab("settings")
-    window.settings_categories.setCurrentRow(1)
+    window.settings_categories.setCurrentIndex(1)
     _wait(window._library_task)
-    assert window.settings_categories.currentRow() == 1
+    assert window.settings_categories.currentIndex() == 1
     assert window.library_combo.findData("onnx:multilingual_v2_rnnt") >= 0
     assert window.library_combo.findData("tinyasr") >= 0
     window._act_model_downloads.trigger()
@@ -77,7 +77,7 @@ def test_update_menu_selection_skip_and_language(window, monkeypatch):
     commands = []
     monkeypatch.setattr(window._update_task, "start", commands.append)
     window._act_check_updates.trigger()
-    assert window.settings_categories.currentRow() == 0
+    assert window.settings_categories.currentIndex() == 0
     assert commands[-1]["command"] == "update_check"
     window._update_result({"current": "3.4.0", "version": "3.5.0", "available": True, "can_install": True,
                            "mode": "notify", "size": 115000, "notes": "<a href='invalid'>test</a>"})

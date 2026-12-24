@@ -8,8 +8,9 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QAction, QFont, QKeySequence
+from PyQt6.QtGui import QAction, QKeySequence
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QFrame,
     QGroupBox,
@@ -92,6 +93,9 @@ class UiBuildMixin:
         settings_tab = self._create_settings_tab()
         tabs.addTab(settings_tab, "Настройки")
         self.tabs = tabs
+        # В Fusion на Linux стрелки на компактных полях могут не отрисоваться.
+        for spin in tabs.findChildren(QAbstractSpinBox):
+            spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.PlusMinus)
         # «Настройки» — второе представление настроек вкладок «Обработка» и LLM:
         # перечитываем их при каждом открытии, а не только при старте.
         tabs.currentChanged.connect(lambda _index: self._sync_support_surface_settings())
@@ -143,8 +147,9 @@ class UiBuildMixin:
         self._header_left_spacer.setFixedWidth(header_btn_width)
         header_row.addWidget(self._header_left_spacer)
 
-        self._title_label = QLabel("GigaAM v3: Транскрибация")
-        self._title_label.setFont(self._font(18, QFont.Weight.Bold))
+        self._title_label = QLabel(APP_TITLE)
+        self._title_label.setTextFormat(Qt.TextFormat.PlainText)
+        self._title_label.setObjectName("page_title")
         self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._title_label.setFixedHeight(self._px(40))
         header_row.addWidget(self._title_label, 1)
@@ -523,12 +528,9 @@ class UiBuildMixin:
         return group
 
     def _retranslate_shell(self, is_ru: bool) -> None:
-        """Заголовок окна, переключатели, вкладки и строка статуса."""
+        """Переключатели, вкладки и строка статуса."""
         self._btn_lang.setText("EN" if is_ru else "RU")  # shows the language it switches to
         self._btn_theme.setToolTip("Переключить тему" if is_ru else "Toggle theme")
-        self.setWindowTitle(APP_TITLE if is_ru else "GigaAM v3 Transcriber")
-        if hasattr(self, "_title_label"):
-            self._title_label.setText("GigaAMGUI v3")
         if hasattr(self, "_tab_pages"):
             for name, text in (
                 ("processing", "Обработка" if is_ru else "Processing"),

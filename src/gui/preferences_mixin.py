@@ -18,13 +18,10 @@ from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListView,
-    QListWidget,
-    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QSpinBox,
-    QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -57,29 +54,10 @@ class PreferencesMixin:
         root.setContentsMargins(self._px(12), self._px(12), self._px(12), self._px(12))
         root.setSpacing(self._px(10))
 
-        title = QLabel()
-        self._bilingual(title.setText, "Настройки", "Settings")
-        title.setObjectName("support_heading")
-        title.setFont(self._font(18))
-        root.addWidget(title)
-
-        category_bar = QFrame()
-        category_bar.setObjectName("settings_category_bar")
-        category_layout = QVBoxLayout(category_bar)
-        category_layout.setContentsMargins(self._px(4), self._px(4), self._px(4), self._px(4))
-        self.settings_categories = QListWidget()
+        self.settings_categories = QTabWidget()
         self.settings_categories.setObjectName("settings_category_tabs")
-        self.settings_categories.setViewMode(QListView.ViewMode.IconMode)
-        self.settings_categories.setFlow(QListView.Flow.LeftToRight)
-        self.settings_categories.setWrapping(False)
-        self.settings_categories.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.settings_categories.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.settings_categories.setFixedHeight(self._px(38))
-        category_layout.addWidget(self.settings_categories)
-        root.addWidget(category_bar)
-
-        self.settings_stack = QStackedWidget()
-        self.settings_stack.setObjectName("settings_preferences_stack")
+        self.settings_categories.setUsesScrollButtons(True)
+        self.settings_categories.setElideMode(Qt.TextElideMode.ElideNone)
         for (name_ru, name_en), builder in (
             (("Общие", "General"), self._create_general_settings),
             (("Модели", "Models"), self._create_models_settings),
@@ -89,16 +67,13 @@ class PreferencesMixin:
             (("Интерфейс", "Interface"), self._create_interface_settings),
             (("Экспериментальные", "Experimental"), self._create_experimental_settings),
         ):
-            item = QListWidgetItem()
-            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._bilingual(item.setText, name_ru, name_en)
-            self.settings_categories.addItem(item)
-            self.settings_stack.addWidget(builder())
-        self.settings_categories.currentRowChanged.connect(self._set_settings_category)
-        root.addWidget(self.settings_stack, 1)
+            index = self.settings_categories.addTab(builder(), "")
+            self._bilingual(lambda text, i=index: self.settings_categories.setTabText(i, text), name_ru, name_en)
+        root.addWidget(self.settings_categories)
 
         initial_category = int(self.user_settings.get_value("settings_category", 0) or 0)
-        self.settings_categories.setCurrentRow(max(0, min(initial_category, self.settings_stack.count() - 1)))
+        self.settings_categories.setCurrentIndex(max(0, min(initial_category, self.settings_categories.count() - 1)))
+        self.settings_categories.currentChanged.connect(self._set_settings_category)
         return page
 
     def _settings_text(self, apply, text) -> None:
@@ -351,7 +326,6 @@ class PreferencesMixin:
     def _set_settings_category(self, index: int) -> None:
         if index < 0:
             return
-        self.settings_stack.setCurrentIndex(index)
         self.user_settings.set_value("settings_category", index)
 
     def _set_settings_language(self) -> None:

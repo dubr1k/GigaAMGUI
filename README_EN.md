@@ -13,7 +13,7 @@
 
 [🇷🇺 Русская версия](README.md) · **🇺🇸 English**
 
-**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 3.3.1 and Android 3.8.1](docs/RELEASE_NOTES_3.3.1.md#english)
+**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 3.3.3 and Android 3.8.3](docs/RELEASE_NOTES_3.3.3.md#english)
 
 GigaAMGUI turns a recording of an interview, meeting or lecture into text. Open
 an audio or video file, enable speaker separation and get a transcript with
@@ -64,6 +64,33 @@ for the available builds.
 
 ## What it looks like
 
+### Liquid for macOS, Windows and Linux
+
+| macOS · File processing | macOS · Live settings |
+|---|---|
+| ![GigaAM Liquid on Mac: files, model and output formats](assets/screenshots/liquid-processing-light-en.png) | ![GigaAM Liquid on Mac: microphone, system audio and session folder](assets/screenshots/liquid-live-dark-en.png) |
+
+| Windows and Linux · Task extraction | Windows and Linux · System audio |
+|---|---|
+| ![Rust Liquid: source text and task extraction template](assets/screenshots/rust-liquid-llm-light.png) | ![Rust Liquid: Live audio source and model selectors](assets/screenshots/rust-liquid-live-dark.png) |
+
+Rust Liquid shares the same interface on Windows and Linux. These screenshots show the Russian UI in Microsoft Edge and WebKit without the native window frame. [Choose a Windows installer or Linux AppImage](#ready-builds).
+
+<details>
+<summary>More GigaAM Liquid screenshots on Mac (Russian UI)</summary>
+
+| Processing in dark mode | Live in light mode |
+|---|---|
+| ![Dark processing queue](assets/screenshots/liquid-processing-dark.png) | ![Live recording and transcript](assets/screenshots/liquid-live-light.png) |
+
+| LLM templates | Provider and tool settings |
+|---|---|
+| ![Liquid — LLM](assets/screenshots/liquid-llm-light.png) | ![Liquid — LLM tools](assets/screenshots/liquid-settings-llm-light.png) |
+
+Dark mode: [LLM](assets/screenshots/liquid-llm-dark.png) · [LLM settings](assets/screenshots/liquid-settings-llm-dark.png).
+
+</details>
+
 ### Android
 
 | Recorder | Transcript and player | Models |
@@ -76,28 +103,13 @@ for the available builds.
 
 [Android guide](android/README.md) · [How to fix a transcript](android/README.md#как-исправить-расшифровку) · [What to do if the sound is missing](android/README.md#как-прослушать-фразу)
 
-### GigaAM Liquid (macOS)
-
-| Processing | Live |
-|---|---|
-| ![Liquid — processing](assets/screenshots/liquid-processing-light.png) | ![Liquid — Live](assets/screenshots/liquid-live-light.png) |
-
-| LLM: provider detected automatically | Settings → LLM: discovered CLI tools |
-|---|---|
-| ![Liquid — LLM](assets/screenshots/liquid-llm-light.png) | ![Liquid — LLM tools](assets/screenshots/liquid-settings-llm-light.png) |
-
-Dark theme: [processing](assets/screenshots/liquid-processing-dark.png) ·
-[Live](assets/screenshots/liquid-live-dark.png) ·
-[LLM](assets/screenshots/liquid-llm-dark.png) ·
-[LLM settings](assets/screenshots/liquid-settings-llm-dark.png).
-
 ### Classic app (PyQt, Windows / macOS / Linux)
 
 | Processing | LLM |
 |---|---|
 | ![PyQt — processing](assets/screenshots/pyqt-processing-light.png) | ![PyQt — LLM](assets/screenshots/pyqt-llm-light.png) |
 
-| LLM settings: tools table | Dark theme |
+| LLM settings on Linux | Dark theme |
 |---|---|
 | ![PyQt — LLM settings](assets/screenshots/pyqt-llm-settings-light.png) | ![PyQt — dark theme](assets/screenshots/pyqt-processing-dark.png) |
 
@@ -118,9 +130,9 @@ Dark theme: [processing](assets/screenshots/liquid-processing-dark.png) ·
 ## Android
 
 [GigaAM GUI](android/README.md) recognizes speech right on the device. The
-Android version is numbered separately from the desktop release: **3.8.1**
-(`dev.dubr1k.gigaam`, Android 9 or newer) corresponds to desktop release 3.3.1.
-For most phones use `GigaAM-3.8.1-arm64-v8a.apk`; the separate `armeabi-v7a`,
+Android version is numbered separately from the desktop release: **3.8.3**
+(`dev.dubr1k.gigaam`, Android 9 or newer) corresponds to desktop release 3.3.3.
+For most phones use `GigaAM-3.8.3-arm64-v8a.apk`; the separate `armeabi-v7a`,
 `x86_64`, `x86` and universal APKs are listed in
 [how to choose an APK and keep your data](android/RELEASE.md).
 
@@ -139,12 +151,10 @@ For most phones use `GigaAM-3.8.1-arm64-v8a.apk`; the separate `armeabi-v7a`,
   or the speaker name, remove a speaker label by clearing the field, **Reset**
   restores one fragment, and **Save** updates the journal without running
   recognition again. Edits stay only in app memory until saved.
-- In **Settings → App updates**, check for updates from the signed GitHub
-  Releases catalogue and download a matching APK; Android asks for installer
-  permission only for this app and confirms the install in its own dialog. From
-  3.8.0, install 3.8.1 manually once. Finish recording and processing before
-  installing, and export recordings and transcripts before migrating from a
-  preview build: preview data is not transferred automatically.
+- In **Settings → App updates**, check for updates and tap **Update**. If
+  Android asks for permission, allow installs from GigaAM, return to the app
+  and confirm in the system dialog. On older builds you may need to open the
+  APK manually. Do not uninstall the existing app if installation fails.
 
 Data and settings stay on the device; the network is needed only for the first
 model download and for updates.
@@ -298,6 +308,11 @@ folder…**, point to the directory that holds the weights, select a model and
 click **Download model**. For a downloaded recognition model in Liquid click
 **Use model**. Application updates do not update the weights.
 
+On first launch after upgrading, Liquid for Mac shares its previous model
+and backend selection with PyQt, the TUI and local `gigaam mcp`. Restart
+open desktop and terminal clients. The stdio server reads the selection
+on each request. MLX, ONNX and PyTorch use different weight formats.
+
 Liquid, PyQt and the TUI of one user share one folder setting. To pick up
 existing weights from `GIGAAM_DATA_DIR`, select its `models` subdirectory.
 Restart clients that were open. Changing the folder leaves the old files in
@@ -450,7 +465,7 @@ TUI is open are not rolled back, and values this TUI build cannot use (such as
 MLX on Linux) are not overwritten. The TUI picks up outside changes on its next
 start.
 
-**TUI 2.2.1.** The interface is Russian by default; `/lang ru|en` (the
+**TUI 2.2.2.** The interface is Russian by default; `/lang ru|en` (the
 «Language» row in Settings, or `--lang en` at start-up) switches it and stores
 the choice in the `language` setting shared with the desktop app. Four tabs —
 **Processing**, **LLM**, **Settings**, **Log** — are reached with F1–F4,

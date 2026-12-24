@@ -8,6 +8,35 @@ from pathlib import Path
 
 from .atomic_json import load_json, save_json_atomic
 
+# Как в tui/src/settings/desktop_sync.rs: приоритет у настольного клиента,
+# для ещё не заданных полей читаем прежний профиль терминала.
+_ASR_KEYS = {
+    "asr_model": "model",
+    "asr_backend": "backend",
+    "onnx_provider": "onnx_provider",
+    "asr_language": "asr_language",
+    "diarization_backend": "diarization_backend",
+}
+
+
+def _settings_object(path: Path) -> dict:
+    value = load_json(str(path), {})
+    return value if isinstance(value, dict) else {}
+
+
+def recognition_settings(directory: Path, desktop: dict | None = None) -> dict[str, str]:
+    """Только параметры распознавания. Вызывается до загрузки Qt и torch."""
+    if desktop is None:
+        desktop = _settings_object(directory / "user_settings.json")
+    result = {key: desktop[key] for key in _ASR_KEYS if isinstance(desktop.get(key), str) and desktop[key]}
+    if len(result) != len(_ASR_KEYS):
+        tui = _settings_object(directory / "tui_settings.json")
+        for key, name in _ASR_KEYS.items():
+            value = tui.get(name)
+            if key not in result and isinstance(value, str) and value:
+                result[key] = value
+    return result
+
 
 def _default_settings_file() -> str:
     override = os.environ.get("GIGAAM_CONFIG_DIR")
@@ -35,15 +64,28 @@ class UserSettings:
         """
         self.settings_file = str(settings_file) if settings_file is not None else _default_settings_file()
         self.settings: dict = self._load_settings()
+        path = Path(self.settings_file)
+        if path.name == "user_settings.json":
+            self.settings.update(recognition_settings(path.parent, self.settings))
+        self._asr_baseline = {key: self.settings.get(key) for key in _ASR_KEYS}
 
     def _load_settings(self) -> dict:
         """Загрузка настроек из файла (устойчиво к битому JSON)"""
-        return load_json(self.settings_file, {})
+        return _settings_object(Path(self.settings_file))
 
     def _save_settings(self):
         """Атомарное сохранение настроек в файл"""
         try:
-            save_json_atomic(self.settings_file, self.settings)
+            # При закрытии Qt сохраняет весь экран. Не откатываем изменения,
+            # сделанные в TUI или Liquid, если здесь этот выбор не менялся.
+            current = {key: self.settings.get(key) for key in _ASR_KEYS}
+            disk = self._load_settings()
+            merged = self.settings.copy()
+            for key, value in current.items():
+                if value == self._asr_baseline[key] and key in disk:
+                    merged[key] = disk[key]
+            save_json_atomic(self.settings_file, merged)
+            self._asr_baseline = current
         except OSError as e:
             print(f"Ошибка сохранения настроек: {e}")
 

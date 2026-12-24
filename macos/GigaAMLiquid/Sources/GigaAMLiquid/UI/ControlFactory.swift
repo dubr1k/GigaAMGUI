@@ -323,7 +323,7 @@ extension AppController {
         return field
     }
 
-    func editableText(_ value: String, key: String, placeholder: String) -> NSTextField {
+    func editableText(_ value: String, key: String, placeholder: String) -> RoundedTextField {
         let field = RoundedTextField(string: value)
         field.cell = CenteredTextCell(textCell: value)
         field.isEditable = true
@@ -339,6 +339,18 @@ extension AppController {
         field.target = self
         field.delegate = self
         field.action = #selector(textChanged(_:))
+        return field
+    }
+
+    func editablePath(_ value: String, key: String, placeholder: String) -> NSTextField {
+        let field = editableText(value, key: key, placeholder: placeholder)
+        field.cornerRadius = 10
+        field.layer?.borderWidth = 0.5
+        field.layer?.borderColor = Palette.line.withAlphaComponent(0.65).cgColor
+        field.usesSingleLineMode = true
+        field.lineBreakMode = .byTruncatingMiddle
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return field
     }
 

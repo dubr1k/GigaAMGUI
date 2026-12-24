@@ -26,7 +26,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from src import __version__
-from src.config import DIARIZATION_BACKEND
+from src.core.asr.models import TINYASR_MODEL
 from src.services import mcp_backend
 from src.services.mcp_backend import BackendError, ProgressFn, TranscribeOptions
 
@@ -40,7 +40,7 @@ Preprocessing = Literal["off", "auto", "light", "denoise"]
 SummaryMode = Literal["summary", "tasks", "terms", "custom"]
 
 INSTRUCTIONS = """\
-GigaAM is a Russian speech-to-text server (GigaAM v3 models). Use `transcribe` to turn \
+GigaAM is a speech-to-text server. Omit `model` to use the selected model. Use `transcribe` to turn \
 audio or video into text, subtitles or speaker-labelled segments, and `summarize` to \
 post-process a transcript with an LLM.
 
@@ -169,34 +169,37 @@ def build_server(backend, *, name: str = "GigaAM", version: str | None = None) -
         filename: Annotated[str | None, Field(description=(
             "File name with extension for `audio_base64` (e.g. `clip.wav`, `call.mp3`)."))] = None,
         model: Annotated[str, Field(description=(
-            "Model id or alias (`whisper-1`, `gigaam` map to the default). See `list_models`."))] = mcp_backend.DEFAULT_MODEL,
+            "Model id or alias (`whisper-1`, `gigaam` use the selected model). See `list_models`."))] = "gigaam",
         language: Annotated[str | None, Field(description=(
-            "TinyASR: auto (default), ru, en or uk; other models accept a language hint."))] = None,
+            "TinyASR: auto, ru, en or uk; defaults to the saved language. Other models accept a language hint."))] = None,
         format: Annotated[Format, Field(description=(
             "`text` / `json` (same object: text + duration + usage), `verbose` (segments, optional words), "
             "`diarized` (segments with `speaker`), `srt` / `vtt` (subtitles in `subtitles`)."))] = "json",
         word_timestamps: Annotated[bool, Field(description="Include per-word timestamps in `verbose` output.")] = False,
         diarize: Annotated[bool, Field(description=(
             "Label speakers; enabled automatically for `format=\"diarized\"`."))] = False,
-        diarization_backend: Annotated[DiarizationBackend, Field(description=(
-            "`pyannote-community`, `pyannote-3.1`, `sortformer` or `onnx`; `pyannote` is an alias for Community-1. Community-1 uses a separate runtime and needs gated access to download."))] = DIARIZATION_BACKEND,
+        diarization_backend: Annotated[DiarizationBackend | None, Field(description=(
+            "Defaults to the selected speaker model. `pyannote` is an alias for Community-1, which uses a separate runtime and needs gated access to download."))] = None,
         num_speakers: Annotated[int | None, Field(description=(
             "Expected number of speakers (>= 1). Not supported with `sortformer`."))] = None,
         audio_preprocessing: Annotated[Preprocessing | None, Field(description=(
             "`off`, `auto`, `light` or `denoise`; defaults to the server setting."))] = None,
         asr_backend: Annotated[str | None, Field(description=(
-            "ASR runtime override (e.g. `torch`, `onnx`); defaults to the server setting."))] = None,
+            "ASR runtime override (e.g. `pytorch`, `onnx`); defaults to the server setting."))] = None,
         onnx_provider: Annotated[str | None, Field(description=(
             "ONNX execution provider when `asr_backend=\"onnx\"` (e.g. `cpu`, `cuda`)."))] = None,
     ) -> dict[str, Any]:
         """Transcribe a recording (see the parameter descriptions in the tool schema)."""
+        defaults = await asyncio.to_thread(backend.transcription_defaults)
+        selected = defaults.model if not model or model.strip() in mcp_backend.MODEL_ALIASES else _resolve_model(model)
+        if language is None and selected == TINYASR_MODEL:
+            language = defaults.language
         opts = TranscribeOptions(
-            model=model, language=language, format=format, word_timestamps=word_timestamps, diarize=diarize,
-            diarization_backend=diarization_backend, num_speakers=num_speakers,
-            audio_preprocessing=audio_preprocessing, asr_backend=asr_backend, onnx_provider=onnx_provider,
+            model=selected, language=language, format=format, word_timestamps=word_timestamps, diarize=diarize,
+            diarization_backend=diarization_backend or defaults.diarization_backend, num_speakers=num_speakers,
+            audio_preprocessing=audio_preprocessing, asr_backend=asr_backend or defaults.asr_backend,
+            onnx_provider=onnx_provider or defaults.onnx_provider,
         )
-        # Алиас → id модели до вызова бэкенда: [model_not_found] не зависит от реализации бэкенда
-        opts.model = _resolve_model(model)
         bridge = _ProgressBridge(ctx, asyncio.get_running_loop())
 
         def work(progress: ProgressFn) -> Awaitable[dict[str, Any]]:

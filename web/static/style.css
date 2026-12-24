@@ -2,6 +2,7 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
+    color-scheme: dark;
     --bg: #2d2d30;
     --bg-card: #38383b;
     --bg-input: #1e1e1e;
@@ -43,7 +44,7 @@ body {
     border: 1px solid var(--border);
     border-radius: 12px;
     padding: 40px 36px;
-    width: 380px;
+    width: min(380px, 100% - 24px);
     text-align: center;
 }
 
@@ -63,6 +64,7 @@ body {
 .login-form { display: flex; flex-direction: column; gap: 12px; }
 
 .login-form input {
+    min-width: 0;
     background: var(--bg-input);
     border: 1px solid var(--border-light);
     border-radius: var(--radius);
@@ -278,6 +280,22 @@ body {
 .input:focus { border-color: var(--accent); }
 .input:disabled { opacity: 0.5; }
 .input-small { max-width: 250px; flex: 0 0 250px; }
+select.input {
+    appearance: none;
+    padding-right: 32px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 17px center, right 12px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+    select.input { appearance: auto; background-image: none; }
+}
+@media (min-width: 769px) {
+    #tab-process .row > .label { flex-basis: 190px; }
+    #tab-process .input-small { flex-basis: 360px; max-width: 100%; }
+}
 .subtitle-setting {
     display: inline-flex;
     align-items: center;
@@ -680,11 +698,17 @@ body {
 /* ===== RESPONSIVE ===== */
 @media (max-width: 768px) {
     .main-screen { padding: 8px; }
+    .app-header { flex-wrap: wrap; gap: 8px; }
     .app-header h1 { font-size: 18px; }
+    .header-right { margin-left: auto; }
+    .tab-btn { padding: 10px; }
     .card { padding: 12px 14px; }
-    .row { flex-direction: column; align-items: stretch; }
-    .input { min-width: 100%; }
-    .input-small { max-width: none; flex: 0 0 auto; }
+    .row { flex-direction: column; align-items: stretch; gap: 10px; }
+    .row > .input { width: 100%; min-width: 0; max-width: none; flex: 0 0 auto; }
+    .subtitle-setting { flex-basis: 100%; justify-content: space-between; }
+    .label { white-space: normal; }
+    .checkbox-label { min-width: 0; overflow-wrap: anywhere; }
+    .btn { white-space: normal; }
     .formats-row { gap: 12px; }
     .results-danger-zone { flex-direction: column; align-items: stretch; }
     .results-delete-all-btn { width: 100%; }

@@ -179,6 +179,7 @@ extension AppController {
         guard let settings = library.selected?.asr, readyForModels() else { return }
         defaults.set(settings.model, forKey: "settings.model")
         defaults.set(settings.backend, forKey: "settings.backend")
+        saveRecognitionChoices(["settings.model": settings.model, "settings.backend": settings.backend])
         defaults.set("Модели", forKey: "settings.category")
         show(page: .settings)
     }

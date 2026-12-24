@@ -70,6 +70,13 @@ def test_boot_uses_saved_onnx_backend_before_torch_activation(monkeypatch, tmp_p
     assert app._boot_requires_torch() is False
 
 
+def test_boot_uses_terminal_selection_before_first_desktop_save(monkeypatch, tmp_path):
+    monkeypatch.setattr(app, "ASR_BACKEND", "pytorch")
+    (tmp_path / "tui_settings.json").write_text('{"backend":"onnx","onnx_provider":"cpu"}')
+    assert not app._boot_requires_torch()
+    assert app._saved_onnx_provider() == "cpu"
+
+
 def test_saved_onnx_provider_is_read_without_qt_or_torch(monkeypatch, tmp_path):
     monkeypatch.setenv("GIGAAM_CONFIG_DIR", str(tmp_path))
     (tmp_path / "user_settings.json").write_text(

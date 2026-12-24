@@ -118,7 +118,7 @@ def test_diarized_subtitle_prefix_respects_max_line_width():
 def test_generate_markdown_speaker_header_once():
     md = formatters.generate_markdown(UTTS, "audio.mp3", _TF())
     assert md.startswith("# Транскрипция: audio.mp3")
-    assert "*Создано с помощью GigaAM v3 Transcriber*" in md
+    assert "*Создано с помощью GigaAM Transcriber*" in md
     # заголовок спикера появляется один раз для двух подряд реплик одного спикера
     assert md.count("### SPEAKER_00") == 1
     assert "`01:05 - 01:10`" in md

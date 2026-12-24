@@ -366,6 +366,60 @@ struct ReadingLayoutTests {
         #expect(controller.isLiveParametersCollapsed)
     }
 
+    @MainActor @Test func liveInheritsSharedDiarizationUnlessExplicitlyOverridden() {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("sortformer", forKey: "settings.diarizationEngine")
+        let controller = AppController(defaults: defaults)
+        let engines = SettingsSchema.availableDiarizationEngines
+        #expect(controller.option("live.diarizationEngine", values: engines) == "sortformer")
+        defaults.set("onnx", forKey: "live.diarizationEngine")
+        #expect(controller.option("live.diarizationEngine", values: engines) == "onnx")
+        #expect(controller.option("settings.diarizationEngine", values: engines) == "sortformer")
+    }
+
+    @MainActor @Test func folderRowsStayAlignedAndEditableWithLongPaths() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let path = "/Volumes/Архив/" + String(repeating: "Длинное имя папки/", count: 10) + "Сессии"
+        defaults.set(path, forKey: "live.sessionRoot")
+        defaults.set(path, forKey: "output.path")
+        let controller = makeWindowController(defaults: defaults)
+        let root = try #require(controller.window.contentView)
+
+        func checkRow(_ fieldID: String, _ buttonID: String) throws {
+            let field = try #require(findControl(fieldID, in: root) as? NSTextField)
+            let button = try #require(findControl(buttonID, in: root) as? NSButton)
+            let input = root.convert(field.bounds, from: field)
+            let picker = root.convert(button.bounds, from: button)
+            #expect(input.height >= 28)
+            #expect(abs(input.height - picker.height) < 1)
+            #expect(abs(input.midY - picker.midY) < 1)
+            #expect(input.width > 120)
+            #expect(input.maxX < picker.minX)
+            #expect(picker.maxX <= root.bounds.maxX)
+            #expect(field.lineBreakMode == .byTruncatingMiddle)
+            #expect(field.isEditable)
+            #expect(controller.window.makeFirstResponder(field))
+            #expect(field.currentEditor()?.string == path)
+            controller.window.makeFirstResponder(nil)
+        }
+
+        for width: CGFloat in [1240, 680] {
+            resize(controller, to: NSSize(width: width, height: 900))
+            controller.show(page: .live)
+            if controller.isLiveParametersCollapsed { controller.toggleLiveParameters(nil) }
+            try checkRow("live.sessionRoot", "live.chooseRoot")
+            let panel = try #require(controller.liveParametersPanel)
+            if panel.orientation == .vertical {
+                let card = try #require(controller.liveParametersCard)
+                #expect(abs(card.frame.width - panel.frame.width) < 1)
+            }
+            controller.show(page: .processing)
+            try checkRow("output.path", "output.choose")
+        }
+    }
+
     // MARK: - In-place scale update & scroll anchor preservation
 
     @MainActor @Test func inPlaceScaleUpdatePreservesViewsSelectionAndScrollAnchor() throws {

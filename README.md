@@ -13,7 +13,7 @@
 
 **🇷🇺 Русский** · [🇺🇸 English](README_EN.md)
 
-**[Скачать последнюю версию](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Выбрать сборку](#установка-готовых-сборок) · [Что нового в 3.3.1 и Android 3.8.1](docs/RELEASE_NOTES_3.3.1.md#русский)
+**[Скачать последнюю версию](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Выбрать сборку](#установка-готовых-сборок) · [Что нового в 3.3.3 и Android 3.8.3](docs/RELEASE_NOTES_3.3.3.md#русский)
 
 GigaAMGUI превращает запись интервью, встречи или лекции в текст. Откройте аудио или видео, включите разделение говорящих и получите стенограмму с репликами участников. Чтобы проверить имя или цифру, нажмите на слово и прослушайте исходную фразу. Готовый текст можно сохранить в TXT или Markdown, а субтитры — в SRT или VTT.
 
@@ -53,6 +53,33 @@ README описывает ветку `main`. Прослушивание в ре�
 
 ## Как это выглядит
 
+### Liquid для macOS, Windows и Linux
+
+| macOS · Обработка файлов | macOS · Параметры Live |
+|---|---|
+| ![GigaAM Liquid на Mac: выбор файлов, модели и форматов](assets/screenshots/liquid-processing-light.png) | ![GigaAM Liquid на Mac: микрофон, системный звук и папка сессий](assets/screenshots/liquid-live-dark.png) |
+
+| Windows и Linux · Задачи из текста | Windows и Linux · Системный звук |
+|---|---|
+| ![Rust Liquid: исходный текст и шаблон извлечения задач](assets/screenshots/rust-liquid-llm-light.png) | ![Rust Liquid: выбор системного звука и модели в Live](assets/screenshots/rust-liquid-live-dark.png) |
+
+В Windows и Linux у Rust Liquid общий интерфейс. Здесь он показан в Microsoft Edge и WebKit без системной рамки окна. [Выбрать установщик для Windows или AppImage для Linux](#установка-готовых-сборок).
+
+<details>
+<summary>Ещё снимки GigaAM Liquid на Mac</summary>
+
+| Обработка в тёмной теме | Live в светлой теме |
+|---|---|
+| ![Тёмная тема: очередь обработки](assets/screenshots/liquid-processing-dark.png) | ![Светлая тема: запись и стенограмма](assets/screenshots/liquid-live-light.png) |
+
+| Шаблоны LLM | Настройки провайдера и инструментов |
+|---|---|
+| ![Liquid — LLM](assets/screenshots/liquid-llm-light.png) | ![Liquid — инструменты LLM](assets/screenshots/liquid-settings-llm-light.png) |
+
+Тёмная тема: [LLM](assets/screenshots/liquid-llm-dark.png) · [настройки LLM](assets/screenshots/liquid-settings-llm-dark.png).
+
+</details>
+
 ### Android
 
 | Диктофон | Стенограмма и плеер | Модели |
@@ -65,28 +92,13 @@ README описывает ветку `main`. Прослушивание в ре�
 
 [Инструкция для Android](android/README.md) · [Как исправить расшифровку](android/README.md#как-исправить-расшифровку) · [Что делать, если пропал звук](android/README.md#как-прослушать-фразу)
 
-### GigaAM Liquid (macOS)
-
-| Обработка | Live |
-|---|---|
-| ![Liquid — обработка](assets/screenshots/liquid-processing-light.png) | ![Liquid — Live](assets/screenshots/liquid-live-light.png) |
-
-| LLM: провайдер найден автоматически | Настройки → LLM: найденные CLI |
-|---|---|
-| ![Liquid — LLM](assets/screenshots/liquid-llm-light.png) | ![Liquid — инструменты LLM](assets/screenshots/liquid-settings-llm-light.png) |
-
-Тёмная тема: [обработка](assets/screenshots/liquid-processing-dark.png) ·
-[Live](assets/screenshots/liquid-live-dark.png) ·
-[LLM](assets/screenshots/liquid-llm-dark.png) ·
-[настройки LLM](assets/screenshots/liquid-settings-llm-dark.png).
-
 ### Классическое приложение (PyQt, Windows / macOS / Linux)
 
 | Обработка | LLM |
 |---|---|
 | ![PyQt — обработка](assets/screenshots/pyqt-processing-light.png) | ![PyQt — LLM](assets/screenshots/pyqt-llm-light.png) |
 
-| Настройки LLM: таблица инструментов | Тёмная тема |
+| Настройки LLM в Linux | Тёмная тема |
 |---|---|
 | ![PyQt — настройки LLM](assets/screenshots/pyqt-llm-settings-light.png) | ![PyQt — тёмная тема](assets/screenshots/pyqt-processing-dark.png) |
 
@@ -197,7 +209,9 @@ xattr -dr com.apple.quarantine /Applications/GigaAMLiquid.app
 и сверяет его размер и SHA-256. Если GitHub недоступен, повторите проверку позже.
 В Liquid и PyQt можно проверять вручную, получать уведомления раз в сутки,
 скачивать с подтверждением установки или устанавливать при выходе.
-Android запрашивает системное подтверждение перед установкой APK.
+В Android 3.8.3 нажмите **Обновить**. Если система запросит разрешение на
+установку, выдайте его для GigaAM, вернитесь в приложение и подтвердите
+обновление в системном окне. [Переход с предыдущей версии](android/RELEASE.md).
 
 Чтобы заранее скачать модель в Liquid, откройте **Настройки → Загрузка моделей**.
 В PyQt этот пункт есть в меню **Настройки**. Нажмите **Выбрать папку…**,
@@ -205,7 +219,14 @@ Android запрашивает системное подтверждение п�
 Для готовой модели распознавания в Liquid нажмите **Использовать модель**.
 Проверка обновлений приложения не обновляет веса.
 
-Liquid, PyQt и TUI одного пользователя читают одну настройку папки.
+GigaAM Liquid на Mac, PyQt, TUI и локальный `gigaam mcp` используют общий
+выбор модели и движка. При первом запуске после обновления Liquid перенесёт
+ваш прежний выбор в общие настройки. Уже открытые окна и TUI перезапустите.
+MCP в режиме stdio подхватит изменение при следующем запросе. Веса одной
+модели для MLX, ONNX и PyTorch различаются: при смене движка может понадобиться
+отдельная загрузка.
+
+Эти приложения также читают одну настройку папки.
 Чтобы подхватить существующие веса из `GIGAAM_DATA_DIR`, выберите подпапку
 `models` внутри него. Уже открытые клиенты перезапустите. Смена папки
 сохраняет старые файлы на месте, поэтому к ним можно вернуться.
@@ -335,7 +356,7 @@ Liquid-клиент (найден `user_settings.json`), настройки (bac
 сборка TUI не умеет использовать (например, MLX на Linux), не затираются.
 TUI подхватывает чужие изменения при следующем запуске.
 
-**Интерфейс TUI 2.2.1.** Интерфейс по-русски по умолчанию; `/lang ru|en` (или
+**TUI 2.2.2.** Интерфейс по-русски по умолчанию; `/lang ru|en` (или
 строка «Язык» в настройках, флаг `--lang en` при запуске) переключает язык и
 сохраняет его в общую с настольным приложением настройку `language`. Четыре
 вкладки — **Обработка**, **LLM**, **Настройки**, **Журнал** — переключаются

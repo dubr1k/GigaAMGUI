@@ -63,10 +63,9 @@ def print_banner(console: Console):
     banner = """
     ╔═══════════════════════════════════════════════════════════╗
     ║                                                           ║
-    ║              [bold cyan]GigaAM v3 Transcriber[/bold cyan]                 ║
+    ║                    [bold cyan]GigaAM Transcriber[/bold cyan]                     ║
     ║                                                           ║
-    ║        [dim]Продвинутая транскрибация русской речи[/dim]         ║
-    ║                 [dim]Powered by Sber AI[/dim]                    ║
+    ║              [dim]Транскрибация аудио и видео[/dim]                  ║
     ║                                                           ║
     ╚═══════════════════════════════════════════════════════════╝
     """

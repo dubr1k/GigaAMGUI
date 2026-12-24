@@ -72,13 +72,11 @@ extension AppController {
         selectedStack.bottomAnchor.constraint(equalTo: selected.bottomAnchor, constant: -16).isActive = true
 
         let folder = compactCard("Папка сохранения результатов")
-        let path = editableText(outputPathText, key: "output.path", placeholder: "Рядом с исходным файлом")
-        path.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        path.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let path = editablePath(outputPathText, key: "output.path", placeholder: "Рядом с исходным файлом")
         let change = button("Изменить", action: #selector(chooseOutputFolder(_:)), height: 36)
         change.identifier = NSUserInterfaceItemIdentifier("output.choose")
         change.widthAnchor.constraint(equalToConstant: 92).isActive = true
-        contentStack(folder).addArrangedSubview(horizontal([path, change], spacing: 12))
+        contentStack(folder).addArrangedSubview(fillRow([path, change], spacing: 12))
         let folderHint = wrappedLabel("Пустое поле — результаты сохраняются в папку исходного файла.", size: 12, color: Palette.muted)
         contentStack(folder).addArrangedSubview(folderHint)
         contentStack(folder).bottomAnchor.constraint(equalTo: folder.bottomAnchor, constant: -16).isActive = true

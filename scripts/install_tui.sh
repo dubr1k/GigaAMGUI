@@ -13,6 +13,7 @@ Usage: install_tui.sh [--prefix PATH] [--ref GIT_REF] [--model MODEL] [--no-path
 Installs the Rust TUI, an isolated Python worker environment, and ~/.local/bin/gigaam.
 Required tools: git, cargo, Python 3.10–3.12, ffmpeg, and a C/C++ build toolchain.
 
+  --model MODEL  set the shared recognition model for the TUI, desktop and local MCP
   --no-path  do not touch shell rc files to add ~/.local/bin to PATH
   --no-skill do not copy the agent skills (gigaam, gigaam-mcp) into ~/.claude/skills, ~/.codex/skills, ~/.agents/skills
   --no-mlx   skip requirements-macos-mlx.txt on Apple Silicon (the TUI's "mlx" backend will be unavailable)
@@ -72,6 +73,7 @@ if [[ "${GIGAAM_INSTALL_STAGE:-}" == "print-model" ]]; then echo "$MODEL"; exit 
 
 if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
   echo "Choose the model to download on first transcription:"
+  WRITE_MODEL=true
   select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)" "TinyASR (RU / EN / UK, CPU)" "Multilingual v2 RNNT (776M)"; do
     case "$REPLY" in
       1) MODEL="v3_e2e_rnnt"; break ;;
@@ -250,24 +252,23 @@ fi
 cargo build --release --locked --manifest-path "$REPO_DIR/tui/Cargo.toml"
 
 mkdir -p "$SETTINGS_DIR"
-if [[ ! -f "$SETTINGS_FILE" || "${WRITE_MODEL:-false}" == true || -n "${GIGAAM_MODEL:-}" ]]; then
-"$VENV/bin/python" - "$SETTINGS_FILE" "$MODEL" <<'PY'
-import json, sys
+if [[ "${WRITE_MODEL:-false}" == true || -n "${GIGAAM_MODEL:-}" ||
+      ( ! -f "$SETTINGS_FILE" && ! -f "$DESKTOP_SETTINGS_FILE" ) ]]; then
+"$VENV/bin/python" - "$SETTINGS_FILE" "$DESKTOP_SETTINGS_FILE" "$MODEL" <<'PY'
+import json, sys, tempfile
 from pathlib import Path
-path = Path(sys.argv[1])
-try:
-    settings = json.loads(path.read_text(encoding="utf-8"))
-except (OSError, json.JSONDecodeError):
-    settings = {}
-settings["model"] = sys.argv[2]
-path.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+tui, desktop = map(Path, sys.argv[1:3])
+path, key = (desktop, "asr_model") if desktop.is_file() else (tui, "model")
+settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+settings[key] = sys.argv[3]
+data = json.dumps(settings, ensure_ascii=False, indent=2) + "\n"
+with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as out:
+    out.write(data)
+Path(out.name).replace(path)
 PY
 fi
 
 echo "Selected model: $MODEL (weights download on first transcription)."
-if [[ -f "$DESKTOP_SETTINGS_FILE" ]]; then
-  echo "(the desktop app is installed: its asr_model setting takes precedence in the TUI)"
-fi
 
 cat > "$BIN_DIR/gigaam" <<EOF
 #!/usr/bin/env bash

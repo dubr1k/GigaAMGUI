@@ -107,6 +107,7 @@ docs/*
 !docs/RELEASE_NOTES_3.3.0.md
 !docs/RELEASE_NOTES_3.3.1.md
 !docs/RELEASE_NOTES_3.3.2.md
+!docs/RELEASE_NOTES_3.3.3.md
 !docs/UPDATES.md
 
 # Rust build artifacts

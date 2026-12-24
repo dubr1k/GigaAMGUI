@@ -22,8 +22,10 @@ from pathlib import Path
 from starlette.applications import Starlette
 
 from src import __version__
-from src.config import HF_TOKEN
+from src.config import DIARIZATION_BACKEND, HF_TOKEN, user_config_dir
+from src.core.diarization.names import normalize_diarization_backend
 from src.core.model_loader import ModelLoader
+from src.core.runtime_options import validate_backend_name
 from src.model_licenses import license_notice
 from src.services.api_keys import KeyStore
 from src.services.mcp_backend import LocalBackend
@@ -33,6 +35,7 @@ from src.utils.audio_converter import ffmpeg_available
 from src.utils.logger import setup_logger
 from src.utils.media_downloader import MediaDownloader
 from src.utils.processing_stats import ProcessingStats
+from src.utils.user_settings import recognition_settings
 
 ROOT = Path(__file__).resolve().parent.parent
 UPLOAD_DIR = ROOT / os.getenv("UPLOAD_DIR", "uploads")
@@ -50,7 +53,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT,
                         help=f"port for --http (default: {DEFAULT_HTTP_PORT})")
     parser.add_argument("--config-dir", type=Path, default=None,
-                        help="directory with user_settings.json / tui_settings.json / .env for LLM settings "
+                        help="directory with user_settings.json / tui_settings.json for ASR and LLM settings "
                              "(default: the app's config directory or GIGAAM_CONFIG_DIR)")
     parser.add_argument("--version", action="version", version=f"GigaAM MCP {__version__}")
     parser.add_argument("--licenses", action="version", version=license_notice(), help="show model credits and licenses")
@@ -71,28 +74,53 @@ def stdout_to_stderr():
         os.close(wire)
 
 
-def _load_model(logger: logging.Logger) -> ModelLoader:
+def _recognition_profile(directory: Path) -> tuple[ModelLoader, str]:
+    """Снимок выбора GUI/TUI без загрузки весов. Битое поле не сбрасывает остальные."""
+    saved = recognition_settings(directory)
+    loader = ModelLoader()
+    diarization = DIARIZATION_BACKEND
+    for key, value in saved.items():
+        try:
+            if key == "asr_model":
+                loader.configure_model(value)
+            elif key == "asr_backend":
+                loader.configure_backend(validate_backend_name(value))
+            elif key == "onnx_provider":
+                loader.configure_onnx_runtime(provider=value)
+            elif key == "asr_language":
+                loader.configure_language(value)
+            elif key == "diarization_backend":
+                diarization = normalize_diarization_backend(value)
+        except ValueError:
+            continue
+    return loader, diarization
+
+
+def _load_model(loader: ModelLoader, logger: logging.Logger) -> None:
     """Как lifespan api.py: предупреждения про ffmpeg/HF_TOKEN, загрузка модели, ошибка — исключение."""
     if not ffmpeg_available():
         logger.error("ffmpeg/ffprobe не найдены в PATH — обработка файлов будет невозможна!")
     if not HF_TOKEN or not HF_TOKEN.startswith("hf_"):
         logger.warning("HF_TOKEN не настроен. Диаризация pyannote будет недоступна.")
-    logger.info("Загрузка модели GigaAM-v3...")
-    loader = ModelLoader()
+    logger.info("Загрузка модели %s...", loader.requested_model)
     if not loader.load_model(logger=logger.info):
         raise RuntimeError("Ошибка загрузки модели")
     logger.info("Модель успешно загружена")
-    return loader
 
 
 def build_backend(*, http_mode: bool, config_dir: Path | None = None,
                   logger: logging.Logger | None = None) -> LocalBackend:
     logger = logger or setup_logger()
     options = backend_options_from_env()
-    if not http_mode:
+    directory = config_dir or user_config_dir()
+    loader, diarization = _recognition_profile(directory)
+    if http_mode:
+        _load_model(loader, logger)
+    else:
         options["allow_paths"] = True  # локальный агент: файлы с этой же машины
     return LocalBackend(
-        model_loader=_load_model(logger) if http_mode else ModelLoader(), stats_manager=ProcessingStats(),
+        model_loader=loader, stats_manager=ProcessingStats(),
+        recognition_profile=(lambda: (loader, diarization)) if http_mode else lambda: _recognition_profile(directory),
         semaphore=asyncio.Semaphore(MAX_CONCURRENT_TASKS), upload_dir=UPLOAD_DIR,
         media_downloader=MediaDownloader(), loader_factory=ModelLoader, logger=logger, http_mode=http_mode,
         max_file_size=MAX_FILE_SIZE, hf_token=HF_TOKEN, llm_config_dir=config_dir,

@@ -61,7 +61,8 @@ LIGHT_PALETTE = {
     "tab_bg": "#F8FAFC", "tab_text": "#667085", "tab_sel_bg": "#EAF4FF",
     "tab_sel_text": "#006FD6", "tab_accent": "#0A84FF", "tab_hover": "#F0F7FF",
     "scroll_bg": "transparent", "scroll_handle": "#CBD5E1", "scroll_handle_hover": "#98A2B3",
-    "status_bg": "#FFFFFF", "status_text": "#667085", "theme_btn": "🌙",
+    # Текстовый полумесяц есть и в DejaVu Sans без установленного шрифта emoji.
+    "status_bg": "#FFFFFF", "status_text": "#667085", "theme_btn": "\u263e",
 }
 
 DARK_PALETTE = {

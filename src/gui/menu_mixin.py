@@ -133,24 +133,27 @@ class MenuActionsMixin:
             f"cache_root={diag.get('cache_root')}",
         ]
         diagnostics = "<br>".join(map(escape, diag_lines))
+        title = escape(APP_TITLE)
         credits = "<br>".join(model_credits(english=self._lang != "ru"))
+        link_color = self._colors()["btn_hover_text"]
         licenses = (
             f"<b>{self._t('Модели и лицензии', 'Models and licenses')}</b><br>{credits}<br>"
-            f'<a href="{LICENSES_URL}">{self._t("Тексты лицензий", "License texts")}</a> · '
-            f'<a href="{DISTRIBUTION_URL}">{self._t("Условия распространения", "Distribution terms")}</a><br><br>'
+            f'<a href="{LICENSES_URL}" style="color: {link_color}">{self._t("Тексты лицензий", "License texts")}</a> · '
+            f'<a href="{DISTRIBUTION_URL}" style="color: {link_color}">'
+            f'{self._t("Условия распространения", "Distribution terms")}</a><br><br>'
         )
         QMessageBox.about(
             self,
             self._t("О программе", "About"),
             (
-                f"<b>{APP_TITLE}</b><br>Версия {APP_VERSION}<br><br>"
+                f"<b>{title}</b><br>Версия {APP_VERSION}<br><br>"
                 "Локальное распознавание речи в аудио и видео с разделением по говорящим.<br><br>"
                 f"{licenses}"
                 "Возможности: пакетная обработка, загрузка по ссылке, таймкоды, экспорт в TXT / Markdown / SRT / VTT.<br><br>"
                 f"Диагностика ASR:<br>{diagnostics}<br><br>"
                 "Поддерживаемые форматы ввода: mp3, wav, m4a, aac, flac, ogg, mp4, avi, mov, mkv, webm, wma, 3gp."
             ) if self._lang == "ru" else (
-                f"<b>{APP_TITLE}</b><br>Version {APP_VERSION}<br><br>"
+                f"<b>{title}</b><br>Version {APP_VERSION}<br><br>"
                 "Local audio and video transcription with speaker diarization.<br><br>"
                 f"{licenses}"
                 "Features: batch processing, URL download, timecodes, export to TXT / Markdown / SRT / VTT.<br><br>"

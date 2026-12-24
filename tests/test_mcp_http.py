@@ -272,6 +272,23 @@ def test_stdio_startup_and_introspection_do_not_load_model(monkeypatch, tmp_path
     assert backend.models()["gigaam"]["active"]["loader_loaded"] is False
 
 
+def test_stdio_reads_shared_choices_and_refreshes_without_loading_weights(tmp_path):
+    (tmp_path / "tui_settings.json").write_text(json.dumps({"model": "multilingual_ctc", "backend": "onnx",
+                                                            "onnx_provider": "cpu", "diarization_backend": "onnx"}))
+    backend = mcp_entry.build_stdio_backend(config_dir=tmp_path, logger=TEST_LOGGER)
+    assert backend.transcription_defaults().model == "multilingual_ctc"
+    (tmp_path / "user_settings.json").write_text(json.dumps({"asr_model": "v4_rnnt", "asr_backend": "mlx",
+                                                             "asr_language": "invalid", "diarization_backend": "sortformer"}))
+    opts = backend.transcription_defaults()
+    assert (opts.model, opts.asr_backend, opts.onnx_provider, opts.diarization_backend) == ("v4_rnnt", "mlx", "cpu", "sortformer")
+    registry = backend.models()
+    assert [m["id"] for m in registry["data"] if m["default"]] == ["v4_rnnt"]
+    assert [m["id"] for m in registry["data"] if "whisper-1" in m["aliases"]] == ["v4_rnnt"]
+    assert registry["gigaam"]["active"]["model"] == backend.status()["asr"]["model"] == "v4_rnnt"
+    assert registry["gigaam"]["active"]["repo"] == "aystream/GigaAM-v4-e2e-rnnt-mlx"
+    assert backend.status()["asr"]["loader_loaded"] is False
+
+
 def test_http_backend_still_fails_when_model_does_not_load(monkeypatch):
     class _Broken(_FakeModelLoader):
         def load_model(self, logger=None):
