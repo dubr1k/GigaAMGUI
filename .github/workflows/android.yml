@@ -59,6 +59,27 @@ jobs:
           test -d "${homes[0]}/lib"
           echo "GRADLE_HOME=${homes[0]}" >> "$GITHUB_ENV"
 
+      # Robolectric 4.16, @Config(sdk = [34]). Не скачиваем SDK из каждого
+      # тестового процесса: repo1.maven.org ограничивает запросы с общих IP.
+      - name: Кэш Android 14 для Robolectric
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/robolectric
+          key: robolectric-14-10818077-i7
+
+      - name: Подготовка и проверка SDK для Robolectric
+        run: |
+          version=14-robolectric-10818077-i7
+          jar="android-all-instrumented-$version.jar"
+          sdk="$RUNNER_TEMP/robolectric"
+          mkdir -p "$sdk"
+          if [[ ! -f "$sdk/$jar" ]]; then
+            path="org/robolectric/android-all-instrumented/$version/$jar"
+            curl -fsSL "https://maven-central.storage-download.googleapis.com/maven2/$path" -o "$sdk/$jar" ||
+              curl -fsSL "https://repo.maven.apache.org/maven2/$path" -o "$sdk/$jar"
+          fi
+          echo "3fdac2d463f431c6b8d83b9d0ca739e795de75fffedee648c6761bd4bd864701  $sdk/$jar" | sha256sum --check
+
       - name: TinyASR и FFmpeg для четырёх ABI
         run: bash native/build-all.sh
 
@@ -83,6 +104,7 @@ jobs:
 
       - name: Модульные тесты и линтер
         run: |
+          export JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Drobolectric.dependency.dir=$RUNNER_TEMP/robolectric"
           ./gradlew --no-daemon --no-parallel --max-workers=2 --stacktrace \
             -Dorg.gradle.jvmargs=-Xmx1500m -Pkotlin.compiler.execution.strategy=in-process \
             :core:features:test :core:media:test :core:asr:test :core:diarization:test \
