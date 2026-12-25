@@ -149,7 +149,7 @@
     <string name="playback_pause">Пауза</string>
     <string name="playback_speed">Скорость воспроизведения</string>
     <string name="playback_return">К воспроизведению</string>
-    <string name="playback_by_segments">По фрагментам</string>
+    <string name="playback_by_segments">С начала фразы</string>
     <string name="playback_choose_source">Выбрать исходник</string>
     <string name="playback_source_unavailable">Исходный файл недоступен</string>
     <string name="playback_source_revoked">Доступ к исходному файлу отозван</string>
@@ -181,6 +181,8 @@
     <string name="result_details_title">Сведения о файле</string>
     <string name="action_close">Закрыть</string>
     <string name="recording_live_draft">Черновик</string>
+    <string name="view_segments">По фрагментам</string>
+    <string name="view_continuous">Без тайм-кодов</string>
     <string name="find_transcript">Поиск в стенограмме</string>
     <string name="find_close">Закрыть поиск</string>
     <string name="find_previous">Предыдущее совпадение</string>

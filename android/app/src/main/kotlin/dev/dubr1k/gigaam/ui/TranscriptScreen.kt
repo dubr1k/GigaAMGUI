@@ -301,6 +301,8 @@ internal fun TranscriptScaleSheet(
 @Composable
 internal fun ResultTopBar(
     onSearch: () -> Unit,
+    continuous: Boolean,
+    onToggleView: () -> Unit,
     fileName: String,
     transcript: Transcript,
     transcriptScalePercent: Int,
@@ -367,6 +369,13 @@ internal fun ResultTopBar(
                     )
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    if (!transcript.isEmpty) {
+                        DropdownMenuItem(
+                            modifier = Modifier.testTag("transcript-toggle-view"),
+                            text = { Text(stringResource(if (continuous) R.string.view_segments else R.string.view_continuous)) },
+                            onClick = { menuOpen = false; onToggleView() },
+                        )
+                    }
                     DropdownMenuItem(
                         modifier = Modifier.clip(MaterialTheme.shapes.large),
                         leadingIcon = { Icon(Icons.Outlined.Info, contentDescription = null) },
@@ -453,6 +462,7 @@ internal fun ResultTopBar(
 @Composable
 internal fun ResultContent(
     searchQuery: String?,
+    continuous: Boolean = false,
     modifier: Modifier,
     fileName: String,
     modelLabel: String?,
@@ -480,7 +490,11 @@ internal fun ResultContent(
     val speakerColors = speakerColors(transcript)
     val blocks = remember(transcript) { SpeakerAssignment.readingBlocks(transcript.segments) }
     val listState = rememberScalePreservingLazyListState(transcriptScalePercent)
-    val matches = rememberMatches(blocks, searchQuery)
+    val document = remember(blocks, continuous) {
+        if (continuous && blocks.isNotEmpty()) ContinuousDocument(blocks) else null
+    }
+    val matches = rememberMatches(blocks, searchQuery, document?.text)
+    var readingAnchor by remember(blocks) { mutableIntStateOf(-1) }
     val hit = matches?.current
     var pending by remember(matches) { mutableStateOf<TextHit?>(null) }
     val target = remember { BringIntoViewRequester() }
@@ -503,6 +517,7 @@ internal fun ResultContent(
         pending = null
         if (hit != null) {
             manualScrollCallback.value?.invoke()
+            if (document != null) return@LaunchedEffect
             if (listState.layoutInfo.visibleItemsInfo.none { it.index == hit.block }) {
                 listState.scrollToItem(hit.block)
             }
@@ -510,8 +525,11 @@ internal fun ResultContent(
         }
     }
     val followNonce = playbackState?.followScrollNonce ?: 0
-    LaunchedEffect(activePos?.segmentId, followActive, followNonce) {
-        if (!followActive || activePos == null) return@LaunchedEffect
+    LaunchedEffect(document) {
+        if (document == null && readingAnchor >= 0) listState.scrollToItem(readingAnchor)
+    }
+    LaunchedEffect(activePos?.segmentId, followActive, followNonce, document) {
+        if (document != null || !followActive || activePos == null) return@LaunchedEffect
         val targetBlockIdx = blocks.indexOfFirst { block ->
             block.parts.any { it.segmentIndex == activePos.segmentId }
         }
@@ -582,6 +600,20 @@ internal fun ResultContent(
                 modifier = Modifier
                     .weight(1f)
                     .padding(16.dp),
+            )
+        } else if (document != null) {
+            ContinuousTranscript(
+                modifier = Modifier.weight(1f).fillMaxWidth().testTag(TRANSCRIPT_LIST_TAG),
+                document = document,
+                initialBlock = { listState.firstVisibleItemIndex },
+                onAnchor = { readingAnchor = it },
+                scalePercent = transcriptScalePercent,
+                matches = matches,
+                active = activePos,
+                follow = followActive,
+                followNonce = followNonce,
+                onManualScroll = onManualScroll,
+                onTap = if (playbackState?.sourceAvailable == true) onBlockTap else null,
             )
         } else {
             LazyColumn(

@@ -9,11 +9,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
+import dev.dubr1k.gigaam.ui.AppIcons
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -47,7 +53,8 @@ internal fun rememberNotebook(): Notebook {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun NotesScreen(book: Notebook) {
-    BackHandler { book.back() }
+    var replyQuery by remember(book.page) { mutableStateOf<String?>(null) }
+    BackHandler { if (replyQuery != null) replyQuery = null else book.back() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (book.dirty) book.flush() }
     val page = book.page
     if (page == Page.SETTINGS) {
@@ -66,11 +73,30 @@ internal fun NotesScreen(book: Notebook) {
         else -> R.string.note_notes
     }
     Scaffold(modifier = Modifier.imePadding(), topBar = {
-        TopAppBar(title = { Text(stringResource(title), maxLines = 1, overflow = TextOverflow.Ellipsis) }, navigationIcon = {
-            IconButton(onClick = book::back, modifier = Modifier.testTag("notes-back"), enabled = !book.busy) {
+        TopAppBar(title = {
+            if (replyQuery == null) {
+                Text(stringResource(title), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                val focus = remember { FocusRequester() }
+                TextField(replyQuery.orEmpty(), { replyQuery = it }, singleLine = true,
+                    placeholder = { Text(stringResource(R.string.note_find_reply), maxLines = 1) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("reply-query"))
+                LaunchedEffect(focus) { focus.requestFocus() }
+            }
+        }, navigationIcon = {
+            IconButton(onClick = { if (replyQuery != null) replyQuery = null else book.back() },
+                modifier = Modifier.testTag("notes-back"), enabled = !book.busy) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
             }
         }, actions = {
+            if (page == Page.PICK) {
+                val searching = replyQuery != null
+                IconButton(onClick = { replyQuery = if (searching) null else "" },
+                    modifier = Modifier.testTag("reply-find")) {
+                    Icon(if (searching) Icons.Default.Close else Icons.Default.Search,
+                        stringResource(if (searching) R.string.find_close else R.string.note_find_reply))
+                }
+            }
             if (page == Page.LIST) TextButton(onClick = book::settings, enabled = !book.busy) {
                 Text(stringResource(R.string.note_ai))
             }
@@ -88,7 +114,7 @@ internal fun NotesScreen(book: Notebook) {
             when (page) {
                 Page.EDIT -> NoteEditor(book, checkNotNull(book.draft))
                 Page.LIST, Page.APPEND -> NoteList(book, page == Page.APPEND)
-                Page.PICK -> ReplyPicker(book)
+                Page.PICK -> ReplyPicker(book, replyQuery.orEmpty().trim())
                 else -> Unit
             }
         }
@@ -119,23 +145,52 @@ private fun ColumnScope.NoteList(book: Notebook, append: Boolean) {
 }
 
 @Composable
-private fun ColumnScope.ReplyPicker(book: Notebook) {
-    var chosen by remember(book.lines) { mutableStateOf(emptySet<Int>()) }
+private fun ColumnScope.ReplyPicker(book: Notebook, query: String) {
     val lines = book.lines
-    val all = chosen.size == lines.size
-    TextButton(onClick = { chosen = if (all) emptySet() else lines.indices.toSet() }) {
-        Text(stringResource(if (all) R.string.note_clear else R.string.note_all))
+    var chosen by remember(lines) { mutableStateOf(emptySet<Int>()) }
+    val visible = remember(lines, query) {
+        if (query.isEmpty()) null else lines.indices.filter { lines[it].contains(query, ignoreCase = true) }
     }
-    LazyColumn(Modifier.weight(1f)) {
-        itemsIndexed(lines) { index, text ->
-            ListItem(headlineContent = { Text(text) }, leadingContent = { Checkbox(index in chosen, null) },
+    val count = visible?.size ?: lines.size
+    val all = count > 0 && (visible?.all { it in chosen } ?: (chosen.size == lines.size))
+    val list = rememberLazyListState()
+    LaunchedEffect(query) { list.scrollToItem(0) }
+    val copy = rememberCopyText()
+    fun selectedLines() = chosen.sorted().map(lines::get)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(enabled = count > 0, onClick = {
+            chosen = when {
+                visible == null -> if (all) emptySet() else lines.indices.toSet()
+                all -> chosen - visible.toSet()
+                else -> chosen + visible
+            }
+        }) {
+            Text(stringResource(when {
+                visible != null && all -> R.string.note_clear_found
+                visible != null -> R.string.note_all_found
+                all -> R.string.note_clear
+                else -> R.string.note_all
+            }))
+        }
+        Text(stringResource(R.string.note_chosen_count, chosen.size), Modifier.weight(1f),
+            style = MaterialTheme.typography.labelMedium)
+        IconButton(onClick = { copy(selectedLines().joinToString("\n")) }, enabled = chosen.isNotEmpty(),
+            modifier = Modifier.testTag("reply-copy")) {
+            Icon(AppIcons.ContentCopy, stringResource(R.string.action_copy_short))
+        }
+    }
+    LazyColumn(Modifier.weight(1f), state = list) {
+        if (count == 0) item { Text(stringResource(R.string.note_no_replies)) }
+        items(count, key = { visible?.get(it) ?: it }) { row ->
+            val index = visible?.get(row) ?: row
+            ListItem(headlineContent = { Text(lines[index]) }, leadingContent = { Checkbox(index in chosen, null) },
                 modifier = Modifier.testTag("reply-$index").toggleable(index in chosen) {
                     chosen = if (it) chosen + index else chosen - index
                 })
         }
     }
     NoteAction.entries.filterNot { it == NoteAction.SELECT }.forEach { action ->
-        TextButton(onClick = { book.choose(action, lines.filterIndexed { index, _ -> index in chosen }) },
+        TextButton(onClick = { book.choose(action, selectedLines()) },
             enabled = chosen.isNotEmpty(), modifier = Modifier.fillMaxWidth()) { Text(stringResource(action.label)) }
     }
 }
@@ -163,9 +218,27 @@ private fun ColumnScope.NoteEditor(book: Notebook, note: Note) {
 
 @Suppress("DEPRECATION")
 @Composable
-private fun NoteMenu(book: Notebook, note: Note) {
+private fun rememberCopyText(): (String) -> Unit {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    return remember(context, clipboard) {
+        { text: String ->
+            try {
+                clipboard.setText(AnnotatedString(text))
+                if (android.os.Build.VERSION.SDK_INT < 33) {
+                    Toast.makeText(context, R.string.copied_to_clipboard, Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: RuntimeException) {
+                Toast.makeText(context, R.string.note_copy_error, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteMenu(book: Notebook, note: Note) {
+    val context = LocalContext.current
+    val copy = rememberCopyText()
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
@@ -188,11 +261,7 @@ private fun NoteMenu(book: Notebook, note: Note) {
             onClick = { menu = false; book.edit(note.copy(pinned = !note.pinned)) })
         DropdownMenuItem(text = { Text(stringResource(R.string.action_copy_short)) }, onClick = {
             menu = false
-            try {
-                clipboard.setText(AnnotatedString(note.body))
-            } catch (_: RuntimeException) {
-                Toast.makeText(context, R.string.note_copy_error, Toast.LENGTH_SHORT).show()
-            }
+            copy(note.body)
         })
         DropdownMenuItem(text = { Text(stringResource(R.string.note_share)) }, onClick = {
             menu = false

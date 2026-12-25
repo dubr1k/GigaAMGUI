@@ -175,6 +175,7 @@ fun GigaAmApp(
     }
 
     var searchQuery by remember(activeResultKey) { mutableStateOf<String?>(null) }
+    var continuous by androidx.compose.runtime.saveable.rememberSaveable(activeResultKey) { mutableStateOf(false) }
     LaunchedEffect(availableIds, selectionTab) {
         if (selectionTab != null) {
             if (selectionTab != showRecordings) clearSelection() else {
@@ -272,6 +273,8 @@ fun GigaAmApp(
                     }
                     ResultTopBar(
                         onSearch = { searchQuery = "" },
+                        continuous = continuous,
+                        onToggleView = { continuous = !continuous },
                         fileName = resultFileName,
                         transcript = resultTranscript,
                         transcriptScalePercent = transcriptScalePercent,
@@ -446,6 +449,7 @@ fun GigaAmApp(
             opened != null -> key(opened.id) {
                 ResultContent(
                     searchQuery = searchQuery,
+                    continuous = continuous,
                     modifier = contentModifier,
                     fileName = opened.fileName,
                     modelLabel = opened.modelLabel,
@@ -470,6 +474,7 @@ fun GigaAmApp(
 
             state is TranscriptionState.Done -> ResultContent(
                 searchQuery = searchQuery,
+                continuous = continuous,
                 modifier = contentModifier,
                 fileName = state.fileName,
                 modelLabel = state.modelLabel,

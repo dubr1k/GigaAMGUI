@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
 internal data class TextHit(val block: Int, val start: Int, val end: Int)
 
 internal class TranscriptMatches(val hits: List<TextHit>) {
-    val byBlock = hits.groupBy { it.block }
+    val byBlock by lazy { hits.groupBy { it.block } }
     var index by mutableIntStateOf(0)
         private set
     val current get() = hits.getOrNull(index)
@@ -48,19 +48,21 @@ internal class TranscriptMatches(val hits: List<TextHit>) {
 }
 
 @Composable
-internal fun rememberMatches(blocks: List<ReadingBlock>, query: String?): TranscriptMatches? {
+internal fun rememberMatches(blocks: List<ReadingBlock>, query: String?, continuous: String?): TranscriptMatches? {
     val needle = query?.trim().orEmpty()
-    var matches by remember(blocks, needle) { mutableStateOf<TranscriptMatches?>(null) }
-    LaunchedEffect(blocks, needle) {
+    var matches by remember(blocks, needle, continuous) { mutableStateOf<TranscriptMatches?>(null) }
+    LaunchedEffect(blocks, needle, continuous) {
         if (needle.isEmpty()) return@LaunchedEffect
         delay(150)
         matches = withContext(Dispatchers.Default) {
             val hits = mutableListOf<TextHit>()
-            blocks.forEachIndexed { index, block ->
-                ensureActive()
+            val count = if (continuous != null) 1 else blocks.size
+            for (index in 0 until count) {
+                val text = continuous ?: blocks[index].text
                 var offset = 0
                 while (true) {
-                    val start = block.text.indexOf(needle, offset, ignoreCase = true)
+                    ensureActive()
+                    val start = text.indexOf(needle, offset, ignoreCase = true)
                     if (start < 0) break
                     offset = start + needle.length
                     hits.add(TextHit(index, start, offset))

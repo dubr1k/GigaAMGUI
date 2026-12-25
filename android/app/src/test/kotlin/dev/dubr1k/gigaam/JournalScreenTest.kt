@@ -132,6 +132,20 @@ class JournalScreenTest {
     }
 
     @Test
+    fun openedRecordSwitchesViewsWithoutChangingTheResult() {
+        setContent(TranscriptionState.Empty, records = listOf(record), opened = record)
+        fun toggle() {
+            compose.onNodeWithContentDescription(context.getString(R.string.result_more_actions)).performClick()
+            compose.onNodeWithTag("transcript-toggle-view").performClick()
+        }
+        toggle()
+        compose.onNodeWithTag("transcript-block-0").assertDoesNotExist()
+        compose.onNodeWithText(record.fileName).assertIsDisplayed()
+        toggle()
+        compose.onNodeWithText("Добрый день.").assertIsDisplayed()
+    }
+
+    @Test
     fun openedRecordWithoutSpeakerLabelsOffersOnlyGeneralFormats() {
         setContent(TranscriptionState.Empty, records = listOf(record), opened = record)
 

@@ -8,6 +8,11 @@
     <string name="note_selected">Process selection</string>
     <string name="note_ai">AI settings</string>
     <string name="note_search">Search notes</string>
+    <string name="note_find_reply">Search replies</string>
+    <string name="note_all_found">Select matches</string>
+    <string name="note_clear_found">Deselect matches</string>
+    <string name="note_chosen_count">Selected: %1$d</string>
+    <string name="note_no_replies">No matching replies</string>
     <string name="note_title">Title</string>
     <string name="note_body">Note text</string>
     <string name="note_pin">Pin</string>

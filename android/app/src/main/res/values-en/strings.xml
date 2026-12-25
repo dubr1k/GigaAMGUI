@@ -149,7 +149,7 @@
     <string name="playback_pause">Pause</string>
     <string name="playback_speed">Playback speed</string>
     <string name="playback_return">Back to playback</string>
-    <string name="playback_by_segments">By segments</string>
+    <string name="playback_by_segments">From phrase start</string>
     <string name="playback_choose_source">Choose source</string>
     <string name="playback_source_unavailable">Source audio is unavailable</string>
     <string name="playback_source_revoked">Access to source audio was revoked</string>
@@ -181,6 +181,8 @@
     <string name="result_details_title">File details</string>
     <string name="action_close">Close</string>
     <string name="recording_live_draft">Draft</string>
+    <string name="view_segments">By segment</string>
+    <string name="view_continuous">Without timestamps</string>
     <string name="find_transcript">Find in transcript</string>
     <string name="find_close">Close search</string>
     <string name="find_previous">Previous match</string>
