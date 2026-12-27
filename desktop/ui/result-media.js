@@ -141,7 +141,8 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
   const screen = query("result-video-screen");
   // WebKitGTK's native fullscreen video plane can stay black while audio
   // plays. Fullscreen the containing layer there; keep WebView2's player.
-  const fullscreenTarget = () => win.navigator.userAgent.includes("Linux") ? screen : video;
+  const linux = win.navigator.userAgent.includes("Linux");
+  const fullscreenTarget = () => linux ? screen : video;
   const grip = query("result-video-grip");
   const videoButton = query("result-mode-video");
   const audioButton = query("result-mode-audio");
@@ -381,8 +382,20 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     }).finally(() => { item.pending = null; });
   }
 
+  // WebKitGTK also implements a rate change as a synchronous GStreamer
+  // seek. During software playback the video thread can be waiting on
+  // this very UI thread to paint. Release it before either kind of seek.
+  function pauseForSeek() {
+    if (linux && video.videoWidth && !video.paused) {
+      playAfterSeek = true;
+      video.pause();
+    }
+  }
+
   function setPosition(ms) {
-    if (Math.round(video.currentTime * 1000) !== ms) video.currentTime = ms / 1000;
+    if (Math.round(video.currentTime * 1000) === ms) return;
+    pauseForSeek();
+    video.currentTime = ms / 1000;
   }
 
   function play(startMs, endMs) {
@@ -390,7 +403,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     setPosition(startMs);
     // On resume WebKitGTK applies the playback rate by seeking to the
     // current frame. Finish the word seek first, or both seeks can race.
-    playAfterSeek = video.paused && video.seeking;
+    if (video.paused && video.seeking) playAfterSeek = true;
     if (!playAfterSeek) return startPlayback(video);
   }
 
@@ -432,7 +445,15 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
   on(videoButton, "click", () => setMode("video"));
   on(audioButton, "click", () => setMode("audio"));
   on(volume, "input", () => { if (video) { video.muted = false; video.volume = Number(volume.value); } });
-  on(speed, "change", () => { if (video) video.playbackRate = Number(speed.value); });
+  on(speed, "change", () => {
+    const rate = Number(speed.value);
+    if (!video || video.playbackRate === rate) return;
+    pauseForSeek();
+    video.playbackRate = rate;
+    // The DOM pause event can precede GStreamer's PAUSED state. Wait for
+    // seeked at the current position; never replace an in-flight word seek.
+    if (playAfterSeek && !video.seeking) video.currentTime = Math.round(video.currentTime * 1000) / 1000;
+  });
   on(doc, "fullscreenchange", () => {
     if (video) video.controls = Boolean(doc.fullscreenElement?.contains(video));
   });

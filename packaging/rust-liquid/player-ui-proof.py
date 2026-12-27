@@ -110,7 +110,19 @@ class Media:
         require(sorted(s['codec_type'] for s in streams) == ['audio', 'video'], 'Missing A/V stream')
         for stream in streams:
             require(abs(float(stream['duration']) - (end - start) / 1000) < .16, 'Wrong clip duration')
-        self.run('-i', clip, '-map', '0:v:0', '-map', '0:a:0', '-f', 'null', '-')
+        # Decode the reference linearly, so a seek to the preceding keyframe
+        # in the exporter cannot make both sides wrong in the same way.
+        def frames(path, *args):
+            return self.run('-i', path, *args, '-an', '-vf', 'scale=80:45:flags=area',
+                            '-pix_fmt', 'gray', '-f', 'rawvideo', '-')
+        decoded = frames(clip)
+        count = len(decoded) // (80 * 45)
+        require(count and abs(count * 40 - (end - start)) <= 40, 'Unexpected number of frames at 25 fps')
+        expected = frames(source, '-ss', f'{start}ms', '-frames:v', str(count))
+        mse = sum((x - y) ** 2 for x, y in zip(expected, decoded, strict=True)) / len(decoded)
+        print(f'Compared {count} video frames from {start} ms, luma MSE {mse:.2f}')
+        require(mse < 12, 'Exported frames do not match the selected source interval')
+
         # Compare actual speech, not just stream metadata. A clip of the right
         # length from the beginning of the file must fail this check.
         def samples(*args):
@@ -313,6 +325,19 @@ class Player(UI.WebDriver):
         self.until('q("#result-feedback").textContent.includes("selection.mp4")')
         self.shot('export')
         media.check_clip(source, clip, start, end)
+        if not self.observe('getSelection().toString()'):
+            self.select_words()
+        self.click('#result-play-selection')
+        self.until(f'!video.paused && video.currentTime*1000 > {start}+200')
+        self.click('#playback-toggle')
+        self.until(f'video.paused && !video.seeking && video.currentTime*1000 < {end}-200')
+        paused = self.observe('video.currentTime')
+        self.click('#result-mode-audio')
+        self.click('#playback-toggle')
+        self.until(f'!video.offsetWidth && !video.paused && video.currentTime > {paused}+.1')
+        self.click('#result-mode-video')
+        self.until(f'video.paused && !video.seeking && Math.abs(video.currentTime*1000-{end}) < 10')
+        print('PASS: resumed the paused selection in audio mode and stopped at its original end')
         self.click('#playback-stop')
         self.until('video.paused && !video.seeking && video.currentTime === 0')
         if not self.observe('getSelection().toString()'):
@@ -395,14 +420,37 @@ class Player(UI.WebDriver):
     def switch_during_seek(self):
         if not self.observe('video.offsetWidth'):
             self.click('#result-mode-video')
+        times = self.observe('[...text.querySelectorAll(".transcript-word")].map(w => +w.dataset.startMs)')
+
+        def word(index):
+            self.click(f'#result-content .transcript-word[data-start-ms="{times[index]}"]')
+
+        # A late seeked event must not resume a cancelled action or override
+        # the user's last click, even when the decoder was still loading.
+        word(-2)
+        self.click('#playback-toggle')
+        self.until(f'video.paused && !video.seeking && Math.abs(+seek.value-{times[-2]}) < 600')
+        word(1)
+        self.click('#playback-stop')
+        self.until('video.paused && !video.seeking && video.currentTime === 0 && +seek.value === 0')
+        word(1)
+        word(-2)
+        word(2)
+        self.until(f'!video.paused && !video.seeking && video.currentTime*1000 > {times[2]}+80 && video.currentTime*1000 < {times[2]}+700')
+        print('PASS: pause, stop and three consecutive word clicks during seek')
+        for rate in ('1', '0.75', '1.25'):
+            before = self.observe('video.currentTime')
+            TINY['select'](self, '#result-video-speed', rate)
+            self.until(f'!video.paused && !video.seeking && video.playbackRate === {rate} && video.currentTime > {before}+.15')
+        print('PASS: changed speed while video was playing')
         # Also switch immediately after the word click, without waiting for
         # the decoder to finish seeking or paint the first frame.
         for rate in ('1', '1.25'):
             TINY['select'](self, '#result-video-speed', rate)
             self.click('#playback-stop')
             self.until('video.currentTime === 0 && !video.seeking')
-            start = self.observe('+text.querySelectorAll(".transcript-word")[1].dataset.startMs')
-            self.click(f'#result-content .transcript-word[data-start-ms="{start}"]')
+            start = times[1]
+            word(1)
             self.click('#result-mode-audio')
             with check_output(self, f'quick switch at {rate}x'):
                 self.until(f'!video.offsetWidth && !video.paused && video.currentTime*1000 > {start} + 800')
