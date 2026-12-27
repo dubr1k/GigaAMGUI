@@ -34,11 +34,29 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def windows_meter():
+    from comtypes import CLSCTX_ALL  # type: ignore[import-not-found]
+    from pycaw.pycaw import AudioUtilities, EDataFlow, ERole, IAudioMeterInformation  # type: ignore[import-not-found]
+
+    device = AudioUtilities.GetDeviceEnumerator().GetDefaultAudioEndpoint(
+        EDataFlow.eRender.value, ERole.eMultimedia.value)
+    name = AudioUtilities.CreateDevice(device).FriendlyName
+    require('VB-Audio' in name, f'Not the expected virtual speaker: {name}')
+    print('Windows render meter:', name)
+    interface = device.Activate(IAudioMeterInformation._iid_, CLSCTX_ALL, None)
+    return interface.QueryInterface(IAudioMeterInformation)
+
+
 @contextmanager
-def check_output(label):
+def check_output(player, label):
     """Measure only the dedicated CI sink, never a microphone or the default source."""
     if WINDOWS:
+        before = player.audible
         yield
+        if player.meter is not None:
+            readings = player.audible - before
+            print(f'{label}: {readings} non-silent meter readings on the Windows output')
+            require(readings >= 3, f'No sustained signal on the Windows output during {label}')
         return
     with tempfile.TemporaryFile() as raw:
         recorder = subprocess.Popen(['parec', '--device=proof.monitor', '--raw', '--rate=8000',
@@ -105,6 +123,9 @@ class Media:
 
 
 class Player(UI.WebDriver):
+    meter = None
+    audible = 0
+
     def observe(self, expr, *args):
         return self.command('POST', '/execute/sync', {'args': list(args), 'script': '''
             const q = s => document.querySelector(s), video = q('#result-video-screen video');
@@ -113,7 +134,12 @@ class Player(UI.WebDriver):
             return ''' + expr})
 
     def until(self, expr, seconds=12):
-        return UI.wait_for(expr, lambda: self.observe(expr), seconds, interval=.06)
+        def check():
+            if self.meter is not None and self.meter.GetPeakValue() > .001:
+                self.audible += 1
+            return self.observe(expr)
+
+        return UI.wait_for(expr, check, seconds, interval=.06)
 
     def shot(self, name):
         path = self.out / f'{name}.png'
@@ -233,7 +259,7 @@ class Player(UI.WebDriver):
         playing = self.observe('video.currentTime')
         decoded = self.observe('video.webkitAudioDecodedByteCount')
         self.click('#result-mode-audio')
-        with check_output('audio mode'):
+        with check_output(self, 'audio mode'):
             self.until(f'!video.offsetWidth && !video.paused && video.currentTime > {playing} + .8')
             self.layout('audio-mode')
         if WINDOWS:
@@ -262,7 +288,7 @@ class Player(UI.WebDriver):
         self.click('#result-mode-audio')
         self.click('#result-mode-video')
         require(self.observe('getSelection().toString()') == selected, 'Mode switch discarded selection')
-        with check_output('MP4 selection'):
+        with check_output(self, 'MP4 selection'):
             self.click('#result-play-selection')
             self.until(f'!video.paused && video.currentTime*1000 >= {start}-50 && video.currentTime*1000 < {end}')
             self.until(f'video.paused && Math.abs(video.currentTime*1000-{end}) < 50 && Math.abs(+seek.value-{end}) < 50')
@@ -333,12 +359,12 @@ class Player(UI.WebDriver):
         TINY['select'](self, '#result-file-select', '1')
         self.until('!video && q("#result-video-tools").hidden && q("#result-save-mp4").hidden && text.querySelectorAll(".transcript-word").length >= 5')
         start, end = self.select_words()
-        with check_output('WAV selection'):
+        with check_output(self, 'WAV selection'):
             self.click('#result-play-selection')
             self.until(f'bar.dataset.state === "error" || (bar.dataset.state === "stopped" && Math.abs(+seek.value-{end}) < 50)')
         if self.observe('bar.dataset.state === "error"'):
             reason = self.text('#playback-status')
-            require(WINDOWS and 'не найдено устройство воспроизведения' in reason.lower(), reason)
+            require(WINDOWS and self.meter is None and 'не найдено устройство воспроизведения' in reason.lower(), reason)
             require(self.observe('q("#playback-rebind").hidden'), 'A missing sound device is not a missing file')
             print('LIMIT: native WAV audio output unavailable on this runner:', reason)
         else:
@@ -378,7 +404,7 @@ class Player(UI.WebDriver):
             start = self.observe('+text.querySelectorAll(".transcript-word")[1].dataset.startMs')
             self.click(f'#result-content .transcript-word[data-start-ms="{start}"]')
             self.click('#result-mode-audio')
-            with check_output(f'quick switch at {rate}x'):
+            with check_output(self, f'quick switch at {rate}x'):
                 self.until(f'!video.offsetWidth && !video.paused && video.currentTime*1000 > {start} + 800')
             self.click('#result-mode-video')
             self.until('video.offsetWidth && !video.paused')
@@ -496,6 +522,8 @@ def main():
         os.environ['GIGAAM_DATA_DIR'] = str(root / 'models-root')
         driver = Player(args.app.resolve(), native, root / 'profile', out / 'driver.log')
         driver.out = out
+        if WINDOWS and os.getenv('GIGAAM_PROOF_TEST_SPEAKERS') == '1':
+            driver.meter = windows_meter()
         try:
             driver.start()
             driver.transcribe(sources, Path(output))

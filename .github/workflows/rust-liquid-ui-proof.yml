@@ -17,6 +17,10 @@ on:
         description: Check installed playback and release notes only (not a release attestation)
         type: boolean
         default: false
+      windows_test_output:
+        description: Test sound on a disposable hosted Windows player runner with VB-CABLE (donationware)
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["Rust Liquid candidate builds"]
     types: [completed]
@@ -746,6 +750,39 @@ jobs:
             exec /usr/bin/python3 -u packaging/rust-liquid/player-ui-proof.py \
               --app "$GITHUB_WORKSPACE/candidate-package/${{ matrix.asset }}" --diagnostics player-proof
           '
+      # Test-only virtual speakers. No driver in the app, no new trusted
+      # publishers, no test signing, no microphone or loopback recording.
+      - name: Provision virtual speakers on the disposable Windows runner
+        if: runner.os == 'Windows' && inputs.windows_test_output
+        timeout-minutes: 4
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Expected an ephemeral hosted runner' }
+          function Get-VerifiedArchive($url, $name, $digest) {
+            $folder = Join-Path $env:RUNNER_TEMP $name
+            Invoke-WebRequest $url -OutFile "$folder.zip"
+            if ((Get-FileHash "$folder.zip").Hash -ne $digest) { throw "Unexpected SHA256 for $name" }
+            Expand-Archive -LiteralPath "$folder.zip" -DestinationPath $folder
+            return $folder
+          }
+          $wdk = Get-VerifiedArchive 'https://api.nuget.org/v3-flatcontainer/microsoft.windows.wdk.x64/10.0.26100.6584/microsoft.windows.wdk.x64.10.0.26100.6584.nupkg' 'wdk' 'c393d03dfb640b5c92f546b32f6770ef68cd3aaf691956e7d66d8e2c28a1b55e'
+          $devcon = Join-Path $wdk 'c\tools\10.0.26100.0\x64\devcon.exe'
+          $cable = Get-VerifiedArchive 'https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip' 'vbcable' 'bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90'
+          foreach ($file in $devcon, "$cable\vbaudio_cable64_win10.cat") {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+              throw "Microsoft signature required: $file"
+            }
+          }
+          & $devcon install "$cable\vbMmeCable64_win10.inf" VBAudioVACWDM
+          if ($LASTEXITCODE -ne 0) { throw 'Windows could not install the signed device' }
+          Restart-Service AudioEndpointBuilder -Force
+          Start-Service AudioSrv
+          Get-PnpDevice -Class AudioEndpoint -PresentOnly | Format-Table Status, FriendlyName
+          python -m pip install --only-binary=:all: 'pycaw==20260927'
+          if ($LASTEXITCODE -ne 0) { throw 'Could not install the audio meter' }
+          'GIGAAM_PROOF_TEST_SPEAKERS=1' >> $env:GITHUB_ENV
       - name: Run installed NSIS app, native Windows dialogs and WebView2
         if: runner.os == 'Windows'
         shell: pwsh
