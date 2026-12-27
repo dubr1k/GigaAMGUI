@@ -734,6 +734,10 @@ jobs:
         shell: bash
         env:
           LC_ALL: C.UTF-8
+          # Include WebKit's state transitions and seeks in driver.log. A
+          # blocked web process cannot return a DOM snapshot to WebDriver.
+          GST_DEBUG: '2,webkitmediaplayer:5'
+          GST_DEBUG_NO_COLOR: '1'
         run: |
           set -euo pipefail
           sudo apt-get install -y --no-install-recommends libfuse2t64 ffmpeg
@@ -749,6 +753,8 @@ jobs:
           PYTHONUTF8: '1'
         run: |
           $ErrorActionPreference = 'Stop'
+          Start-Service -Name AudioSrv
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
           # Independent fixture encoder and verifier, not in the application's PATH.
           $archive = Join-Path $env:RUNNER_TEMP 'fixture-ffmpeg.zip'
           $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-N-127021-ge0c94b2d1c-win64-gpl.zip'

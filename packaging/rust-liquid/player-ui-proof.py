@@ -73,6 +73,16 @@ class Media:
         self.run('-i', video, '-c', 'copy', other)
         return video, wav, other
 
+    def fullscreen_frame(self, screenshot):
+        # A working UI, seek bar and decoder clock can all surround a black
+        # video plane. The actual testsrc2 picture is predominantly saturated.
+        rgb = self.run('-i', screenshot, '-vf', 'scale=80:50', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-')
+        pixels = zip(*[iter(rgb)] * 3, strict=True)
+        colored = sum(max(p) - min(p) > 90 for p in pixels)
+        print(f'{screenshot.name}: {colored} colored samples out of 4000')
+        require(colored > 1600, 'No visible test picture in fullscreen')
+        return rgb
+
     def check_clip(self, source, clip, start, end):
         streams = json.loads(subprocess.check_output([
             self.ffprobe, '-v', 'error', '-of', 'json', '-show_entries',
@@ -358,7 +368,7 @@ class Player(UI.WebDriver):
             self.click('#playback-stop')
             print('PASS: immediate video/audio/video switch on word seek at', rate)
 
-    def display_modes(self):
+    def display_modes(self, media):
         if self.state('#result-video-pip', 'displayed'):
             self.click('#result-video-pip')
             self.until('document.pictureInPictureElement === video || q("#result-feedback").classList.contains("visible")')
@@ -372,15 +382,25 @@ class Player(UI.WebDriver):
             print('Picture in Picture is not advertised by this engine')
         if self.state('#result-video-fullscreen', 'displayed'):
             self.click('#result-video-fullscreen')
-            self.until('document.fullscreenElement === video && video.controls')
+            self.until('document.fullscreenElement?.contains(video) && video.controls && !video.seeking && video.readyState >= 2')
+            require(self.observe('video.paused'), 'Fullscreen unexpectedly started playback')
             self.shot('fullscreen')
+            self.click('#result-video-screen video')
+            self.until('!video.paused && video.currentTime > 1.6')
+            self.shot('fullscreen-playing')
             if WINDOWS:
                 from pywinauto import keyboard  # type: ignore[import-not-found]
                 keyboard.send_keys('{ESC}')
             else:
                 UI.xdotool('key', '--clearmodifiers', 'Escape')
-            self.until('!document.fullscreenElement && !video.controls && video.paused')
-            print('PASS: Fullscreen entered and returned without starting playback')
+            self.until('!document.fullscreenElement && !video.controls && !video.paused')
+            self.click('#playback-toggle')
+            self.until('video.paused && video.currentTime > 1.6')
+            first = media.fullscreen_frame(self.out / 'fullscreen.png')
+            second = media.fullscreen_frame(self.out / 'fullscreen-playing.png')
+            changed = sum(abs(a - b) > 60 for a, b in zip(first, second, strict=True))
+            require(changed > 300, 'Fullscreen video frame frozen during playback')
+            print('PASS: Fullscreen entered paused, showed moving picture and returned playing')
 
     def updates(self):
         self.click('#settings')
@@ -467,17 +487,20 @@ def main():
             require(hashlib.sha256(sources[0].read_bytes()).digest() == digest, 'Original media changed')
             driver.other_files(driver.compact())
             driver.switch_during_seek()
-            driver.display_modes()
+            driver.display_modes(media)
             driver.updates()
             preview(driver, root / 'preview')
         except Exception:
             if driver.session:
                 driver.screenshot(out / 'failure.png')
-                print('Last UI state:', driver.observe('''[innerWidth, innerHeight,q('#progress-status')?.textContent,
-                    q('#result-video-note')?.innerText, q('#result-feedback')?.innerText,bar?.dataset.state,
-                    q('#playback-status')?.textContent,seek?.value,video?.readyState,video?.currentTime,video?.paused,
-                    video?.seeking,video?.networkState,video?.playbackRate,video?.muted,video?.offsetWidth,
-                    video?.audioTracks?.[0]?.enabled,video?.played?.length,video?.error?.message]'''))
+                try:
+                    print('Last UI state:', driver.observe('''[innerWidth, innerHeight,q('#progress-status')?.textContent,
+                        q('#result-video-note')?.innerText, q('#result-feedback')?.innerText,bar?.dataset.state,
+                        q('#playback-status')?.textContent,seek?.value,video?.readyState,video?.currentTime,video?.paused,
+                        video?.seeking,video?.networkState,video?.playbackRate,video?.muted,video?.offsetWidth,
+                        video?.audioTracks?.[0]?.enabled,video?.played?.length,video?.error?.message]'''))
+                except (OSError, UI.WebDriverError) as error:
+                    print('WebView did not respond to diagnostics:', error)
             raise
         finally:
             driver.close()
