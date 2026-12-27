@@ -25,7 +25,11 @@ async function run() {
       process.stdout.write(`${JSON.stringify({ command, args })}\n`);
     });
   }
-  const browser = await chromium.launch({ channel: "chrome", headless: true, args: ["--mute-audio"] });
+  const executablePath = process.env.GIGAAM_TEST_CHROME;
+  const browser = await chromium.launch({
+    ...(executablePath ? { executablePath } : { channel: "chrome" }),
+    headless: true, args: ["--mute-audio"],
+  });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "ru-RU" });
   page.setDefaultTimeout(4500);
   const errors = [];
@@ -166,7 +170,7 @@ async function run() {
     await button("result-video-grip").press("ArrowRight");
     if (await button("result-video-fullscreen").isVisible()) {
       await button("result-video-fullscreen").click();
-      await until(() => document.fullscreenElement === document.querySelector("video"));
+      await until(() => document.fullscreenElement?.contains(document.querySelector("video")) && document.querySelector("video").controls);
       await page.evaluate(() => document.exitFullscreen());
       await until(() => !document.fullscreenElement);
       assert.equal((await state()).paused, true);
@@ -211,6 +215,12 @@ async function run() {
     await button("result-find-input").fill("фрагмент");
     await geometry(true);
     await shot("find-200");
+    await page.setViewportSize({ width: 1008, height: 681 });
+    await geometry(true);
+    assert.ok(await button("playback-bar").evaluate(el => {
+      const scroll = el.closest(".main-scroll");
+      return el.getBoundingClientRect().bottom <= scroll.getBoundingClientRect().bottom;
+    }));
     await button("result-find-close").click();
     await button("result-text-scale-btn").click();
     await page.locator('#result-text-scale-popover [data-scale-value="100"]').click();
@@ -240,6 +250,10 @@ async function run() {
     await button("result-edit-toggle").click();
     await button("language-toggle").click();
     await until(() => document.querySelector("#result-mode-audio").textContent === "Audio only");
+    assert.equal(await button("result").textContent(), "Result");
+    await button("global-search").fill("Result");
+    await button("global-search").press("Enter");
+    await until(() => document.querySelector("#result-feedback").textContent.includes("Opened Result"));
     await page.setViewportSize({ width: 1024, height: 720 });
     await geometry(true);
     await shot("compact");

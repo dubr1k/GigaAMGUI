@@ -35,15 +35,8 @@ const defaults = {
 };
 
 const storageKey = "gigaam-desktop-settings-v1";
-const pages = new Map([
-  ["processing", "Обработка"],
-  ["result", "Результат"],
-  ["live", "Live"],
-  ["llm", "LLM"],
-  ["api", "API"],
-  ["history", "Журнал"],
-  ["settings", "Настройки"],
-]);
+const pages = new Map(Array.from(document.querySelectorAll(".nav-item[data-page-target]"),
+  (button) => [button.dataset.pageTarget, button]));
 const apiExamples = {
   python: `from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:8000/v1", api_key="gam_...")
@@ -137,9 +130,7 @@ function showPage(pageId) {
     page.hidden = !isActive;
     page.classList.toggle("active", isActive);
   });
-  document.querySelectorAll(".nav-item[data-page-target]").forEach((button) => {
-    button.classList.toggle("active", button.dataset.pageTarget === pageId);
-  });
+  pages.forEach((button, id) => button.classList.toggle("active", id === pageId));
   document.querySelector(".main-scroll").scrollTo({ top: 0, behavior: "instant" });
   transcript?.setPage(pageId);
 }
@@ -247,13 +238,15 @@ function setupNavigation() {
   });
   search.addEventListener("keydown", (event) => {
     if (event.key !== "Enter") return;
-    const query = search.value.trim().toLocaleLowerCase("ru");
-    const matched = [...pages.entries()].find(([, label]) => label.toLocaleLowerCase("ru").includes(query));
+    const query = search.value.trim().toLowerCase();
+    const english = document.documentElement.lang === "en";
+    const matched = [...pages.values()].find((button) => button.textContent.toLowerCase().includes(query));
     if (matched) {
-      showPage(matched[0]);
-      showToast(`Открыт раздел «${matched[1]}».`);
+      showPage(matched.dataset.pageTarget);
+      const label = matched.textContent.trim();
+      showToast(english ? `Opened ${label}.` : `Открыт раздел «${label}».`);
     } else if (query) {
-      showToast("Совпадений среди доступных разделов нет.");
+      showToast(english ? "No matching sections." : "Совпадений среди доступных разделов нет.");
     }
   });
 }
@@ -277,27 +270,7 @@ function renderResult(result) {
     }
     content.replaceChildren(text, files);
   }
-  const speakerKinds = new Set();
-  for (const file of result.files) for (const segment of file.segments ?? []) {
-    if (["known", "unknown", "overlap"].includes(segment.speaker_status)) speakerKinds.add(segment.speaker_status);
-  }
-  const speakerExplanations = [];
-  if (speakerKinds.has("known")) speakerExplanations.push("[SPEAKER_n] — предполагаемый говорящий");
-  if (speakerKinds.has("unknown")) speakerExplanations.push("[SPEAKER_UNKNOWN] — говорящий не определён");
-  if (speakerKinds.has("overlap")) speakerExplanations.push("[SPEAKER_OVERLAP] — возможное наложение речи");
-  const speakerLegend = document.querySelector("#result-speaker-legend");
-  speakerLegend.textContent = speakerExplanations.length ? `Метки приблизительны: ${speakerExplanations.join("; ")}.${speakerKinds.has("known") ? " Номера говорящих относятся к одному файлу." : ""}` : "";
-  speakerLegend.hidden = !speakerExplanations.length;
-  const languages = new Set(result.files.flatMap(file => (file.language_segments ?? []).map(segment => segment.language)));
-  const languageLegend = document.querySelector("#result-language-legend");
-  if (languageLegend) {
-    languageLegend.textContent = languages.size ? `Языки распознанных фрагментов TinyASR: ${[...languages].map(code => code.toUpperCase()).join(", ")}` : "";
-    languageLegend.hidden = !languages.size;
-  }
-  const metaFooter = document.querySelector("#result-meta-footer");
-  if (metaFooter) metaFooter.hidden = speakerLegend.hidden && (!languageLegend || languageLegend.hidden);
-  reading?.updateResultDetails(result);
-  if (!reading) document.querySelector("#result-status").textContent = `Обработано файлов: ${result.files.length}`;
+  reading.updateResultDetails(result);
   document.querySelector("#copy-result").disabled = !currentTranscript;
   document.querySelector("#result-to-llm").disabled = !currentTranscript;
 }

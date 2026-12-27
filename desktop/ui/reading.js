@@ -18,6 +18,13 @@ export const READING_STRINGS = Object.freeze({
     scaleResetLabel: "Сбросить размер текста на 100% (Ctrl+0)",
     scaleResetShort: "100%",
     resultTitle: "Результат",
+    navigation: { processing: "Обработка", result: "Результат", history: "Журнал", settings: "Настройки" },
+    sidebar: "Навигация", sections: "Разделы приложения", toolbar: "Панель инструментов",
+    subtitle: "Транскрибация аудио и видео", footer: "Локально. Быстро. Точно.",
+    search: "Поиск разделов...", openSearch: "Открыть поиск", appearance: "Изменить вид",
+    languages: "Языки распознанных фрагментов TinyASR",
+    speakers: { known: "[SPEAKER_n] — предполагаемый говорящий", unknown: "[SPEAKER_UNKNOWN] — говорящий не определён", overlap: "[SPEAKER_OVERLAP] — возможное наложение речи" },
+    speakerLegend: (labels, known) => `Метки приблизительны: ${labels}.${known ? " Номера говорящих относятся к одному файлу." : ""}`,
     resultDetailsButton: "Сведения",
     resultDetailsLabel: "Сведения о файле и параметрах",
     resultDetailsTitle: "Сведения о файле",
@@ -63,6 +70,13 @@ export const READING_STRINGS = Object.freeze({
     scaleResetLabel: "Reset text size to 100% (Ctrl+0)",
     scaleResetShort: "100%",
     resultTitle: "Result",
+    navigation: { processing: "Processing", result: "Result", history: "History", settings: "Settings" },
+    sidebar: "Navigation", sections: "App sections", toolbar: "Toolbar",
+    subtitle: "Audio and video transcription", footer: "Local. Fast. Accurate.",
+    search: "Search sections...", openSearch: "Open search", appearance: "Change appearance",
+    languages: "Languages detected by TinyASR",
+    speakers: { known: "[SPEAKER_n] is the likely speaker", unknown: "[SPEAKER_UNKNOWN] is an unidentified speaker", overlap: "[SPEAKER_OVERLAP] indicates possible overlapping speech" },
+    speakerLegend: (labels, known) => `Speaker labels are estimates: ${labels}.${known ? " Speaker numbers are specific to each file." : ""}`,
     resultDetailsButton: "Details",
     resultDetailsLabel: "File details and parameters",
     resultDetailsTitle: "File details",
@@ -592,8 +606,10 @@ export function setupReading({
     const summaryPill = query("#result-summary-pill");
     const status = query("#result-status");
     const body = query("#result-details-body");
+    const footer = query("#result-meta-footer");
 
     if (!result || !Array.isArray(result.files) || result.files.length === 0) {
+      if (footer) footer.hidden = true;
       if (title) {
         title.textContent = strings.resultTitle;
         title.removeAttribute?.("title");
@@ -649,16 +665,33 @@ export function setupReading({
       nodes.push(item);
     }
 
-    const languages = [...new Set(files.flatMap((file) => (file.language_segments || []).map((segment) => String(segment.language || "").toUpperCase()).filter(Boolean)))];
-    if (languages.length) {
+    const codes = new Set();
+    const kinds = new Set();
+    for (const file of files) {
+      for (const { language } of file.language_segments ?? []) if (language) codes.add(language.toUpperCase());
+      for (const { speaker_status } of file.segments ?? []) {
+        if (Object.hasOwn(strings.speakers, speaker_status)) kinds.add(speaker_status);
+      }
+    }
+    const languages = [...codes].join(", ");
+    if (footer) {
+      const languageLegend = query("#result-language-legend");
+      languageLegend.hidden = !languages;
+      languageLegend.textContent = languages ? `${strings.languages}: ${languages}` : "";
+      const speakerLegend = query("#result-speaker-legend");
+      speakerLegend.hidden = !kinds.size;
+      const labels = Object.keys(strings.speakers).filter((kind) => kinds.has(kind)).map((kind) => strings.speakers[kind]);
+      speakerLegend.textContent = kinds.size ? strings.speakerLegend(labels.join("; "), kinds.has("known")) : "";
+      footer.hidden = languageLegend.hidden && speakerLegend.hidden;
+    }
+    if (languages) {
       const langRow = doc.createElement("p");
       langRow.className = "muted";
-      langRow.textContent = `${strings.resultDetailsLanguages}: ${languages.join(", ")}`;
+      langRow.textContent = `${strings.resultDetailsLanguages}: ${languages}`;
       nodes.push(langRow);
     }
 
-    const hasSpeakers = files.some((file) => (file.segments || []).some((segment) => ["known", "unknown", "overlap"].includes(segment.speaker_status)));
-    if (hasSpeakers) {
+    if (kinds.size) {
       const speakerRow = doc.createElement("p");
       speakerRow.className = "muted";
       speakerRow.textContent = `${strings.resultDetailsSpeakers}: ${strings.resultDetailsSpeakersPresent}`;
@@ -672,6 +705,19 @@ export function setupReading({
     language = String(nextLanguage || "").toLowerCase().startsWith("en") ? "en" : "ru";
     const strings = getReadingStrings(language);
     if (doc?.documentElement) doc.documentElement.lang = language;
+    for (const item of queryAll(".nav-item[data-page-target]")) {
+      const label = strings.navigation[item.dataset.pageTarget];
+      if (label) item.replaceChildren(item.firstElementChild, label);
+    }
+    for (const [selector, label] of [
+      ["#app-sidebar", strings.sidebar], [".sidebar-nav", strings.sections], [".toolbar", strings.toolbar],
+      ["#search-focus", strings.openSearch], ["#appearance-button", strings.appearance],
+    ]) query(selector)?.setAttribute("aria-label", label);
+    query("#global-search")?.setAttribute("placeholder", strings.search);
+    const subtitle = query(".brand span");
+    const footer = query(".sidebar-footer span");
+    if (subtitle) subtitle.textContent = strings.subtitle;
+    if (footer) footer.textContent = strings.footer;
 
     const langPill = query("#language-toggle") || query(".language-pill");
     if (langPill) {

@@ -343,10 +343,17 @@ function createReadingFixture({ width = 1280, storage = new MemoryStorage(), act
     doc,
   );
   resultContent.append(resultPre);
+  const footer = doc.createElement("footer");
+  footer.id = "result-meta-footer";
+  for (const id of ["result-language-legend", "result-speaker-legend"]) {
+    const legend = doc.createElement("p");
+    legend.id = id;
+    footer.append(legend);
+  }
 
   resultPage.append(
     resultTitle, resultSummary, resultScale.anchor, copyResult, resultLlm,
-    detailsBtn, detailsPopover, resultContent,
+    detailsBtn, detailsPopover, resultContent, footer,
   );
 
   const livePage = doc.createElement("section");
@@ -658,6 +665,9 @@ test("Аа/Aa popovers, details popover, Escape focus restore, sync, and RU/EN l
   assert.match(fx.resultSummary.textContent, /TXT/);
   assert.match(fx.detailsBody.textContent, /meeting\.wav/);
   assert.match(fx.detailsBody.textContent, /RU/);
+  const footer = fx.doc.querySelector("#result-meta-footer");
+  assert.match(footer.textContent, /TinyASR: RU/);
+  assert.match(footer.textContent, /Номера говорящих/);
   for (const secret of ["private-user", "private-out", "Секретный текст", "meeting.wav"]) {
     assert.equal(fx.storage.contents().includes(secret), false);
   }
@@ -667,6 +677,9 @@ test("Аа/Aa popovers, details popover, Escape focus restore, sync, and RU/EN l
   fx.langToggle.click();
   assert.equal(fx.reading.getLanguage(), "en");
   assert.equal(fx.doc.documentElement.lang, "en");
+  assert.match(footer.textContent, /Languages detected by TinyASR: RU/);
+  assert.match(footer.textContent, /Speaker numbers/);
+  assert.doesNotMatch(footer.textContent, /[А-Яа-я]/);
   assert.equal(fx.resultScale.trigger.querySelector(".scale-glyph").textContent, "Aa");
   assert.equal(fx.liveScale.trigger.querySelector(".scale-glyph").textContent, "Aa");
   assert.match(fx.resultScale.trigger.getAttribute("aria-label"), /Transcript text size \(175%\)/);

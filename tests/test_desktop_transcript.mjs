@@ -268,10 +268,10 @@ test("result page loads pages, keeps exports exact, plays a clicked word and hig
 });
 
 test("keyboard seek works with End, Home and ArrowLeft and highlights on failed audio device", async () => {
-  let fail = true;
+  let failure = "no output device found";
   const h = harness({
     pages: pagesForTwoFiles(),
-    playImpl: async () => { if (fail) throw new Error("no output device found"); },
+    playImpl: async () => { if (failure) throw new Error(failure); },
   });
   await h.controller.openResult(twoFiles());
   await flush();
@@ -302,6 +302,12 @@ test("keyboard seek works with End, Home and ArrowLeft and highlights on failed 
   assert.equal(words[1].classList.contains("active"), true);
   assert.equal(h.resultBar.bar.getAttribute("data-state"), "error");
   assert.match(h.resultBar.status.textContent, /устройство воспроизведения|no playback device/);
+  assert.equal(h.resultBar.rebind.hidden, true);
+
+  failure = "source_unavailable";
+  h.resultBar.toggle.dispatch("click");
+  await flush();
+  assert.match(h.resultBar.status.textContent, /Выберите исходный файл/);
   assert.equal(h.resultBar.rebind.hidden, false);
 
   // Rebind chooses the original file through the dialog.
@@ -313,7 +319,7 @@ test("keyboard seek works with End, Home and ArrowLeft and highlights on failed 
   assert.equal(h.resultBar.bar.getAttribute("data-state"), "stopped");
 
   // A successful retry clears the error.
-  fail = false;
+  failure = null;
   h.resultBar.toggle.dispatch("click");
   await flush();
   assert.equal(h.resultBar.bar.getAttribute("data-state"), "playing");

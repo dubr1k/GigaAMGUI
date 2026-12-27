@@ -724,8 +724,8 @@ export function setupTranscript({
     }
     if (surface.mode) surface.mode.textContent = surface.modeText;
     if (surface.follow) surface.follow.hidden = !visible || surface.following;
-    if (surface.rebind) surface.rebind.hidden = !visible || !surface.error;
     if (surface.rebind) {
+      surface.rebind.hidden = !visible || !surface.error || isNoDeviceError(surface.error);
       const label = labels.rebind;
       surface.rebind.setAttribute?.("aria-label", label);
       surface.rebind.textContent = label;
@@ -1491,6 +1491,12 @@ export function setupTranscript({
         if (event.button !== 0) return;
         const word = event.target.closest?.("[data-start-ms]");
         if (!word) return;
+        // A click inside a previous selection otherwise only deselects it
+        // in WebKitGTK. Keep Shift extension and multi-click selection native.
+        if (!event.shiftKey && event.detail === 1) {
+          const selection = win.getSelection();
+          if (!selection.isCollapsed && dom.content.contains(selection.anchorNode)) selection.removeAllRanges();
+        }
         word.removeAttribute("tabindex");
         win.requestAnimationFrame(() => word.setAttribute("tabindex", surface.tabStop === word ? "0" : "-1"));
       });

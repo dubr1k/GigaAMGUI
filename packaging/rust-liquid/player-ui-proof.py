@@ -162,7 +162,9 @@ class Player(UI.WebDriver):
                 }
             }
             if ([text, panel, q('.main-scroll')].some(el => el.scrollWidth > el.clientWidth + 1)) errors.push('horizontal overflow');
-            if (rect(bar).bottom > innerHeight + 1 || rect(text).height < 110) errors.push('clipped transport or text');
+            const scroll = q('.main-scroll');
+            if (rect(bar).bottom > rect(scroll).bottom + 1 || rect(text).height < 110) errors.push('clipped transport or text');
+            if (rect(q('#result-meta-footer')).bottom > rect(scroll).bottom + 1) errors.push('clipped footer');
             const box = rect(q('#result-video-screen'));
             return {errors, viewport:[innerWidth, innerHeight], video:[box.width, box.height], text:[rect(text).width, rect(text).height]};
         })()''')
@@ -285,6 +287,15 @@ class Player(UI.WebDriver):
         self.until('q("#result-feedback").textContent.includes("selection.mp4")')
         self.shot('export')
         media.check_clip(source, clip, start, end)
+        self.click('#playback-stop')
+        self.until('video.paused && !video.seeking && video.currentTime === 0')
+        if not self.observe('getSelection().toString()'):
+            self.select_words()
+        self.click(f'#result-content .transcript-word[data-start-ms="{start}"]')
+        self.until(f'!video.paused && !video.seeking && video.currentTime*1000 > {start}+120 && video.currentTime*1000 < {end}')
+        self.click('#playback-stop')
+        self.until('video.paused && !video.seeking && video.currentTime === 0')
+        print('PASS: one click inside the previous selection starts at the word')
 
     def compact(self):
         self.resize(1024, 720)
@@ -300,6 +311,9 @@ class Player(UI.WebDriver):
         self.key('\ue00c')
         self.click('#language-toggle')
         self.until('q("#result-mode-audio").textContent === "Audio only"')
+        self.until('''q("#result").textContent.trim() === "Result" &&
+                   q("#global-search").placeholder.includes("Search") &&
+                   q("#result-language-legend").textContent.includes("Languages detected by TinyASR: RU")''')
         self.layout('compact-en')
         self.click('#language-toggle')
         self.resize(1440, 900)
@@ -325,6 +339,7 @@ class Player(UI.WebDriver):
         if self.observe('bar.dataset.state === "error"'):
             reason = self.text('#playback-status')
             require(WINDOWS and 'не найдено устройство воспроизведения' in reason.lower(), reason)
+            require(self.observe('q("#playback-rebind").hidden'), 'A missing sound device is not a missing file')
             print('LIMIT: native WAV audio output unavailable on this runner:', reason)
         else:
             print('PASS: native audio-only selection', start, end)
@@ -352,6 +367,8 @@ class Player(UI.WebDriver):
         print('PASS: file and page changes released the old player and preserved edits')
 
     def switch_during_seek(self):
+        if not self.observe('video.offsetWidth'):
+            self.click('#result-mode-video')
         # Also switch immediately after the word click, without waiting for
         # the decoder to finish seeking or paint the first frame.
         for rate in ('1', '1.25'):

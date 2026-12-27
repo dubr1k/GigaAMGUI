@@ -139,6 +139,9 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
   const tools = query("result-video-tools");
   const modes = query("result-video-modes");
   const screen = query("result-video-screen");
+  // WebKitGTK's native fullscreen video plane can stay black while audio
+  // plays. Fullscreen the containing layer there; keep WebView2's player.
+  const fullscreenTarget = () => win.navigator.userAgent.includes("Linux") ? screen : video;
   const grip = query("result-video-grip");
   const videoButton = query("result-mode-video");
   const audioButton = query("result-mode-audio");
@@ -161,6 +164,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
   let video = null;
   let clip = null;
   let stopAt = null;
+  let playAfterSeek = false;
   let frame = 0;
   let selectionFrame = 0;
 
@@ -178,7 +182,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     modes.hidden = Boolean(session?.fallback);
     videoButton.setAttribute("aria-pressed", String(visible));
     audioButton.setAttribute("aria-pressed", String(!visible));
-    full.hidden = !visible || !doc.fullscreenEnabled || !video?.requestFullscreen;
+    full.hidden = !visible || !doc.fullscreenEnabled || !fullscreenTarget().requestFullscreen;
     pip.hidden = !visible || !doc.pictureInPictureEnabled || !video?.requestPictureInPicture;
     label(pip, video && doc.pictureInPictureElement === video ? words.restore : words.pip);
     grid.dataset.video = String(visible);
@@ -206,7 +210,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     label(grip, words.resize);
     label(full, words.fullscreen);
     playSelection.textContent = words.selection;
-    if (video) label(video, session.fallback ? words.audio : words.video);
+    if (video) video.setAttribute("aria-label", session.fallback ? words.audio : words.video);
     controls();
   }
 
@@ -225,7 +229,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
 
   function restoreWindow(element) {
     if (doc.pictureInPictureElement === element) void doc.exitPictureInPicture().catch(() => {});
-    if (doc.fullscreenElement === element) void doc.exitFullscreen().catch(() => {});
+    if (doc.fullscreenElement?.contains(element)) void doc.exitFullscreen().catch(() => {});
   }
 
   function setMode(mode) {
@@ -252,6 +256,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     win.cancelAnimationFrame(frame);
     frame = 0;
     stopAt = null;
+    playAfterSeek = false;
     const old = video;
     video = null;
     if (old) {
@@ -290,13 +295,13 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
   }
 
   function synchronize() {
-    if (!video || !video.readyState) return;
+    if (!video || !video.readyState || video.seeking || playAfterSeek) return;
     let ms = Math.round(video.currentTime * 1000);
     if (stopAt !== null && ms >= stopAt) {
       ms = stopAt;
       stopAt = surface.untilMs = null;
       video.pause();
-      video.currentTime = ms / 1000;
+      setPosition(ms);
     }
     const state = video.ended ? "ended" : !video.paused ? "playing" : surface.state === "stopped" ? "stopped" : "paused";
     if (surface.positionMs !== ms || surface.state !== state) publish(ms, state);
@@ -316,7 +321,7 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     element.disableRemotePlayback = true;
     element.volume = Number(volume.value);
     element.defaultPlaybackRate = element.playbackRate = Number(speed.value);
-    label(element, audio ? texts().audio : texts().video);
+    element.setAttribute("aria-label", audio ? texts().audio : texts().video);
     const listen = (event, fn) => element.addEventListener(event, () => { if (video === element) fn(); });
     listen("error", () => audioFallback(element));
     listen("loadeddata", () => {
@@ -324,11 +329,19 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     });
     listen("loadedmetadata", () => {
       if (Number.isFinite(element.duration) && element.duration > 0) surface.durationMs = Math.round(element.duration * 1000);
-      if (surface.positionMs > 0) element.currentTime = surface.positionMs / 1000;
+      if (surface.positionMs > 0) setPosition(surface.positionMs);
       publish(surface.positionMs, surface.state);
     });
     listen("playing", () => { if (!frame) tick(); });
-    for (const type of ["seeking", "seeked", "timeupdate", "pause", "ended"]) listen(type, synchronize);
+    listen("seeked", () => {
+      if (element.seeking) return;
+      if (playAfterSeek) {
+        playAfterSeek = false;
+        void startPlayback(element);
+      }
+      synchronize();
+    });
+    for (const type of ["timeupdate", "pause", "ended"]) listen(type, synchronize);
     listen("volumechange", () => { volume.value = String(element.muted ? 0 : element.volume); });
     listen("ratechange", () => {
       const rate = String(element.playbackRate);
@@ -368,20 +381,35 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     }).finally(() => { item.pending = null; });
   }
 
-  async function play(startMs, endMs) {
-    const element = video;
+  function setPosition(ms) {
+    if (Math.round(video.currentTime * 1000) !== ms) video.currentTime = ms / 1000;
+  }
+
+  function play(startMs, endMs) {
     stopAt = endMs ?? null;
-    element.currentTime = startMs / 1000;
+    setPosition(startMs);
+    // On resume WebKitGTK applies the playback rate by seeking to the
+    // current frame. Finish the word seek first, or both seeks can race.
+    playAfterSeek = video.paused && video.seeking;
+    if (!playAfterSeek) return startPlayback(video);
+  }
+
+  async function startPlayback(element) {
     try { await element.play(); }
     catch (error) {
       if (error.name !== "AbortError" && element === video) audioFallback(element);
     }
   }
 
+  function pause() {
+    playAfterSeek = false;
+    video?.pause();
+  }
+
   function seek(ms) {
     stopAt = surface.untilMs = null;
-    video.currentTime = ms / 1000;
-    publish(ms, video.paused ? "paused" : "playing");
+    setPosition(ms);
+    publish(ms, video.paused && !playAfterSeek ? "paused" : "playing");
   }
 
   async function saveClip() {
@@ -405,8 +433,10 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
   on(audioButton, "click", () => setMode("audio"));
   on(volume, "input", () => { if (video) { video.muted = false; video.volume = Number(volume.value); } });
   on(speed, "change", () => { if (video) video.playbackRate = Number(speed.value); });
-  on(doc, "fullscreenchange", () => { if (video) video.controls = doc.fullscreenElement === video; });
-  on(full, "click", () => void video?.requestFullscreen().catch(() => showToast?.(texts().display_error)));
+  on(doc, "fullscreenchange", () => {
+    if (video) video.controls = Boolean(doc.fullscreenElement?.contains(video));
+  });
+  on(full, "click", () => void fullscreenTarget().requestFullscreen().catch(() => showToast?.(texts().display_error)));
   on(pip, "click", async () => {
     try {
       if (doc.pictureInPictureElement === video) await doc.exitPictureInPicture();
@@ -422,8 +452,8 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     open, close, localize, updateSelection, play, seek,
     get pending() { return session?.pending; },
     get active() { return Boolean(video); },
-    pause() { video?.pause(); },
-    stop() { stopAt = null; if (video) { video.pause(); video.currentTime = 0; } },
+    pause,
+    stop() { stopAt = null; pause(); if (video) setPosition(0); },
     destroy() { events.abort(); win.cancelAnimationFrame(selectionFrame); close(); },
   };
 }
