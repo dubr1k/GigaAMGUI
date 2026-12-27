@@ -54,6 +54,7 @@ class ProcessingMixin:
         self.start_processing_after_download = False
         self._last_result_dir = ""
         self._last_processing_results = []
+        self.btn_show_result.hide()
         if hasattr(self, "_detach_result_player"):
             self._detach_result_player()
         if hasattr(self, "processing_stack"):
@@ -173,6 +174,7 @@ class ProcessingMixin:
         # successful batch when the completion handler decides what to show.
         self._last_generated_transcript_files = []
         self._last_processing_results = []
+        self.btn_show_result.hide()
         self.is_processing = True
         self._cancel_requested = False
         cancel_event = threading.Event()

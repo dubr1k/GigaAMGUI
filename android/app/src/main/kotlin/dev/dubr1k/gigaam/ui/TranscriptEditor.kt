@@ -3,41 +3,47 @@ package dev.dubr1k.gigaam.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dubr1k.gigaam.R
-import dev.dubr1k.gigaam.audio.PlaybackSourceEntry
 import dev.dubr1k.gigaam.audio.PlaybackUiState
 import dev.dubr1k.gigaam.audio.ResolvedPlaybackSource
 import dev.dubr1k.gigaam.audio.TranscriptPlayerController
 import dev.dubr1k.gigaam.audio.UnavailableReason
+import dev.dubr1k.gigaam.audio.selectedRange
 import dev.dubr1k.gigaam.core.asr.PlaybackTarget
 import dev.dubr1k.gigaam.core.asr.PlaybackTimeline
 import dev.dubr1k.gigaam.core.asr.TranscriptSegment
 import dev.dubr1k.gigaam.transcription.TranscriptionViewModel.Edit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 const val EDIT_PLAY_PAUSE_TAG = "edit-play-pause"
 
 /** Позиция курсора в редактируемом тексте: индекс фрагмента и UTF-16 смещение. */
-internal data class EditorCursor(val segmentId: Int, val utf16Offset: Int)
+internal data class EditorCursor(val segmentId: Int, val utf16Offset: Int, val endUtf16: Int = utf16Offset)
 
 /**
  * Строка для временной шкалы. Метки слов после правки считаются по
@@ -87,37 +93,12 @@ internal fun TranscriptEditorRoute(
     resolveSource: (String) -> ResolvedPlaybackSource,
 ) {
     val recordId = draft.original.id
-    val playbackState by controller.state.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    LaunchedEffect(recordId) {
-        val resolved = withContext(Dispatchers.IO) {
-            try {
-                resolveSource(recordId)
-            } catch (_: java.io.IOException) {
-                ResolvedPlaybackSource.Unavailable(PlaybackSourceEntry(recordId), UnavailableReason.FILE_MISSING)
-            } catch (_: SecurityException) {
-                ResolvedPlaybackSource.Unavailable(PlaybackSourceEntry(recordId), UnavailableReason.PERMISSION_REVOKED)
-            }
-        }
-        controller.attach(recordId, draft.original.toTranscript(), resolved)
-    }
-    DisposableEffect(recordId) {
-        onDispose { controller.detach() }
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) controller.pauseForExternalEvent()
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            controller.pauseForExternalEvent()
-        }
-    }
+    val session = remember(controller, recordId) { TranscriptPlaybackSession(controller, recordId, resolveSource) }
+    val playbackState = session.state(remember(draft.original) { draft.original.toTranscript() })
 
     TranscriptEditor(
         draft = draft,
+        controller = controller,
         change = change,
         save = save,
         discard = discard,
@@ -137,6 +118,7 @@ internal fun TranscriptEditor(
     discard: () -> Unit,
     realign: ((Int) -> Unit)? = null,
     playbackState: PlaybackUiState? = null,
+    controller: TranscriptPlayerController? = null,
     onPlayFromCursor: ((PlaybackTarget) -> Unit)? = null,
     onPause: (() -> Unit)? = null,
 ) {
@@ -157,9 +139,37 @@ internal fun TranscriptEditor(
     val playing = ownedState?.isPlaying == true
     val canPlay = ownedState?.sourceAvailable == true &&
         onPlayFromCursor != null && draft.original.segments.isNotEmpty()
-    Scaffold(modifier = Modifier.imePadding(), topBar = {
-        TopAppBar(
-            title = { Text(draft.original.fileName, maxLines = 1, overflow = TextOverflow.MiddleEllipsis) },
+    val videoWindow = rememberVideoWindow(draft.original.id)
+    val selection = remember(cursor, draft) {
+        cursor?.takeIf { it.endUtf16 > it.utf16Offset }?.let {
+            val row = draft.playbackRow(it.segmentId)
+            val leading = draft.row(it.segmentId).text.indexOf(row.text).coerceAtLeast(0)
+            selectedRange(row.text, it.utf16Offset - leading, it.endUtf16 - leading, row.startSeconds, row.endSeconds, row.words)
+        }
+    }
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val screen = LocalConfiguration.current
+    val shortKeyboard = typing && screen.screenWidthDp > screen.screenHeightDp
+    val list = rememberLazyListState()
+    val dragging by list.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragging) {
+        if (dragging) controller?.onManualScroll()
+    }
+    val follow = ownedState?.videoAspect != null && ownedState.isFollowing &&
+        !typing && selection == null && !videoWindow.expanded
+    val activeId = ownedState?.activePosition?.segmentId
+    LaunchedEffect(activeId, follow) {
+        if (follow && activeId != null && list.layoutInfo.visibleItemsInfo.none { it.index == activeId + 1 }) {
+            list.scrollToItem(activeId + 1) // перед сегментами идёт подсказка
+        }
+    }
+    Scaffold(modifier = if (videoWindow.expanded) Modifier else Modifier.imePadding(), topBar = {
+        if (!videoWindow.expanded) TopAppBar(
+            title = {
+                if (shortKeyboard && ownedState?.videoAspect != null && controller != null) {
+                    VideoModeSwitch(ownedState.showVideo, controller::showVideo)
+                } else Text(draft.original.fileName, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+            },
             navigationIcon = {
                 IconButton(onClick = ::back, enabled = !draft.saving) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back))
@@ -189,11 +199,26 @@ internal fun TranscriptEditor(
             },
         )
     }) { insets ->
-        Column(Modifier.padding(insets).fillMaxSize()) {
+        TranscriptMedia(
+            modifier = if (videoWindow.expanded) Modifier else Modifier.padding(insets),
+            fileName = draft.original.fileName,
+            state = ownedState,
+            controller = controller,
+            window = videoWindow,
+            selection = selection,
+            hideControlsForIme = shortKeyboard,
+            transport = {
+                if (controller != null && ownedState?.videoAspect != null && (!typing || videoWindow.expanded)) {
+                    TranscriptPlaybackBar(ownedState, controller::togglePlayPause, controller::seekTo,
+                        controller::cycleSpeed, controller::returnToPlayback, null, compact = true)
+                }
+            },
+        ) {
             if (draft.failed) Text(stringResource(R.string.edit_failed), Modifier.padding(12.dp), color = MaterialTheme.colorScheme.error)
             val state = ownedState
             if (state != null) {
                 val notice = when {
+                    state.errorMessage != null -> state.errorMessage
                     !state.sourceAvailable -> stringResource(
                         if (state.unavailableReason == UnavailableReason.PERMISSION_REVOKED) {
                             R.string.playback_source_revoked
@@ -201,7 +226,7 @@ internal fun TranscriptEditor(
                             R.string.playback_source_unavailable
                         },
                     )
-                    state.errorMessage != null -> state.errorMessage
+                    state.videoUnsupported -> stringResource(R.string.video_unsupported)
                     else -> null
                 }
                 if (notice != null) {
@@ -213,11 +238,13 @@ internal fun TranscriptEditor(
                     )
                 }
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item { Text(stringResource(R.string.edit_hint), style = MaterialTheme.typography.bodyMedium) }
                 items(draft.original.segments.size) { i ->
                     val row = draft.row(i)
-                    var field by remember(draft.original.id, i) { mutableStateOf(TextFieldValue(row.text)) }
+                    var field by rememberSaveable(draft.original.id, i, stateSaver = TextFieldValue.Saver) {
+                        mutableStateOf(TextFieldValue(row.text))
+                    }
                     val shown = if (field.text == row.text) {
                         field
                     } else {
@@ -249,20 +276,46 @@ internal fun TranscriptEditor(
                                 label = { Text(stringResource(R.string.edit_voice)) }, singleLine = true,
                                 enabled = !draft.saving, modifier = Modifier.fillMaxWidth().testTag("edit-speaker-$i"))
                             val invalid = i in draft.changes && row.text.isBlank()
+                            val active = state?.activePosition?.takeIf { it.segmentId == i }
+                            val highlight = MaterialTheme.colorScheme.primaryContainer
+                            val mark = if (active == null || invalid) VisualTransformation.None else {
+                                val trimmed = draft.playbackRow(i)
+                                val word = if (i in draft.changes) {
+                                    trimmed.words.firstOrNull { state.positionMs in it.startMs until it.endMs }
+                                } else active.wordIndex?.let { trimmed.words.getOrNull(it) }
+                                val leading = row.text.indexOf(trimmed.text).coerceAtLeast(0)
+                                VisualTransformation { value ->
+                                    val from = word?.let { leading + it.fromUtf16 } ?: 0
+                                    val to = word?.let { leading + it.toUtf16 } ?: value.length
+                                    TransformedText(buildAnnotatedString {
+                                        append(value)
+                                        addStyle(SpanStyle(background = highlight), from.coerceAtMost(value.length),
+                                            to.coerceAtMost(value.length))
+                                    }, OffsetMapping.Identity)
+                                }
+                            }
+                            val reveal = remember { BringIntoViewRequester() }
+                            if (follow && active != null) {
+                                LaunchedEffect(reveal) { reveal.bringIntoView() }
+                            }
                             OutlinedTextField(
                                 value = shown,
                                 onValueChange = { value ->
-                                    field = value
-                                    cursor = EditorCursor(i, value.selection.min)
-                                    if (value.text != row.text) change(i, value.text, null)
+                                    if (!videoWindow.expanded || value.text != row.text) {
+                                        field = value
+                                        cursor = EditorCursor(i, value.selection.min, value.selection.max)
+                                        if (value.text != row.text) change(i, value.text, null)
+                                    }
                                 },
-                                label = { Text(stringResource(R.string.edit_words)) }, minLines = 2, maxLines = 9,
+                                label = { Text(stringResource(R.string.edit_words)) }, minLines = if (shortKeyboard) 1 else 2, maxLines = 9,
                                 enabled = !draft.saving, isError = invalid,
+                                visualTransformation = mark,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .bringIntoViewRequester(reveal)
                                     .testTag("edit-text-$i")
                                     .onFocusChanged { focus ->
-                                        if (focus.isFocused) cursor = EditorCursor(i, shown.selection.min)
+                                        if (focus.isFocused) cursor = EditorCursor(i, shown.selection.min, shown.selection.max)
                                     },
                             )
                             if (invalid) Text(stringResource(R.string.edit_blank), color = MaterialTheme.colorScheme.error)

@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "gigaam-desktop"
-version = "3.3.3"
+version = "4.0.0"
 dependencies = [
  "audioadapter-buffers",
  "base64 0.22.1",
@@ -1801,6 +1801,7 @@ dependencies = [
  "fs2",
  "gigastt-core",
  "hound",
+ "httparse",
  "kaldi-fbank",
  "polyvoice",
  "reqwest 0.12.28",

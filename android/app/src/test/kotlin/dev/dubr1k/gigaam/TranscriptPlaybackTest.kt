@@ -13,6 +13,8 @@ import dev.dubr1k.gigaam.audio.PlaybackEngine
 import dev.dubr1k.gigaam.audio.PlaybackSourceEntry
 import dev.dubr1k.gigaam.audio.ResolvedPlaybackSource
 import dev.dubr1k.gigaam.audio.TranscriptPlayerController
+import dev.dubr1k.gigaam.audio.TranscriptRange
+import dev.dubr1k.gigaam.audio.selectedRange
 import dev.dubr1k.gigaam.audio.UnavailableReason
 import dev.dubr1k.gigaam.core.asr.ActivePosition
 import dev.dubr1k.gigaam.core.asr.TimedWord
@@ -43,7 +45,7 @@ class TranscriptPlaybackTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private class FakePlaybackEngine : PlaybackEngine {
+    internal class FakePlaybackEngine : PlaybackEngine {
         var currentListener: PlaybackEngine.Listener? = null
         var openedUri: Uri? = null
         var openedTrack: Int = 0
@@ -67,7 +69,15 @@ class TranscriptPlaybackTest {
             calls += "seek($positionMs)"
         }
 
-        override fun play() {
+        var output: android.view.TextureView? = null
+        override fun setVideoOutput(view: android.view.TextureView?) {
+            output = view
+        }
+
+        var end: Long? = null
+
+        override fun play(endMs: Long?) {
+            end = endMs
             isPlaying = true
             calls += "play"
         }
@@ -80,6 +90,7 @@ class TranscriptPlaybackTest {
         override fun stopAndDetach() {
             isPlaying = false
             openedUri = null
+            output = null
             calls += "stopAndDetach"
         }
 
@@ -229,6 +240,86 @@ class TranscriptPlaybackTest {
         assertFalse(engine.isPlaying)
         assertTrue(controller.state.value.textAvailable)
         assertFalse(controller.state.value.sourceAvailable)
+    }
+
+    @Test
+    fun selectionStopsOnTheSecondWordAndAManualSeekCancelsTheLimit() {
+        val engine = FakePlaybackEngine()
+        val controller = TranscriptPlayerController(engine)
+        val entry = PlaybackSourceEntry("a", contentUri = "content://docs/a", audioTrackIndex = 2)
+        val source = ResolvedPlaybackSource.ContentDocument(entry, Uri.parse(entry.contentUri))
+        controller.attach("a", sampleTranscript(), source)
+        engine.currentListener!!.onVideoTrack(16f / 9f, false)
+        val block = SpeakerAssignment.readingBlocks(sampleTranscript().segments).single()
+        val interval = block.selectedRange(7, 4)!!
+        assertEquals(TranscriptRange(950, 1150), interval)
+        assertNull(block.selectedRange(3, 4))
+        assertNull(block.selectedRange(4, 4))
+        assertEquals(2, controller.videoClip(interval)!!.audioTrack)
+        controller.playSelection(interval)
+        assertEquals(950L, engine.lastSeekMs)
+        assertEquals(1150L, engine.end)
+        assertTrue(engine.isPlaying)
+        engine.currentListener!!.onPosition(1180L)
+        assertFalse(engine.isPlaying)
+        assertEquals(1150L, engine.lastSeekMs)
+        controller.playSelection(interval)
+        controller.seekTo(2140L)
+        engine.currentListener!!.onPosition(2150L)
+        assertTrue(engine.isPlaying)
+        assertEquals(ActivePosition(0, 2), controller.state.value.activePosition)
+        controller.seekTo(20_000L)
+        assertEquals(2550L, engine.lastSeekMs)
+    }
+
+    @Test
+    fun untimedLexicalGapsUseTheWholeUtteranceButPunctuationIsNotAClip() {
+        val text = "Да, это так!"
+        val words = listOf(TimedWord(200, 425, 0, 3), TimedWord(880, 1050, 8, 11))
+        fun select(from: Int, to: Int) = selectedRange(text, from, to, 0.1, 1.3, words)
+        assertNull(select(2, 4))
+        assertNull(select(11, 12))
+        assertNull(selectedRange(text, 2, 4, 0.1, 1.3, emptyList()))
+        assertEquals(TranscriptRange(200, 425), select(0, 4))
+        assertEquals(TranscriptRange(880, 1050), select(7, 12))
+        val whole = TranscriptRange(100, 1300)
+        assertEquals(whole, select(4, 7))
+        assertEquals(whole, select(0, 7))
+        assertEquals(whole, select(4, 12))
+        assertEquals(whole, select(0, 12))
+    }
+
+    @Test
+    fun modePersistsOnlyForVideoAndNeverReopensTheTrack() {
+        val engine = FakePlaybackEngine()
+        val saved = mutableListOf<Boolean>()
+        val controller = TranscriptPlayerController(engine, saveVideoPreference = saved::add)
+        val entry = PlaybackSourceEntry("video", contentUri = "content://docs/media", audioTrackIndex = 2)
+        val source = ResolvedPlaybackSource.ContentDocument(entry, Uri.parse(entry.contentUri))
+        controller.attach("video", sampleTranscript(), source)
+        engine.currentListener!!.onVideoTrack(16f / 9f, false)
+        assertTrue(controller.state.value.showVideo)
+        controller.onSegmentWordClick(0, 1)
+        controller.setSpeed(1.5f)
+        val initial = controller.state.value
+        controller.showVideo(false)
+        assertEquals(initial.copy(showVideo = false), controller.state.value)
+        assertEquals(1, engine.calls.count { it.startsWith("open(") })
+        assertEquals(2, engine.openedTrack)
+        controller.detach()
+        controller.attach("audio", sampleTranscript(), source)
+        controller.showVideo(true)
+        assertFalse(controller.state.value.showVideo)
+        assertNull(controller.videoClip(TranscriptRange(100, 800)))
+        controller.attach("video", sampleTranscript(), source)
+        engine.currentListener!!.onVideoTrack(1f, false)
+        assertFalse(controller.state.value.showVideo)
+        controller.showVideo(true)
+        assertFalse(engine.isPlaying)
+        engine.currentListener!!.onVideoTrack(null, true)
+        assertFalse(controller.state.value.showVideo)
+        assertTrue(controller.state.value.sourceAvailable)
+        assertEquals(listOf(false, true), saved)
     }
 
     @Test

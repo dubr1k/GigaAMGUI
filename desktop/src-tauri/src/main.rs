@@ -1,5 +1,9 @@
 mod api_schema;
 mod asr;
+// Exercise the shared long-recording decoder on non-release hosts as well.
+#[cfg(all(test, not(any(target_os = "linux", target_os = "windows"))))]
+mod asr_long_ffmpeg;
+mod asr_long_private_temp;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod asr_tinyasr;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -11,11 +15,14 @@ mod asr_zapformer;
 mod asr_zapformer_assets;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 mod asr_zapformer_stream;
+mod bundled_ffmpeg;
 mod llm;
 mod live;
 mod media_import;
 mod model_storage;
 mod playback;
+mod result_video;
+mod video_stream;
 mod save_copy;
 mod transcript;
 mod updater;
@@ -44,13 +51,10 @@ fn configure_wine_drag_drop(config: &mut tauri::Config, is_wine: bool) {
 }
 
 fn main() {
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
     #[cfg(target_os = "windows")]
-    let context = {
-        let mut context = context;
-        configure_wine_drag_drop(context.config_mut(), is_running_under_wine());
-        context
-    };
+    configure_wine_drag_drop(context.config_mut(), is_running_under_wine());
+    let video = result_video::VideoState::new(context.config_mut());
 
     tauri::Builder::default()
         .manage(asr::AsrState::default())
@@ -59,6 +63,7 @@ fn main() {
             updater::on_window_event(window, event);
             if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
                 use tauri::Manager;
+                window.state::<result_video::VideoState>().shutdown();
                 window.state::<playback::PlaybackState>().shutdown();
                 window.state::<media_import::MediaImportState>().shutdown();
             }
@@ -67,6 +72,7 @@ fn main() {
         .manage(live::LiveState::default())
         .manage(media_import::MediaImportState::default())
         .manage(playback::PlaybackState::default())
+        .manage(video)
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             api_schema::api_schema_download,
@@ -96,6 +102,9 @@ fn main() {
             playback::stop_playback,
             playback::rebind_playback_source,
             playback::close_playback,
+            result_video::open_result_video,
+            result_video::release_result_video,
+            result_video::export_video_clip,
         ])
         .run(context)
         .expect("failed to run GigaAMGUI desktop application");

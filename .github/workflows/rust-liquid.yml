@@ -147,7 +147,8 @@ jobs:
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             libssl-dev libxdo-dev libasound2-dev libpulse-dev libegl1 \
             gstreamer1.0-tools gstreamer1.0-plugins-base \
-            gstreamer1.0-plugins-good gstreamer1.0-pulseaudio
+            gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
+            gstreamer1.0-plugins-bad gstreamer1.0-libav
       - name: Prepare verified linuxdeploy with host PulseAudio exclusions
         if: runner.os == 'Linux'
         run: |
@@ -319,6 +320,16 @@ jobs:
           bundled_id="$(readelf -n "$root/usr/lib/libstdc++.so.6" | awk '/Build ID:/ {print $3; exit}')"
           test -n "$staged_id" && test "$staged_id" = "$bundled_id"
           test -n "$(find "$root/usr" -name 'libwebkit2gtk-4.1.so*' -print -quit)"
+          # A standalone FFmpeg export says nothing about WebKitGTK playback.
+          # Decode both tracks using only the GStreamer plugins in the AppImage.
+          gst_plugins="$(find "$root/usr" -name libgstisomp4.so -print -quit)"
+          test -n "$gst_plugins"
+          GST_PLUGIN_SYSTEM_PATH_1_0="$(dirname "$gst_plugins")" GST_PLUGIN_PATH_1_0="" \
+            GST_REGISTRY_1_0="$RUNNER_TEMP/player-registry.bin" \
+            LD_LIBRARY_PATH="$root/usr/lib" timeout 30s gst-launch-1.0 -q \
+              filesrc location=../packaging/rust-liquid/generated/ffmpeg-fixtures/video.mp4 ! qtdemux name=d \
+              d.video_0 ! queue ! decodebin ! videoconvert ! fakesink \
+              d.audio_0 ! queue ! decodebin ! audioconvert ! fakesink
           if find "$root/usr" \( -name 'libpulse.so.0' -o -name 'libpulsecommon-*.so' \) -print -quit | grep -q .; then
             echo 'Bundled PulseAudio runtime conflicts with host; expected system libraries' >&2; exit 1
           fi

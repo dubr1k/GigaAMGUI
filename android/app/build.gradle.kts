@@ -16,8 +16,8 @@ android {
         applicationId = "dev.dubr1k.gigaam"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3080300
-        versionName = "3.8.3"
+        versionCode = 3080400
+        versionName = "3.8.4"
     }
 
     splits {
@@ -93,6 +93,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.common)
+    implementation(libs.androidx.media3.transformer)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)

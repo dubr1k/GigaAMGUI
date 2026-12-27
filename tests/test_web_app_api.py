@@ -6,7 +6,10 @@
 """
 import asyncio
 import importlib
+import json
 import os
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -296,7 +299,7 @@ _MULTIPART = (
 )
 
 
-@pytest.mark.parametrize("path", ["/api/upload", "/api/llm/process", "/api/download-url"])
+@pytest.mark.parametrize("path", ["/api/upload", "/api/llm/process", "/api/download-url", "/api/tasks/voice/clip"])
 def test_unauthenticated_body_is_rejected_before_it_is_read(web_dirs, path):
     # FastAPI разбирает multipart (и спулит файлы в /tmp) раньше Depends(require_auth):
     # без гарда любой мог залить гигабайты, получив 401 только после записи
@@ -697,6 +700,135 @@ def test_result_skips_unknown_formats_persisted_by_older_versions(client, web_di
     assert [item["format"] for item in response.json()["result_files"]] == ["txt"]
 
 
+# ==================== плеер результата и одноразовый MP4 ====================
+
+
+def test_player_recovers_private_word_times_after_restart_without_source(client, web_dirs, fake_processor):
+    uploads, results = web_dirs
+    source = uploads / "meeting_lecture.mp4"
+    source.write_bytes(b"recording")
+    registry.register("meeting", "lecture.mp4", source.stat().st_size, state.username)
+    fake_processor.result.update(utterances=[
+        {"boundaries": (0, 0.6), "transcription": "Привет!", "speaker": "Анна", "file": str(source),
+         "words": [{"text": "Привет!", "start": 0.125, "end": 0.54, "path": str(source)}]},
+        {"boundaries": (0.7, 1), "transcription": "Да.", "words": [{"text": "Да.", "start": 0.7}]},
+        {"boundaries": (1.1, 2), "transcription": "Ну, тогда пока.",
+         "words": [{"text": "Ну", "start": 1.15, "end": 1.3}, {"text": "тогда", "start": None, "end": None},
+                   {"text": "пока", "start": 1.8, "end": 1.94}]},
+    ])
+
+    _run_processing("meeting", source, "lecture.mp4")
+    assert not source.exists()
+    registry.tasks.clear()
+    registry.restore()
+    url = "/api/tasks/meeting"
+    response = client.get(url + "/result")
+    assert response.status_code == 200
+    assert response.json()["segments"] == [
+        {"text": "Привет!", "start": 0, "end": 0.6, "speaker": "Анна",
+         "words": [{"text": "Привет!", "start": 0.125, "end": 0.54}]},
+        {"text": "Да.", "start": 0.7, "end": 1},
+        {"text": "Ну, тогда пока.", "start": 1.1, "end": 2, "words": [
+            {"text": "Ну", "start": 1.15, "end": 1.3}, {"text": "пока", "start": 1.8, "end": 1.94}]},
+    ]
+    assert str(uploads) not in response.text and str(results) not in response.text
+    for route in (url, "/api/tasks", "/api/asr-options"):
+        public = client.get(route).text
+        assert "/srv/secret" not in public and "Привет!" not in public
+    assert client.get(url + "/download?format=playback").status_code == 404
+    assert client.delete(url).status_code == 200
+    assert not (results / "meeting").exists()
+    assert client.get(url + "/result").status_code == 404
+
+
+@pytest.mark.parametrize(("fmt", "name", "content", "expected"), [
+    ("txt_timecodes", "voice_timecodes.txt", "[01:02 - 01:04] Текст.", (62.0, 64.0, "Текст.")),
+    ("srt", "voice.srt", "1\n00:00:01,040 --> 00:00:02,030\nСтрока.\n", (1.04, 2.03, "Строка.")),
+    ("vtt", "voice.vtt", "WEBVTT\n\n00:00:01.040 --> 00:00:02.030\n<v А>Текст.", (1.04, 2.03, "А: Текст.")),
+])
+def test_player_uses_legacy_segments_and_keeps_exports(client, web_dirs, fmt, name, content, expected):
+    _, results = web_dirs
+    _completed_task(results, "old", formats=(fmt,))
+    (results / "old" / name).write_text(content, encoding="utf-8")
+    response = client.get("/api/tasks/old/result").json()
+    start, end, text = expected
+    assert response["segments"] == [{"start": start, "end": end, "text": text}]
+    assert response["result_files"] == [{"name": name, "format": fmt, "content": content}]
+
+
+def _post_clip(client, task_id, content, *, start=100, end=500, **headers):
+    return client.post(f"/api/tasks/{task_id}/clip", params={"start_ms": start, "end_ms": end},
+                       content=content, headers={"Content-Type": "application/octet-stream", **headers})
+
+
+def test_clip_requires_owner_complete_task_and_same_origin(client, web_dirs):
+    uploads, results = web_dirs
+    _completed_task(results, "foreign", user="someone-else")
+    assert client.get("/api/tasks/foreign/result").status_code == 404
+    assert _post_clip(client, "foreign", b"private").status_code == 404
+    assert _post_clip(client, "missing", b"private").status_code == 404
+    task = _completed_task(results, "mine")
+    assert _post_clip(client, "mine", b"private", Origin="https://other.invalid").status_code == 403
+    task["status"] = "processing"
+    assert _post_clip(client, "mine", b"private").status_code == 400
+    assert not list(uploads.iterdir())
+
+
+def test_clip_rejects_bad_intervals_and_limits_even_chunked_sources(client, web_dirs, monkeypatch):
+    uploads, results = web_dirs
+    task = _completed_task(results, "mine")
+    for start, end in [(-1, 150), (100, 100), (100, 50), (100, 3_600_000)]:
+        assert _post_clip(client, "mine", b"private", start=start, end=end).status_code == 400
+    task["media_duration"] = 1
+    assert _post_clip(client, "mine", b"private", end=5000).status_code == 400
+    monkeypatch.setattr(state, "max_file_size", 8)
+    for body in (b"payload-too-large", iter((b"abc", b"def", b"ghi"))):
+        assert _post_clip(client, "mine", body).status_code == 413
+    assert _post_clip(client, "mine", b"").status_code == 400
+    assert not list(uploads.iterdir())
+
+
+def test_clip_error_exposes_neither_source_nor_server_paths(client, web_dirs, fake_processor):
+    uploads, results = web_dirs
+    _completed_task(results, "mine")
+    response = _post_clip(client, "mine", b"not a media file")
+    assert response.status_code == 422
+    assert str(uploads) not in response.text and "not a media file" not in response.text
+    assert not list(uploads.iterdir())
+    assert fake_processor.calls == []
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="нужны ffmpeg и ffprobe")
+def test_clip_is_only_the_selected_real_video_interval_with_audio(client, web_dirs, tmp_path, fake_processor, monkeypatch):
+    uploads, results = web_dirs
+    _completed_task(results, "mine")
+    source = tmp_path / "input.mp4"
+    subprocess.run([
+        "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:r=25:d=1",
+        "-f", "lavfi", "-i", "sine=frequency=330:d=1", "-c:v", "mpeg4", "-c:a", "aac", str(source),
+    ], check=True, timeout=10)
+    response = _post_clip(client, "mine", source.read_bytes(), start=240, end=640)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"] == "video/mp4"
+    assert "no-store" in response.headers["cache-control"]
+    output = tmp_path / "output.mp4"
+    output.write_bytes(response.content)
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "json", str(output),
+    ], capture_output=True, check=True, timeout=10)
+    streams = json.loads(probe.stdout)["streams"]
+    assert {stream["codec_type"] for stream in streams} == {"video", "audio"}
+    for stream in streams:
+        assert float(stream["duration"]) == pytest.approx(0.4, abs=0.05)
+    assert fake_processor.calls == []
+    assert not list(uploads.iterdir())
+    assert client.get("/api/tasks/mine/download?format=txt").text == "привет"
+
+    monkeypatch.setattr("web.clip._MAX_OUTPUT", 1024)
+    assert _post_clip(client, "mine", source.read_bytes(), start=240, end=640).status_code == 413
+    assert not list(uploads.iterdir())
+
+
 # ==================== загрузка по URL ====================
 
 
@@ -870,7 +1002,6 @@ def test_single_task_of_another_user_is_404(client, web_dirs):
 
 
 def test_tinyasr_web_request_persists_language_selection_and_detection(client, web_dirs, fake_processor):
-    import json
     upload_dir, results_dir = web_dirs
     source = upload_dir / "tinyasr_mixed.wav"
     source.write_bytes(b"RIFF")

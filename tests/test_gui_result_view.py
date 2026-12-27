@@ -223,28 +223,30 @@ def test_result_export_actions_identify_each_saved_file(window, tmp_path, monkey
     window._populate_result_documents({"file_path": str(source), "saved_files": saved_files})
     _flush_deletes()
 
-    buttons = [
-        window.result_actions_layout.itemAt(index).widget()
-        for index in range(2, window.result_actions_layout.count())
-    ]
-    assert [button.text() for button in buttons] == labels
-    assert [button.toolTip() for button in buttons] == saved_files
+    menu = window.btn_result_actions.menu()
+    actions = [action for action in menu.actions() if not action.isSeparator()][2:]
+    assert [action.text() for action in actions] == labels
+    assert [action.toolTip() for action in actions] == saved_files
     window.processing_stack.setCurrentWidget(window._processing_result_page)
     window.resize(1009, 917)
     window.show()
-    for button in buttons:
-        font = button.font()
-        font.setPointSize(14)
-        button.setFont(font)
+    font = menu.font()
+    font.setPointSize(14)
+    menu.setFont(font)
+    menu.popup(window.btn_result_actions.mapToGlobal(QPoint()))
     _flush_deletes()
-    assert all(button.width() >= button.sizeHint().width() for button in buttons)
+    for action in actions:
+        rect = menu.actionGeometry(action)
+        assert menu.rect().contains(rect)
+        assert rect.width() >= menu.fontMetrics().horizontalAdvance(action.text())
+    menu.hide()
     opened = []
     from src.gui import result_view_mixin
     monkeypatch.setattr(result_view_mixin, "QDesktopServices", types.SimpleNamespace(
         openUrl=lambda url: opened.append(url.toLocalFile())
     ))
-    for button in buttons:
-        button.click()
+    for action in actions:
+        action.trigger()
     assert opened == saved_files
 
 

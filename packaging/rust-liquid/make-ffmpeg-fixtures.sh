@@ -25,6 +25,6 @@ clip.wma wmav2 asf
 clip.flac flac flac
 CASES
 ffmpeg -nostdin -hide_banner -loglevel error \
-  -f lavfi -i 'color=c=black:size=32x32:rate=1:duration=1' \
+  -f lavfi -i 'testsrc2=size=128x72:rate=20:duration=1' \
   -f lavfi -i "$tone" -map 0:v:0 -map 1:a:0 \
-  -c:v mpeg4 -c:a aac -shortest -f mp4 -y "$out/video.mp4"
+  -c:v libx264 -pix_fmt yuv420p -g 60 -c:a aac -shortest -f mp4 -y "$out/video.mp4"

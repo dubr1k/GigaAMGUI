@@ -67,6 +67,14 @@ internal fun NotesScreen(book: Notebook) {
         else NoteProcess(book.input, id, book::back) { book.saveResult(it) }
         return
     }
+    val draft = book.draft
+    var value by remember(draft?.id) { mutableStateOf(TextFieldValue(draft?.body.orEmpty())) }
+    fun changeBody(next: TextFieldValue) {
+        if (book.leaving) return
+        val current = checkNotNull(book.draft)
+        if (current.body != next.text) book.edit(current.copy(body = next.text))
+        value = next
+    }
     val title = when (page) {
         Page.PICK -> R.string.note_select
         Page.APPEND -> R.string.note_append
@@ -100,7 +108,9 @@ internal fun NotesScreen(book: Notebook) {
             if (page == Page.LIST) TextButton(onClick = book::settings, enabled = !book.busy) {
                 Text(stringResource(R.string.note_ai))
             }
-            if (page == Page.EDIT) NoteMenu(book, checkNotNull(book.draft))
+            if (page == Page.EDIT) NoteMenu(book, checkNotNull(draft)) {
+                changeBody(TextFieldValue(numberParagraphs(value.text)))
+            }
         })
     }) { padding ->
         Column(Modifier.padding(padding).padding(horizontal = 16.dp).fillMaxSize()) {
@@ -112,7 +122,7 @@ internal fun NotesScreen(book: Notebook) {
                 }
             }
             when (page) {
-                Page.EDIT -> NoteEditor(book, checkNotNull(book.draft))
+                Page.EDIT -> NoteEditor(book, checkNotNull(draft), value, ::changeBody)
                 Page.LIST, Page.APPEND -> NoteList(book, page == Page.APPEND)
                 Page.PICK -> ReplyPicker(book, replyQuery.orEmpty().trim())
                 else -> Unit
@@ -196,14 +206,10 @@ private fun ColumnScope.ReplyPicker(book: Notebook, query: String) {
 }
 
 @Composable
-private fun ColumnScope.NoteEditor(book: Notebook, note: Note) {
-    var value by remember(note.id) { mutableStateOf(TextFieldValue(note.body)) }
+private fun ColumnScope.NoteEditor(book: Notebook, note: Note, value: TextFieldValue, onChange: (TextFieldValue) -> Unit) {
     OutlinedTextField(note.title, { book.edit(checkNotNull(book.draft).copy(title = it)) }, readOnly = book.leaving,
         label = { Text(stringResource(R.string.note_title)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value, {
-        if (value.text != it.text) book.edit(checkNotNull(book.draft).copy(body = it.text))
-        value = it
-    }, readOnly = book.leaving, label = { Text(stringResource(R.string.note_body)) },
+    OutlinedTextField(value, onChange, readOnly = book.leaving, label = { Text(stringResource(R.string.note_body)) },
         modifier = Modifier.fillMaxWidth().weight(1f).testTag("note-body"))
     if (!book.error) Text(stringResource(if (book.dirty) R.string.note_saving else R.string.note_saved),
         style = MaterialTheme.typography.labelSmall)
@@ -236,7 +242,7 @@ private fun rememberCopyText(): (String) -> Unit {
 }
 
 @Composable
-private fun NoteMenu(book: Notebook, note: Note) {
+private fun NoteMenu(book: Notebook, note: Note, onNumber: () -> Unit) {
     val context = LocalContext.current
     val copy = rememberCopyText()
     val scope = rememberCoroutineScope()
@@ -259,6 +265,8 @@ private fun NoteMenu(book: Notebook, note: Note) {
     DropdownMenu(menu, { menu = false }) {
         DropdownMenuItem(text = { Text(stringResource(if (note.pinned) R.string.note_unpin else R.string.note_pin)) },
             onClick = { menu = false; book.edit(note.copy(pinned = !note.pinned)) })
+        DropdownMenuItem(text = { Text(stringResource(R.string.note_number_paragraphs)) },
+            enabled = !book.leaving && note.body.isNotBlank(), onClick = { menu = false; onNumber() })
         DropdownMenuItem(text = { Text(stringResource(R.string.action_copy_short)) }, onClick = {
             menu = false
             copy(note.body)

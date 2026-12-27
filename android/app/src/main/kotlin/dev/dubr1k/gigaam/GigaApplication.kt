@@ -23,7 +23,12 @@ open class GigaApplication : Application() {
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     internal val updates by lazy { dev.dubr1k.gigaam.updates.AppUpdates(this) }
     internal val playbackSources by lazy { PlaybackSourceStore(this) }
-    internal val playbackController by lazy { TranscriptPlayerController(Media3PlaybackEngine(this)) }
+    internal val playbackController by lazy {
+        val prefs = getSharedPreferences("playback", MODE_PRIVATE)
+        TranscriptPlayerController(Media3PlaybackEngine(this), prefs.getBoolean("showVideo", true)) { enabled ->
+            prefs.edit().putBoolean("showVideo", enabled).apply()
+        }
+    }
     internal val store by lazy { QueueStore(this, playbackSources::hasOwnerForUri) }
     internal val recovery = MutableStateFlow<WorkQueue?>(null)
     internal val savedAudio = MutableStateFlow<File?>(null)

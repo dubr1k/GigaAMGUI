@@ -14,6 +14,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
     private let pause: NSButton
     private let clock: NSTextField
     private let mode: NSTextField
+    private weak var media: TranscriptMediaView?
     private var saved: String
     private var edits: [(range: NSRange, delta: Int)] = []
 
@@ -70,13 +71,31 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
         done.keyEquivalentModifierMask = []
         let title = owner.label("Редактировать стенограмму", size: 17, weight: .medium, color: Palette.ink)
         let header = owner.horizontal([title, owner.flexibleSpace(), save, done], spacing: 10)
-        let controls = owner.horizontal([fromCursor, pause, clock, owner.flexibleSpace(), mode], spacing: 10)
-        let body = owner.vertical([header, owner.stretchy(scroll), controls], spacing: 12)
+        let content: NSView
+        var transport: [NSView] = [fromCursor, pause, clock]
+        if let concrete = player as? TranscriptPlayer {
+            concrete.volume = (owner.resultPlayer as? TranscriptPlayer)?.volume ?? 1
+            let viewer = TranscriptMediaView(owner: owner, scroll: scroll, player: concrete)
+            viewer.selectedTime = { [weak self] in self?.selectedTime() }
+            viewer.preferredTrack = { time in
+                guard let id = layout?.timeline.active(positionMs: time)?.segmentId else { return nil }
+                return result.segmentSources[id]
+            }
+            transport.append(viewer.volume)
+            media = viewer
+            content = viewer
+        } else {
+            content = scroll
+        }
+        let controls = owner.horizontal(transport + [owner.flexibleSpace(), mode], spacing: 10)
+        controls.alignment = .centerY
+        let body = owner.vertical([header, owner.stretchy(content), controls], spacing: 12)
         owner.embed(owner.stretchy(body), in: panel.contentView!, inset: 18, fillHeight: true)
         player.onStateChange = { [weak self] _ in self?.refresh() }
         player.onPositionChange = { [weak self] _, _ in self?.updateClock() }
         player.setRate(owner.resultPlayer.rate)
         player.loadRecording(result)
+        if owner.resultPlayer.positionMs > 0 { player.seek(ms: owner.resultPlayer.positionMs) }
         refresh()
     }
 
@@ -92,7 +111,40 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
     func textStorage(_ textStorage: NSTextStorage, willProcessEditing mask: NSTextStorageEditActions,
                      range: NSRange, changeInLength delta: Int) {
         guard mask.contains(.editedCharacters) else { return }
+        if text.undoManager?.isUndoing == true {
+            // AppKit can undo several keystrokes as one replacement. Compose
+            // their inverse ranges until they account for the entire undo.
+            var restored: NSRange?
+            var restoredLength = 0
+            for index in edits.indices.reversed() {
+                let edit = edits[index]
+                let touched = restored.map { NSUnionRange($0, edit.range) } ?? edit.range
+                restored = NSRange(location: touched.location, length: touched.length - edit.delta)
+                restoredLength -= edit.delta
+                if restored == range && restoredLength == delta {
+                    edits.removeSubrange(index...)
+                    return
+                }
+            }
+        }
         edits.append((range, delta))
+    }
+
+    /// Map both boundaries back through edits. New text alone has no timing;
+    /// a replacement corresponds to the original words it replaced.
+    func selectedTime() -> Range<Int>? {
+        let selection = text.selectedRange()
+        guard selection.length > 0, selection.location != NSNotFound else { return nil }
+        var first = selection.location
+        var last = NSMaxRange(selection)
+        for edit in edits.reversed() {
+            let start = edit.range.location, end = NSMaxRange(edit.range)
+            if first >= end { first -= edit.delta }
+            else if first > start { first = start }
+            if last > start { last = max(end, last) - edit.delta }
+        }
+        guard first >= 0, last > first else { return nil }
+        return layout?.playbackRange(for: NSRange(location: first, length: last - first))
     }
 
     /// Invert only the edits before the caret. No document diff or search for
@@ -133,6 +185,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
     }
 
     private func updateClock() {
+        media?.updateTransport()
         switch player.state {
         case .ready, .playing, .paused:
             clock.stringValue = "\(TranscriptPlayer.formatTime(ms: player.positionMs)) / \(TranscriptPlayer.formatTime(ms: player.durationMs))"
@@ -144,6 +197,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
     }
 
     private func refresh() {
+        media?.refreshSelection()
         let playing = player.state == .playing
         pause.isEnabled = playing || player.state == .paused || player.state == .ready
         fromCursor.isEnabled = pause.isEnabled && layout != nil
@@ -195,6 +249,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
     }
 
     private func finish() {
+        media?.detach()
         player.detach()
         panel.sheetParent?.endSheet(panel)
     }

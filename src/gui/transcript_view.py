@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import bisect
+import re
 from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -18,6 +19,7 @@ from PyQt6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, pyqtSignal
 from PyQt6.QtGui import (
     QColor,
     QFont,
+    QPainter,
     QPalette,
     QTextBlockFormat,
     QTextCharFormat,
@@ -27,6 +29,8 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QPushButton, QTextEdit
 
 from ..core.playback_timeline import PlaybackSegment, PlaybackTarget, PlaybackTimeline
+
+_SPEECH = re.compile(r"[^\W_]")  # Буквы и цифры, а не пунктуация между словами.
 
 
 def format_timestamp_ms(position_ms: int) -> str:
@@ -234,7 +238,9 @@ class TranscriptView(QTextEdit):
         palette = self.palette()
         muted = QColor(palette.color(QPalette.ColorRole.Text))
         muted.setAlpha(155)
-        accent = palette.color(QPalette.ColorRole.Highlight)
+        accent = self.window().palette().color(QPalette.ColorRole.Highlight)
+        if palette.color(QPalette.ColorRole.Base).lightness() < 128:
+            accent = accent.lighter(145)
         header_pt = max(8.0, round(self._body_pt * 0.85, 2))
         time_fmt = QTextCharFormat()
         time_fmt.setForeground(muted)
@@ -459,6 +465,73 @@ class TranscriptView(QTextEdit):
                 return target
         return None
 
+    def _selected_part(self, cursor: QTextCursor, span: _SegmentSpan, seg: PlaybackSegment,
+                       left: int, right: int) -> tuple[int, int] | None:
+        changed = self._segment_text_changed(span)
+        base = span.text_start
+        same_offsets = not changed and span.text_end - base == len(seg.text)
+
+        def has_speech(start: int, end: int) -> bool:
+            if start >= end:
+                return False
+            if same_offsets:
+                return _SPEECH.search(seg.text, start - base, end - base) is not None
+            # В черновике и при наличии суррогатных пар индексы Python
+            # могут не совпасть с позициями курсора в документе.
+            cursor.setPosition(start)
+            cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+            return _SPEECH.search(cursor.selectedText()) is not None
+
+        if not has_speech(left, right):
+            return None
+        if changed or not seg.words:
+            return seg.start_ms, seg.end_ms
+
+        first = bisect.bisect_right(seg.words, left - base, key=lambda w: w.to_utf16)
+        last = bisect.bisect_left(seg.words, right - base, key=lambda w: w.from_utf16)
+        # При частичном выравнивании внутри реплики встречаются слова без
+        # меток. Не отрезаем их от выделения вместе с пробелами и запятыми.
+        pos = left
+        for index in range(first, last):
+            word = seg.words[index]
+            if has_speech(pos, base + word.from_utf16):
+                return seg.start_ms, seg.end_ms
+            pos = base + word.to_utf16
+        if has_speech(pos, right):
+            return seg.start_ms, seg.end_ms
+        return seg.words[first].start_ms, seg.words[last - 1].end_ms
+
+    def selected_interval(self) -> tuple[int, int, int] | None:
+        """Метки выделенного текста: начало, конец и id начального фрагмента для Live.
+
+        Заголовки и промежутки между словами не расширяют интервал. Координаты
+        QTextCursor, как и слова в PlaybackTimeline, заданы в единицах UTF-16.
+        """
+        cursor = self.textCursor()
+        if self._timeline is None or not cursor.hasSelection():
+            return None
+        start, end = cursor.selectionStart(), cursor.selectionEnd()
+        first = max(0, bisect.bisect_right(self._span_starts, start) - 1)
+        stop = bisect.bisect_left(self._span_starts, end)
+        interval = None
+        for index in range(first, stop):
+            span = self._spans[index]
+            left, right = max(start, span.text_start), min(end, span.text_end)
+            if left >= right:
+                continue
+            seg = self._timeline.segments[index]
+            part = self._selected_part(cursor, span, seg, left, right)
+            if part is None:
+                continue
+            begin, finish = part
+            if finish <= begin:
+                continue
+            if interval is None:
+                interval = begin, finish, seg.id
+            else:
+                interval = min(interval[0], begin), max(interval[1], finish), seg.id if begin < interval[0] else interval[2]
+        return interval
+
     def _refresh_header_formats(self) -> None:
         if not self._spans or self._timeline is None:
             return
@@ -484,15 +557,13 @@ class TranscriptView(QTextEdit):
             cursor.endEditBlock()
 
     def _active_highlight_format(self, *, is_word: bool) -> QTextCharFormat:
-        palette = self.palette()
-        accent = QColor(palette.color(QPalette.ColorRole.Highlight))
+        accent = self.window().palette().color(QPalette.ColorRole.Highlight)
         if not accent.isValid():
             accent = QColor("#0A84FF")
         fmt = QTextCharFormat()
         if is_word:
             fmt.setBackground(accent)
-            fg = palette.color(QPalette.ColorRole.HighlightedText)
-            fmt.setForeground(fg if fg.isValid() else QColor("#ffffff"))
+            fmt.setForeground(Qt.GlobalColor.white)
         else:
             bg = QColor(accent)
             bg.setAlpha(64)
@@ -588,6 +659,30 @@ class TranscriptView(QTextEdit):
         selection.cursor = cursor
         selection.format = self._active_highlight_format(is_word=is_word)
         self.setExtraSelections([selection, *self._search_marks])
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        # Обычное выделение Qt полностью перекрывает ExtraSelection. Отмечаем
+        # текущее слово поверх него, не меняя курсор, формат документа и undo.
+        if self._active_key is None:
+            return
+        cursor = self.textCursor()
+        if not cursor.hasSelection():
+            return
+        span = self.document_span_for(*self._active_key)
+        if not span or span[0] >= cursor.selectionEnd() or span[1] <= cursor.selectionStart():
+            return
+        cursor.setPosition(span[0])
+        first = self.cursorRect(cursor)
+        cursor.setPosition(span[1])
+        last = self.cursorRect(cursor)
+        if first.top() == last.top():
+            marker = QRect(min(first.left(), last.left()), first.bottom() - 1, abs(last.left() - first.left()), 2)
+        else:
+            marker = QRect(1, first.top(), 3, last.bottom() - first.top())
+        if marker.intersects(event.rect()):
+            painter = QPainter(self.viewport())
+            painter.fillRect(marker, self.window().palette().color(QPalette.ColorRole.Highlight))
 
     def _scroll_target_doc_pos(self) -> int | None:
         if self._active_key is not None:
@@ -832,9 +927,12 @@ class TranscriptView(QTextEdit):
         scrollbar.setValue(max(0, min(scrollbar.maximum(), round(anchor.get("ratio", 0.0) * scrollbar.maximum()))))
 
     def resizeEvent(self, event) -> None:
+        anchor = self._capture_scroll_anchor() if event.oldSize().width() > 0 else None
         with self._suppress_manual_scroll():
             super().resizeEvent(event)
             self._layout_overlay_bars()
+            if anchor is not None:
+                self._restore_scroll_anchor(anchor)
 
     def showEvent(self, event) -> None:
         with self._suppress_manual_scroll():

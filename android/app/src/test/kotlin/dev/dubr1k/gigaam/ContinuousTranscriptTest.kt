@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.core.view.descendants
 import dev.dubr1k.gigaam.audio.PlaybackUiState
+import dev.dubr1k.gigaam.audio.TranscriptRange
 import dev.dubr1k.gigaam.core.asr.ActivePosition
 import dev.dubr1k.gigaam.core.asr.TimedWord
 import dev.dubr1k.gigaam.core.asr.Transcript
@@ -181,6 +182,17 @@ class ContinuousTranscriptTest {
         compose.onNodeWithTag("reply-1").assertIsOn()
         compose.onNodeWithTag("reply-copy").performClick()
         compose.runOnIdle { assertEquals("Анна: План на пятницу.\nБорис: Да, да. Подготовлю отчёт.", clipboard) }
+    }
+
+    @Test fun selectedIntervalCrossesMergedRepliesAndFallsBackToUntimedSegments() {
+        val document = ContinuousDocument(SpeakerAssignment.readingBlocks(source.segments))
+        val secondDa = document.text.indexOf("да.")
+        assertEquals(TranscriptRange(1500L, 1800L), document.selectedRange(secondDa, secondDa + 3))
+        assertEquals(TranscriptRange(1500L, 4000L), document.selectedRange(document.text.length, secondDa))
+        // Первое «Да» в выбранной реплике не размечено, поэтому включаем и её конец.
+        assertEquals(TranscriptRange(0L, 2000L), document.selectedRange(1, secondDa + 1))
+        assertEquals(TranscriptRange(1000L, 2000L), document.selectedRange(secondDa - 4, secondDa - 2))
+        assertNull(document.selectedRange(secondDa, secondDa))
     }
 
     @Test fun offsetsSurviveSurrogatePairsBlankSegmentsAndMergedSpeakerTurns() {

@@ -98,8 +98,13 @@ const SOURCE_CHANGED: &str = "Выбранный файл не совпадае�
 
 /// A bounded check for accidental replacements, not a whole-file checksum.
 fn file_identity(path: &Path) -> Option<FileIdentity> {
-    let mut file = std::fs::File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
+    identity_of(&mut std::fs::File::open(path).ok()?)
+}
+
+fn identity_of(file: &mut std::fs::File) -> Option<FileIdentity> {
+    let metadata = file.metadata().ok()?;
+    if !metadata.is_file() { return None; }
+    let len = metadata.len();
     let mut context = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buffer = [0u8; PROBE_BYTES as usize];
     let last = len.saturating_sub(PROBE_BYTES);
@@ -259,14 +264,20 @@ pub fn source(file_id: &str) -> Option<Source> {
 }
 
 pub(crate) fn verified_source(file_id: &str) -> Result<Source, String> {
+    verified_file(file_id).map(|(source, _)| source)
+}
+
+// Serve exactly the handle we checked, not a second open of a replaceable path.
+pub(crate) fn verified_file(file_id: &str) -> Result<(Source, std::fs::File), String> {
     let (source, expected) = {
         let map = lock();
         let entry = map.get(file_id).ok_or(UNKNOWN_RESULT)?;
         (Source { path: entry.path.clone(), duration_ms: entry.duration_ms }, entry.identity.clone())
     };
-    let actual = file_identity(&source.path).ok_or("Исходник недоступен: файл не найден или перемещён")?;
+    let mut file = std::fs::File::open(&source.path).map_err(|_| "Исходник недоступен: файл не найден или перемещён")?;
+    let actual = identity_of(&mut file).ok_or(SOURCE_CHANGED)?;
     if expected.as_ref() != Some(&actual) { return Err(SOURCE_CHANGED.into()); }
-    Ok(source)
+    Ok((source, file))
 }
 
 pub fn rebind(file_id: &str, path: &Path) -> Result<(), String> {

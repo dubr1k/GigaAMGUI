@@ -145,6 +145,7 @@ extension AppController {
                 files.lastItem?.toolTip = item.inputURL.path
             }
             files.selectItem(at: transcriptionResults.firstIndex { $0.inputURL == selected?.inputURL } ?? 0)
+            files.toolTip = selected?.inputURL.lastPathComponent
             files.target = self
             files.action = #selector(resultFileChanged(_:))
             files.identifier = NSUserInterfaceItemIdentifier("result.file")
@@ -263,7 +264,28 @@ extension AppController {
             self?.handleResultManualScroll()
         }
         applyTranscriptFont(to: textView, preserveScroll: false)
-        body.addArrangedSubview(editor)
+        if let player = resultPlayer as? TranscriptPlayer, let selected {
+            let media = TranscriptMediaView(owner: self, scroll: editor, player: player)
+            media.selectedTime = { [weak self, weak textView] in
+                guard self?.isReadableTabActive == true, let textView else { return nil }
+                return documentLayout?.playbackRange(for: textView.selectedRange())
+            }
+            media.preferredTrack = { time in
+                guard let id = documentLayout?.timeline.active(positionMs: time)?.segmentId else { return nil }
+                return selected.segmentSources[id]
+            }
+            media.onSeek = { [weak self] in self?.resumeResultFollow() }
+            media.onVideoAvailabilityChange = { [weak self] in
+                guard let self, let window = self.window else { return }
+                self.updateResultResponsiveLayout(windowSize: window.contentLayoutRect.size)
+            }
+            media.heightAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+            resultMedia = media
+            body.addArrangedSubview(stretchy(media))
+        } else {
+            editor.heightAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
+            body.addArrangedSubview(editor)
+        }
 
         // Compact bottom playback bar (never overlaps the last line of the transcript).
         let playbackBar = buildResultPlaybackBar(for: selected)
@@ -357,7 +379,6 @@ extension AppController {
         scroll.backgroundColor = Palette.isDark ? NSColor(calibratedWhite: 0.08, alpha: 0.72) : NSColor.white.withAlphaComponent(0.72)
         scroll.contentView.drawsBackground = true
         scroll.contentView.backgroundColor = scroll.backgroundColor
-        scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
         return (scroll, text)
     }
 
@@ -392,6 +413,7 @@ extension AppController {
         slider.setAccessibilityLabel(L10n.text("Позиция воспроизведения"))
         slider.setContentHuggingPriority(.defaultLow, for: .horizontal)
         slider.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        slider.widthAnchor.constraint(greaterThanOrEqualToConstant: 70).isActive = true
         resultSeekSlider = slider
         bar.addArrangedSubview(slider)
 
@@ -407,11 +429,12 @@ extension AppController {
         ratePopup.toolTip = L10n.text("Скорость воспроизведения")
         ratePopup.controlSize = .small
         ratePopup.heightAnchor.constraint(equalToConstant: 26).isActive = true
-        ratePopup.widthAnchor.constraint(equalToConstant: 62).isActive = true
+        ratePopup.widthAnchor.constraint(equalToConstant: 76).isActive = true
         ratePopup.setContentHuggingPriority(.required, for: .horizontal)
         ratePopup.setContentCompressionResistancePriority(.required, for: .horizontal)
         resultRatePopup = ratePopup
         bar.addArrangedSubview(ratePopup)
+        if let volume = resultMedia?.volume { bar.addArrangedSubview(volume) }
 
         let badge = label("По фрагментам", size: 11, color: Palette.muted)
         badge.identifier = NSUserInterfaceItemIdentifier("result.playback.modeBadge")
@@ -463,6 +486,8 @@ extension AppController {
             resultScrollObserver = nil
         }
         resultTranscriptScroll?.onUserScroll = nil
+        resultMedia?.detach()
+        resultMedia = nil
         resultPlayer.onStateChange = nil
         resultPlayer.onPositionChange = nil
         resultPlayer.detach()
@@ -494,6 +519,8 @@ extension AppController {
     }
 
     private func refreshResultPlaybackUI(state: TranscriptPlaybackState) {
+        resultMedia?.refreshSelection()
+        resultMedia?.updateTransport()
         let isPlaying = state == .playing
         let symbolName = isPlaying ? "pause.fill" : "play.fill"
         let hint = isPlaying ? "Приостановить" : "Воспроизвести"
@@ -537,6 +564,7 @@ extension AppController {
     }
 
     func handleResultPlaybackPosition(positionMs: Int, durationMs: Int) {
+        resultMedia?.updateTransport()
         updateResultTimeLabel(positionMs: positionMs, durationMs: durationMs)
         if !isDraggingResultSlider, let slider = resultSeekSlider {
             let maxVal = Double(max(1, durationMs))
@@ -638,6 +666,7 @@ extension AppController {
         guard let target = layout.target(atDocumentUtf16: offset) else { return nil }
         if case .failed = resultPlayer.state { return nil }
         if case .noAudio = resultPlayer.state { return nil }
+        resumeResultFollow()
         let preferredTrack = currentResult?.segmentSources[target.segmentId]
         resultPlayer.seekAndPlay(ms: target.startMs, preferredTrack: preferredTrack)
         return target
@@ -653,6 +682,7 @@ extension AppController {
             isDraggingResultSlider = true
         }
         let targetMs = Int(sender.doubleValue.rounded())
+        resumeResultFollow()
         resultPlayer.seek(ms: targetMs)
         if event != .leftMouseDown && event != .leftMouseDragged {
             isDraggingResultSlider = false
@@ -665,9 +695,13 @@ extension AppController {
         resultPlayer.setRate(TranscriptPlayer.supportedRates[index])
     }
 
-    @objc func returnToResultPlayback(_ sender: Any?) {
+    private func resumeResultFollow() {
         resultAutoFollow = true
         resultFollowButton?.isHidden = true
+    }
+
+    @objc func returnToResultPlayback(_ sender: Any?) {
+        resumeResultFollow()
         guard isReadableTabActive, let layout = resultDocumentLayout,
               let range = layout.nearestRange(forPositionMs: resultPlayer.positionMs) else { return }
         scrollResultRangeIntoViewIfNeeded(range)
@@ -678,15 +712,26 @@ extension AppController {
     func updateResultResponsiveLayout(windowSize: NSSize) {
         guard let panel = resultToolsPanel, let row = resultRowStack else { return }
         let width = Double(windowSize.width)
-        let autoCollapsed = ReadingLayoutPolicy.shouldCollapseInspector(windowWidth: width)
+        let hasVideo = (resultPlayer as? TranscriptPlayer)?.hasVideo == true
+        let autoCollapsed = ReadingLayoutPolicy.shouldCollapseInspector(windowWidth: width) || (hasVideo && width < 1440)
         if lastAutoCollapsedResultTools != autoCollapsed {
             lastAutoCollapsedResultTools = autoCollapsed
             resultToolsUserCollapsed = nil
         }
-        let collapsed = resultToolsUserCollapsed ?? autoCollapsed
+        let collapsed = (!isSidebarCollapsed && width < 1040) || (resultToolsUserCollapsed ?? autoCollapsed)
         applyResultToolsCollapsed(collapsed, panel: panel, row: row)
 
+        let available = width - (isSidebarCollapsed ? 96 : 348) - (collapsed ? 0 : 230)
+        let compact = available < 555
+        let showBadge = currentResult?.timeline.map { !$0.hasWordTimestamps } ?? false
+        resultModeBadge?.isHidden = !showBadge || compact
+        if let follow = resultFollowButton {
+            follow.toolTip = L10n.text("К воспроизведению")
+            follow.image = compact ? NSImage(systemSymbolName: "scope", accessibilityDescription: follow.toolTip) : nil
+            follow.imagePosition = compact ? .imageOnly : .noImage
+        }
         let compactTabs = ReadingLayoutPolicy.shouldUseCompactResultTabs(windowWidth: width, tabCount: resultPages.count)
+            || available < 390 + Double(resultPages.count) * 76
         resultTabsPill?.isHidden = compactTabs
         resultTabsPopup?.isHidden = !compactTabs
     }
@@ -704,11 +749,14 @@ extension AppController {
     }
 
     @objc func toggleResultTools(_ sender: Any?) {
-        guard let panel = resultToolsPanel, let row = resultRowStack else { return }
+        guard let panel = resultToolsPanel, let window else { return }
         let nextCollapsed = !panel.isHidden
+        if !nextCollapsed, window.contentLayoutRect.width < 1040, !isSidebarCollapsed {
+            toggleSidebar(nil)
+        }
         resultToolsUserCollapsed = nextCollapsed
-        applyResultToolsCollapsed(nextCollapsed, panel: panel, row: row)
-        window?.contentView?.layoutSubtreeIfNeeded()
+        updateResultResponsiveLayout(windowSize: window.contentLayoutRect.size)
+        window.contentView?.layoutSubtreeIfNeeded()
     }
 
     /// Structured metadata lines shown in the on-click File Details popover.
@@ -795,6 +843,7 @@ extension AppController {
         resultActivePlayback = nil
         (resultTranscript as? TranscriptTextView)?.findBar?.close()
         resultTranscript?.string = page.text
+        resultMedia?.refreshSelection()
         if let interactiveView = resultTranscript as? TranscriptTextView {
             interactiveView.isPlaybackInteractive = isReadableTabActive && resultDocumentLayout != nil
         }
@@ -829,10 +878,14 @@ extension AppController {
     @objc func editTranscript(_ sender: Any?) {
         guard let result = currentResult, window.attachedSheet == nil, resultEditor == nil else { return }
         resultPlayer.pause()
+        resultMedia?.closeSeparate()
         let editor = ResultEditor(owner: self, result: result, layout: resultDocumentLayout)
         resultEditor = editor
         let selection = isReadableTabActive ? resultTranscript?.selectedRange() : nil
-        window.beginSheet(editor.panel) { [weak self] _ in self?.resultEditor = nil }
+        window.beginSheet(editor.panel) { [weak self] _ in
+            self?.resultEditor = nil
+            self?.resultMedia?.refreshMode()
+        }
         editor.focus(selection)
     }
 

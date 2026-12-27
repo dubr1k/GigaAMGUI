@@ -9,8 +9,8 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import shutil
-import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from src.utils.atomic_json import save_json_atomic
 from src.utils.media_downloader import MediaDownloader
 from src.utils.output_naming import output_filename
 from src.utils.time_formatter import TimeFormatter
+from web.playback import save_timeline
 from web.state import state
 from web.task_registry import registry
 
@@ -114,7 +115,7 @@ async def process_transcription(
                 task['progress_indeterminate'] = snapshot.indeterminate
 
             def logger(msg: str):
-                registry.log(task_id, msg)
+                registry.log(task_id, transcription_api.redact_server_paths(msg, known_paths=(file_path, output_dir)))
 
             if state.model_loader is None:
                 raise RuntimeError("ASR model loader не инициализирован")
@@ -160,6 +161,13 @@ async def process_transcription(
                 # Клиенту — без путей сервера (папки загрузок и результатов).
                 reason = transcription_api.failure_reason(result, known_paths=(file_path, output_dir))
                 raise Exception(reason or "Обработка не удалась")
+
+            if task_id in registry.tasks and result.get('utterances'):
+                try:
+                    await asyncio.to_thread(save_timeline, output_dir, result['utterances'])
+                except (OSError, ValueError, TypeError, KeyError):
+                    # Уже сохранённые форматы доступны и без пословной навигации.
+                    registry.log(task_id, 'Не удалось сохранить таймкоды для плеера')
 
             if task_id not in registry.tasks:
                 if task_id in registry.deleted:
@@ -240,26 +248,25 @@ async def process_transcription(
                 pass
 
         except Exception as e:
-            registry.log(task_id, f"Ошибка: {e}")
-            registry.log(task_id, traceback.format_exc())
+            logging.getLogger(__name__).exception("Обработка задачи %s", task_id)
+            message = transcription_api.redact_server_paths(str(e), known_paths=(file_path, registry.result_dir(task_id)))
+            registry.log(task_id, f"Ошибка: {message}")
             if task_id in registry.tasks:
                 registry.tasks[task_id].update({
                     'status': 'failed',
                     'completed_at': datetime.now().isoformat(),
                     'stage': 'Ошибка',
-                    'message': str(e),
+                    'message': message,
                 })
             registry.persist()
 
         finally:
             if owns_loader and request_loader is not None:
                 request_loader.unload()
-            task_status = registry.tasks.get(task_id, {}).get('status', 'unknown')
-            if task_status == 'completed' and file_path.exists():
-                try:
-                    file_path.unlink()
-                except OSError:
-                    pass
+            try:
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                registry.log(task_id, 'Не удалось удалить временный исходный файл')
             if task_id in registry.deleted:
                 registry.finalize_deleted(task_id, filename)
 
@@ -346,12 +353,13 @@ async def download_and_process(
         )
 
     except Exception as e:
-        registry.log(task_id, f"Ошибка загрузки: {e}")
+        message = transcription_api.redact_server_paths(str(e), known_paths=(download_dir,))
+        registry.log(task_id, f"Ошибка загрузки: {message}")
         if task_id in registry.tasks:
             registry.tasks[task_id].update({
                 'status': 'failed',
                 'stage': 'Ошибка загрузки',
-                'message': str(e),
+                'message': message,
                 'completed_at': datetime.now().isoformat(),
             })
             registry.persist()

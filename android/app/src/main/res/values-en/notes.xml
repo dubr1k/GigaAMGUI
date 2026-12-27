@@ -16,6 +16,7 @@
     <string name="note_title">Title</string>
     <string name="note_body">Note text</string>
     <string name="note_pin">Pin</string>
+    <string name="note_number_paragraphs">Number paragraphs</string>
     <string name="note_unpin">Unpin</string>
     <string name="note_delete">Delete note</string>
     <string name="note_confirm">Permanently delete the note and its processing history?</string>

@@ -78,7 +78,7 @@ extension AppController {
         content.addArrangedSubview(stretchy(history))
     }
 
-    @objc private func reopenResult(_ sender: Any?) {
+    @objc func reopenResult(_ sender: Any?) {
         selectedResultTab = "transcript"
         show(page: .result)
     }

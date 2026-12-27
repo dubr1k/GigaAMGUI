@@ -4,6 +4,7 @@
 // characters and carry timing metadata for highlighting and click-to-play.
 
 import { setupTranscriptFind } from "./transcript-find.js";
+import { editedTimings, setupResultMedia } from "./result-media.js";
 
 export const TRANSCRIPT_PAGE_LIMIT = 500;
 export const SEEK_KEY_STEP_MS = 1000;
@@ -18,6 +19,10 @@ const SURFACE_STRINGS = Object.freeze({
     rebind: "Выбрать исходник",
     fragments: "По фрагментам",
     noAudio: "Звук не сохранялся",
+    missing: "Исходник не найден или изменён. Выберите исходный файл.",
+    file: "Файл",
+    resultFile: "Файл результата",
+    keepSource: "Оставить исходник до закрытия результата",
     noDevice: "Звук недоступен: не найдено устройство воспроизведения.",
     sourceUnavailable: (error) => `Исходник недоступен: ${error}`,
     playbackError: (error) => `Ошибка воспроизведения: ${error}`,
@@ -54,6 +59,10 @@ const SURFACE_STRINGS = Object.freeze({
     rebind: "Choose source",
     fragments: "By fragments",
     noAudio: "Audio was not saved",
+    missing: "The source was moved or changed. Choose the original file.",
+    file: "File",
+    resultFile: "Result file",
+    keepSource: "Keep the source until the result is closed",
     noDevice: "Sound unavailable: no playback device was found.",
     sourceUnavailable: (error) => `Source unavailable: ${error}`,
     playbackError: (error) => `Playback error: ${error}`,
@@ -91,6 +100,7 @@ export function playbackErrorText(message, english = false) {
   const strings = english ? SURFACE_STRINGS.en : SURFACE_STRINGS.ru;
   const raw = String(message ?? "").trim();
   if (isNoDeviceError(raw)) return strings.noDevice;
+  if (raw === "source_unavailable" || /Исходник недоступен|не совпадает с исходником/.test(raw)) return strings.missing;
   if (/(исход|не найден|недоступ|missing|not found|source|file)/i.test(raw)) return strings.sourceUnavailable(raw);
   return strings.playbackError(raw || "—");
 }
@@ -98,10 +108,6 @@ export function playbackErrorText(message, english = false) {
 function stringsFor(doc) {
   const lang = String(doc?.documentElement?.lang || "ru").toLowerCase();
   return lang.startsWith("en") ? SURFACE_STRINGS.en : SURFACE_STRINGS.ru;
-}
-
-function finiteInt(value, fallback = 0) {
-  return Number.isFinite(value) ? Math.trunc(value) : fallback;
 }
 
 /**
@@ -183,7 +189,7 @@ export function activeWordAt(words, positionMs) {
  * text. Segments are matched in order so repeated occurrences resolve to their
  * own place; segments whose text was changed by exports are left plain.
  */
-export function mapSegmentWords(text, segments, fileId = null) {
+export function mapSegmentWords(text, segments, fileId = null, withGaps = false) {
   const source = typeof text === "string" ? text : "";
   const ranges = [];
   let cursor = 0;
@@ -195,13 +201,23 @@ export function mapSegmentWords(text, segments, fileId = null) {
     if (start < 0) continue;
     cursor = start + segmentText.length;
     let previousTo = 0;
+    const before = ranges.length;
     const words = Array.isArray(segment.words) ? segment.words : [];
+    function addFragment(from, to, partial) {
+      if (!(segment.end_ms > segment.start_ms) || from >= to) return;
+      if (partial && (!withGaps || !/[\p{L}\p{N}]/u.test(source.slice(from, to)))) return;
+      ranges.push({
+        from, to, fileId, segmentId: segment.id, wordIndex: before - ranges.length - 1,
+        startMs: segment.start_ms, endMs: segment.end_ms, origin: "fragment", partial,
+      });
+    }
     for (let wordIndex = 0; wordIndex < words.length; wordIndex += 1) {
       const word = words[wordIndex];
       if (!word || word.from_utf16 < previousTo || word.from_utf16 >= word.to_utf16) continue;
       const from = start + word.from_utf16;
       const to = start + word.to_utf16;
-      if (from < lastTo || to > source.length) continue;
+      if (from < lastTo || to > cursor) continue;
+      addFragment(start + previousTo, from, true);
       ranges.push({
         from, to, fileId, segmentId: segment.id, wordIndex,
         startMs: word.start_ms, endMs: word.end_ms, origin: word.origin,
@@ -209,6 +225,9 @@ export function mapSegmentWords(text, segments, fileId = null) {
       previousTo = word.to_utf16;
       lastTo = to;
     }
+    // Unaligned words can be clicked/selected, but have no individual
+    // timestamp: use the whole utterance and never guess a highlight.
+    addFragment(start + previousTo, cursor, ranges.length > before);
   }
   return ranges;
 }
@@ -262,7 +281,14 @@ function recordEdit(file, value, caret) {
   while (tail < limit && value.length - tail > caret &&
          previous[previous.length - tail - 1] === value[value.length - tail - 1]) tail++;
   while (from < limit - tail && previous[from] === value[from]) from++;
-  file.edits.push({ from, to: value.length - tail, delta: value.length - previous.length });
+  const to = value.length - tail;
+  const oldEnd = previous.length - tail;
+  const last = file.edits.at(-1);
+  if (last && last.from === from && last.to === oldEnd && last.removed === value.slice(from, to)) {
+    file.edits.pop();
+    return;
+  }
+  file.edits.push({ from, to, delta: value.length - previous.length, removed: previous.slice(from, oldEnd) });
 }
 
 export function caretTimeMs(source, segments, offset, edits = []) {
@@ -324,7 +350,7 @@ export function exportTxtName(inputPath, existingPaths = []) {
 }
 
 function sortedByStart(ranges) {
-  return [...ranges].sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
+  return ranges.filter(range => !range.partial).sort((left, right) => left.startMs - right.startMs || left.endMs - right.endMs);
 }
 
 /** Range covering `positionMs` in a time-sorted range list. */
@@ -429,7 +455,10 @@ export function renderTranscriptWords(container, text, ranges, options = {}, doc
     const paragraph = doc.createElement("span");
     paragraph.className = "transcript-paragraph";
     paragraph.setAttribute?.("data-paragraph-index", String(paragraphIndex));
-    if (paragraph.dataset) paragraph.dataset.paragraphIndex = String(paragraphIndex);
+    if (paragraph.dataset) {
+      paragraph.dataset.paragraphIndex = String(paragraphIndex);
+      paragraph.dataset.textOffset = String(start);
+    }
     paragraphIndex += 1;
     let cursor = start;
     while (rangeIndex < clean.length && clean[rangeIndex].to <= start) rangeIndex += 1;
@@ -555,8 +584,8 @@ export function setupTranscript({
     const surface = {
       kind, dom,
       fileId: null, transcript: "", ranges: [], byStart: [],
-      state: "stopped", positionMs: 0, error: "", following: true,
-      durationMs: 0, programmatic: false, loadToken: 0, activeKey: null, requestId: 0,
+      state: "stopped", positionMs: 0, untilMs: null, error: "", following: true,
+      durationMs: 0, expectedScroll: null, loadToken: 0, activeKey: null, requestId: 0,
       words: [], wordByKey: new Map(), tabStop: null,
       modeText: "", files: [], current: 0, positions: new Map(),
       editing: false, editor: null, segments: [], audioAvailable: false,
@@ -576,6 +605,13 @@ export function setupTranscript({
   const resultSurface = createSurface("result", resultDom(doc));
   const liveSurface = createSurface("live", liveDom(doc));
   const surfaces = [resultSurface, liveSurface];
+  let resultVisible = !doc.querySelector('[data-page="result"]')?.hidden;
+  const media = setupResultMedia({
+    doc, win, surface: resultSurface, call, showToast, currentFile: currentResultFile,
+    playRange, toggle: togglePlayback,
+    publish: (position_ms, state) => handlePosition({ file_id: resultSurface.fileId, position_ms, state }, true),
+    reportSource: (error) => markError(resultSurface, error),
+  });
   let findScrollTop = null;
   const find = setupTranscriptFind(doc, win, (range) => {
     scrollWordIntoView(resultSurface, range);
@@ -602,7 +638,7 @@ export function setupTranscript({
   }
 
   function indexWords(surface) {
-    const selector = surface.modeText ? ".transcript-fragment" : ".transcript-word";
+    const selector = "[data-start-ms]";
     surface.words = Array.from(surface.dom.content?.querySelectorAll?.(selector) ?? []);
     surface.wordByKey.clear();
     for (const word of surface.words) surface.wordByKey.set(wordKeyOf(word), word);
@@ -624,10 +660,8 @@ export function setupTranscript({
         const viewRect = scroller.getBoundingClientRect();
         const margin = 24;
         if (wordRect.top < viewRect.top + margin || wordRect.bottom > viewRect.bottom - margin) {
-          surface.programmatic = true;
           scroller.scrollTop = Math.max(0, scroller.scrollTop + (wordRect.top - viewRect.top) - (scroller.clientHeight || 0) / 3);
-          const timer = (typeof win?.setTimeout === "function" ? win.setTimeout : setTimeout);
-          timer(() => { surface.programmatic = false; }, 0);
+          surface.expectedScroll = scroller.scrollTop;
         }
         return;
       } catch { /* fall through */ }
@@ -652,13 +686,13 @@ export function setupTranscript({
     activeElement.setAttribute("data-active", "true");
     activeElement.setAttribute("aria-current", "true");
     moveTabStop(surface, activeElement);
-    if (surface.following && surface.state === "playing" && !(surface === resultSurface && find?.hasMatches())) {
+    if (surface.following && (surface.state === "playing" || surface.state === "paused") && !(surface === resultSurface && find?.hasMatches())) {
       scrollWordIntoView(surface, activeElement);
     }
   }
 
   function updateBar(surface) {
-    const { dom, bar } = surface;
+    const { bar } = surface;
     if (!bar) return;
     const visible = Boolean(surface.fileId);
     bar.hidden = !visible;
@@ -677,18 +711,8 @@ export function setupTranscript({
       surface.stop.setAttribute?.("aria-label", labels.stop);
       surface.stop.setAttribute?.("title", labels.stop);
     }
-    if (surface.seek) {
-      const max = surface.durationMs > 0 ? surface.durationMs : 0;
-      surface.seek.max = String(max);
-      surface.seek.setAttribute?.("max", String(max));
-      const value = max > 0 ? Math.max(0, Math.min(max, Math.round(surface.positionMs))) : Math.max(0, Math.round(surface.positionMs));
-      surface.seek.value = String(value);
-      surface.seek.setAttribute?.("aria-label", labels.seekLabel);
-    }
-    if (surface.position) {
-      const duration = surface.durationMs > 0 ? ` / ${formatPlaybackTime(surface.durationMs)}` : "";
-      surface.position.textContent = `${formatPlaybackTime(surface.positionMs)}${duration}`;
-    }
+    updatePosition(surface);
+    if (surface.seek) surface.seek.setAttribute?.("aria-label", labels.seekLabel);
     if (surface.status) {
       const english = labels === SURFACE_STRINGS.en;
       let text = "";
@@ -708,6 +732,20 @@ export function setupTranscript({
     }
     if (surface.follow) surface.follow.textContent = labels.follow;
     if (surface.kind === "result") updateCaretButton(surface);
+  }
+
+  function updatePosition(surface) {
+    const max = Math.max(0, surface.durationMs);
+    if (surface.seek) {
+      if (String(surface.seek.max) !== String(max)) surface.seek.max = String(max);
+      const value = Math.max(0, Math.min(max || Infinity, Math.round(surface.positionMs)));
+      if (Number(surface.seek.value) !== value) surface.seek.value = String(value);
+    }
+    if (surface.position) {
+      const duration = max ? ` / ${formatPlaybackTime(max)}` : "";
+      const text = `${formatPlaybackTime(surface.positionMs)}${duration}`;
+      if (surface.position.textContent !== text) surface.position.textContent = text;
+    }
   }
 
   function currentResultFile() {
@@ -773,7 +811,7 @@ export function setupTranscript({
     updateCaretButton(surface);
   }
 
-  function outputList(surface) {
+  function outputList() {
     const list = doc.createElement("ul");
     list.className = "result-output-list";
     for (const item of currentResultFile()?.outputs ?? []) {
@@ -823,7 +861,7 @@ export function setupTranscript({
     wrapper.append(toolbar, editor);
     surface.editor = editor;
     surface.playCaretButton = playButton;
-    content.replaceChildren(wrapper, outputList(surface));
+    content.replaceChildren(wrapper, outputList());
     if (file?.selection) {
       editor.selectionStart = file.selection.start;
       editor.selectionEnd = file.selection.end;
@@ -851,12 +889,9 @@ export function setupTranscript({
     const text = draftTextOf(file);
     const pre = doc.createElement("pre");
     pre.className = "transcript-text";
-    if (text === surface.transcript) {
-      renderTranscriptWords(pre, surface.transcript, surface.ranges, { fileId: surface.fileId, strings: labels }, doc);
-    } else {
-      pre.textContent = text;
-    }
-    content.replaceChildren(pre, outputList(surface));
+    const visible = file ? editedTimings(surface.ranges, file.edits) : [];
+    renderTranscriptWords(pre, text, visible, { fileId: surface.fileId, strings: labels }, doc);
+    content.replaceChildren(pre, outputList());
     find?.setText(pre);
     indexWords(surface);
     syncEditControls();
@@ -886,9 +921,12 @@ export function setupTranscript({
     if (!currentResultFile() || enabled === surface.editing) return;
     if (!enabled) {
       persistEditor(surface);
-      if (surface.state === "playing" || surface.state === "paused") void stopPlayback(surface);
+      if (!media?.active && (surface.state === "playing" || surface.state === "paused")) void stopPlayback(surface);
       surface.editing = false;
       renderResultContent(surface);
+      surface.activeKey = null;
+      if (surface.state === "playing" || surface.state === "paused") highlight(surface, surface.positionMs);
+      media?.updateSelection();
       updateBar(surface);
       return;
     }
@@ -903,6 +941,7 @@ export function setupTranscript({
       editor.selectionStart = start;
       editor.selectionEnd = file?.selection?.end ?? start;
     }
+    media?.updateSelection();
   }
 
   function exportCurrentTxt() {
@@ -933,36 +972,21 @@ export function setupTranscript({
   function applyLoadedSegments(surface, segments, page, fallback) {
     const duration = page.durationMs ?? page.duration_ms ?? 0;
     surface.durationMs = Number.isFinite(duration) && duration > 0 ? Math.trunc(duration) : surface.durationMs;
-    let ranges = [];
-    const available = page.available !== false;
-    if (available) ranges = mapSegmentWords(surface.transcript, segments, surface.fileId);
-    if (!ranges.length && Array.isArray(fallback) && fallback.length) {
-      ranges = mapSegmentWords(surface.transcript, segmentsFromLiveWords(surface.transcript, fallback), surface.fileId);
+    let ranges = mapSegmentWords(surface.transcript, segments, surface.fileId, surface === resultSurface);
+    if (!ranges.some(range => range.origin !== "fragment") && fallback?.length) {
+      const words = mapSegmentWords(surface.transcript, segmentsFromLiveWords(surface.transcript, fallback), surface.fileId);
+      if (words.length) ranges = words;
     }
-    surface.modeText = ranges.length ? "" : strings().fragments;
-    if (!ranges.length) {
-      // Only real fragment boundaries may be used. Never distribute a
-      // fragment's duration across guessed individual word positions.
-      let cursor = 0;
-      for (const segment of segments) {
-        if (!segment.text || segment.end_ms <= segment.start_ms) continue;
-        const from = surface.transcript.indexOf(segment.text, cursor);
-        if (from < 0) continue;
-        cursor = from + segment.text.length;
-        ranges.push({
-          from, to: cursor, fileId: surface.fileId, segmentId: segment.id, wordIndex: -1,
-          startMs: segment.start_ms, endMs: segment.end_ms, origin: "fragment",
-        });
-      }
-    }
+    surface.modeText = ranges.some(range => range.origin !== "fragment") ? "" : strings().fragments;
     surface.ranges = ranges;
     surface.byStart = sortedByStart(ranges);
     surface.activeKey = null;
     surface.segments = Array.isArray(segments) ? segments : [];
-    surface.audioAvailable = Boolean(surface.fileId) && available;
+    surface.audioAvailable = Boolean(surface.fileId) && (page.available !== false || ranges.length > 0);
     if (surface.kind === "result") {
       if (surface.editing) syncEditControls();
       else renderResultContent(surface);
+      media?.updateSelection();
     } else renderLiveContent(surface);
     updateBar(surface);
     if (!surface.editing && surface.positionMs > 0) highlight(surface, surface.positionMs);
@@ -1023,7 +1047,7 @@ export function setupTranscript({
   function stopForClose(surface) {
     if (!surface.fileId) return;
     if (surface.state === "playing" || surface.state === "paused") {
-      call("stop_playback").catch(() => {});
+      if (surface !== resultSurface || !media?.active) call("stop_playback").catch(() => {});
     }
   }
 
@@ -1041,6 +1065,10 @@ export function setupTranscript({
     surface.current = index;
     surface.fileId = file.fileId;
     surface.transcript = file.transcript;
+    surface.untilMs = null;
+    surface.starting = false;
+    surface.expectedScroll = null;
+    if (resultVisible) media?.open(file.fileId);
     surface.ranges = [];
     surface.byStart = [];
     surface.activeKey = null;
@@ -1098,6 +1126,7 @@ export function setupTranscript({
   function closeResult() {
     find?.setText(null);
     stopForClose(resultSurface);
+    media?.close();
     const ids = new Set();
     if (resultSurface.fileId) ids.add(resultSurface.fileId);
     for (const file of resultSurface.files) if (file.fileId) ids.add(file.fileId);
@@ -1147,7 +1176,7 @@ export function setupTranscript({
     if (resultSurface.state === "playing" || resultSurface.state === "paused") {
       resultSurface.state = "stopped";
       resultSurface.requestId += 1;
-      call("stop_playback").catch(() => {});
+      if (!media?.active) call("stop_playback").catch(() => {});
       updateBar(resultSurface);
       highlight(resultSurface, -1);
     }
@@ -1223,6 +1252,7 @@ export function setupTranscript({
     const position = Math.max(0, Math.trunc(startMs));
     surface.positionMs = position;
     surface.positions.set(surface.fileId, position);
+    surface.untilMs = options.endMs ?? null;
     if (options.follow !== false) surface.following = true;
     surface.error = "";
     surface.state = "playing";
@@ -1230,7 +1260,15 @@ export function setupTranscript({
     updateBar(surface);
     highlight(surface, position);
     const requestId = ++surface.requestId;
-    return call("play_at", { fileId: surface.fileId, positionMs: position }).then(() => {
+    const transport = surface === resultSurface ? media : null;
+    const start = () => {
+      if (requestId !== surface.requestId || destroyed) return;
+      if (transport?.active) return transport.play(position, options.endMs);
+      const args = { fileId: surface.fileId, positionMs: position };
+      if (options.endMs != null) args.endMs = options.endMs;
+      return call("play_at", args);
+    };
+    return Promise.resolve(transport?.pending).then(start).then(() => {
       if (surface.requestId !== requestId) return;
       surface.starting = false;
       updateBar(surface);
@@ -1243,6 +1281,13 @@ export function setupTranscript({
 
   function pausePlayback(surface) {
     const requestId = ++surface.requestId;
+    surface.starting = false;
+    if (surface === resultSurface && (media?.active || media?.pending)) {
+      media.pause();
+      surface.state = "paused";
+      updateBar(surface);
+      return Promise.resolve();
+    }
     return call("pause_playback").then(() => {
       if (surface.requestId !== requestId) return;
       if (surface.state === "playing") surface.state = "paused";
@@ -1253,17 +1298,18 @@ export function setupTranscript({
   }
 
   function togglePlayback(surface) {
-    if (surface.editing) {
-      if (surface.state === "playing") return pausePlayback(surface);
-      return playAtCaret(surface);
-    }
-    if (!surface.fileId) return Promise.resolve();
     if (surface.state === "playing") return pausePlayback(surface);
+    if (surface.state === "paused" && surface.untilMs > surface.positionMs) {
+      return playRange(surface, surface.positionMs, { endMs: surface.untilMs });
+    }
+    if (surface.editing) return playAtCaret(surface);
+    if (!surface.fileId) return Promise.resolve();
     const position = surface.positions.get(surface.fileId) ?? surface.positionMs ?? 0;
-    return playRange(surface, position);
+    return playRange(surface, surface.durationMs > 0 && position >= surface.durationMs ? 0 : position);
   }
 
   function stopPlayback(surface) {
+    surface.untilMs = null;
     if (!surface.fileId) return Promise.resolve();
     surface.state = "stopped";
     surface.positionMs = 0;
@@ -1272,6 +1318,10 @@ export function setupTranscript({
     updateBar(surface);
     highlight(surface, -1);
     const requestId = ++surface.requestId;
+    if (surface === resultSurface && (media?.active || media?.pending)) {
+      media.stop();
+      return Promise.resolve();
+    }
     return call("stop_playback").catch((error) => {
       if (surface.requestId === requestId) markError(surface, error);
     });
@@ -1281,6 +1331,11 @@ export function setupTranscript({
     if (!surface.fileId) return Promise.resolve();
     const max = surface.durationMs > 0 ? surface.durationMs : Number.MAX_SAFE_INTEGER;
     const position = Math.max(0, Math.min(max, Math.round(Number(positionMs) || 0)));
+    if (surface === resultSurface && media?.active) {
+      surface.following = true;
+      media.seek(position);
+      return Promise.resolve();
+    }
     return playRange(surface, position);
   }
 
@@ -1301,6 +1356,7 @@ export function setupTranscript({
         surface.error = "";
         if (surface.state === "error") surface.state = "stopped";
         updateBar(surface);
+        if (surface === resultSurface && resultVisible) media?.open(fileId);
         if (showToast) showToast(strings().rebindDone);
       });
     }).catch((error) => {
@@ -1310,12 +1366,13 @@ export function setupTranscript({
     });
   }
 
-  function handlePosition(payload) {
+  function handlePosition(payload, fromVideo = false) {
     if (!payload || typeof payload !== "object") return false;
     const fileId = payload.file_id;
     if (typeof fileId !== "string" || !fileId) return false;
     const surface = surfaces.find((item) => item.fileId === fileId);
-    if (!surface) return false;
+    if (!surface || (surface === resultSurface && (!resultVisible || (!fromVideo && media?.active)))) return false;
+    const previousState = surface.state;
     const position = Number.isFinite(payload.position_ms)
       ? Math.max(0, Math.round(payload.position_ms))
       : surface.positionMs;
@@ -1334,7 +1391,8 @@ export function setupTranscript({
       }
       if (state !== "stopped") surface.error = "";
     }
-    updateBar(surface);
+    if (previousState === surface.state && !surface.error && !surface.starting) updatePosition(surface);
+    else updateBar(surface);
     if (surface.state === "error" || surface.state === "playing" || surface.state === "paused") {
       highlight(surface, surface.positionMs);
     } else if (surface.state === "stopped") {
@@ -1413,6 +1471,7 @@ export function setupTranscript({
       clean(surface.seek, "input", () => {
         const value = Number(surface.seek.value);
         if (!Number.isFinite(value)) return;
+        if (surface === resultSurface && media?.active) { void seekTo(surface, value); return; }
         surface.positionMs = Math.max(0, Math.round(value));
         if (surface.fileId) surface.positions.set(surface.fileId, surface.positionMs);
         updateBar(surface);
@@ -1425,14 +1484,22 @@ export function setupTranscript({
       clean(surface.seek, "keydown", (event) => handleSeekKey(surface, event));
     }
     if (dom.content) {
+      // Chromium suppresses drag selection starting on a focusable span,
+      // including tabindex="-1". Let the native mouse selection start, then
+      // restore the roving keyboard target without moving focus or the caret.
+      clean(dom.content, "mousedown", (event) => {
+        if (event.button !== 0) return;
+        const word = event.target.closest?.("[data-start-ms]");
+        if (!word) return;
+        word.removeAttribute("tabindex");
+        win.requestAnimationFrame(() => word.setAttribute("tabindex", surface.tabStop === word ? "0" : "-1"));
+      });
       clean(dom.content, "click", (event) => handleWordClick(surface, event));
       clean(dom.content, "keydown", (event) => handleWordKeydown(surface, event));
     }
     if (surface === resultSurface && dom.bar) {
       clean(dom.bar, "mousedown", (event) => {
-        if (!surface.editing) return;
-        if (String(event?.target?.tagName || "").toUpperCase() === "INPUT") return;
-        event?.preventDefault?.();
+        if (String(event?.target?.tagName || "").toUpperCase() !== "INPUT") event?.preventDefault?.();
       });
     }
     if (dom.scroller) {
@@ -1451,7 +1518,9 @@ export function setupTranscript({
           findScrollTop = null;
           if (dom.scroller.scrollTop === expected) return;
         }
-        if (!surface.programmatic) manual();
+        const expected = surface.expectedScroll;
+        surface.expectedScroll = null;
+        if (expected !== dom.scroller.scrollTop) manual();
       });
     }
   }
@@ -1478,17 +1547,47 @@ export function setupTranscript({
   }
   syncEditControls();
 
-  const onPageNavigation = (event) => {
-    if (!resultSurface.editing) return;
-    const target = event?.target?.closest?.("[data-page-target]");
-    if (!target) return;
-    const page = target.dataset?.pageTarget ?? target.getAttribute?.("data-page-target");
-    if (!page || page === "result") return;
+  function setPage(page) {
+    if (page !== "live" && (liveSurface.state === "playing" || liveSurface.state === "paused")) void stopPlayback(liveSurface);
+    if (resultVisible === (page === "result")) return;
+    resultVisible = page === "result";
+    if (resultVisible) {
+      media?.open(resultSurface.fileId);
+      return;
+    }
     persistEditor(resultSurface);
-    if (resultSurface.state === "playing" || resultSurface.state === "paused") void stopPlayback(resultSurface);
-  };
-  doc.addEventListener?.("click", onPageNavigation);
-  cleanups.push(() => doc.removeEventListener?.("click", onPageNavigation));
+    stopForClose(resultSurface);
+    resultSurface.requestId++;
+    resultSurface.starting = false;
+    resultSurface.state = "stopped";
+    media?.close();
+    highlight(resultSurface, -1);
+    updateBar(resultSurface);
+  }
+  const hide = () => setPage(null);
+  win?.addEventListener?.("pagehide", hide);
+  cleanups.push(() => win?.removeEventListener?.("pagehide", hide));
+
+  function localize() {
+    find?.localize();
+    media?.localize();
+    syncEditControls();
+    const labels = strings();
+    const fileLabel = resultSurface.dom.filesWrap?.querySelector("label span");
+    if (fileLabel) fileLabel.textContent = labels.file;
+    resultSurface.dom.fileSelect?.setAttribute("aria-label", labels.resultFile);
+    const keep = doc.querySelector("#keep-imported-audio-row span:last-child");
+    if (keep) keep.textContent = labels.keepSource;
+    for (const surface of surfaces) {
+      if (surface.modeText) surface.modeText = labels.fragments;
+      for (const word of surface.words) {
+        const fragment = word.classList.contains("transcript-fragment");
+        word.setAttribute("aria-label", fragment ? `${labels.fragmentLabel}: ${word.textContent}` : labels.wordLabel(word.textContent));
+      }
+      updateBar(surface);
+    }
+  }
+  localize();
 
   if (typeof listen === "function") {
     try {
@@ -1508,7 +1607,8 @@ export function setupTranscript({
     toggleEdit() { setEditing(!resultSurface.editing); },
     playAtCaret() { return playAtCaret(resultSurface); },
     exportTxt() { return exportCurrentTxt(); },
-    localize() { find?.localize(); syncEditControls(); updateBar(resultSurface); },
+    localize,
+    setPage,
     openLiveFinal,
     closeLive,
     liveAudioUnavailable,
@@ -1521,8 +1621,19 @@ export function setupTranscript({
         }
       }
       for (const fileId of ids) {
-        if (liveSurface.fileId === fileId) closeLive();
-        else closeFilePlayback(fileId, true);
+        if (liveSurface.fileId === fileId) { closeLive(); continue; }
+        if (resultSurface.fileId === fileId) {
+          stopForClose(resultSurface);
+          media?.close();
+          resultSurface.requestId++;
+          resultSurface.fileId = null;
+          resultSurface.audioAvailable = false;
+          resultSurface.state = "stopped";
+          highlight(resultSurface, -1);
+          updateBar(resultSurface);
+        }
+        for (const file of resultSurface.files) if (file.fileId === fileId) file.fileId = null;
+        closeFilePlayback(fileId, true);
       }
     },
     state(name = "result") {
@@ -1530,6 +1641,9 @@ export function setupTranscript({
     },
     destroy() {
       destroyed = true;
+      stopForClose(resultSurface);
+      stopForClose(liveSurface);
+      media?.destroy();
       while (cleanups.length) cleanups.pop()();
       if (typeof unlistenPosition === "function") { try { unlistenPosition(); } catch { /* ignore */ } }
       unlistenPosition = null;

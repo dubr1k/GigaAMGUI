@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GigaAM Transcriber</title>
-    <link rel="stylesheet" href="/static/style.css?v=3.3.3">
+    <link rel="stylesheet" href="/static/style.css?v=4.0.0">
+    <link rel="stylesheet" href="/static/player.css?v=4.0.0">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
 </head>
 <body>
@@ -349,6 +350,91 @@
 
     <!-- ===== ВКЛАДКА: РЕЗУЛЬТАТЫ ===== -->
     <div id="tab-results" class="tab-content">
+        <section id="result-reader" class="card" hidden aria-labelledby="reader-filename">
+            <div class="reader-header">
+                <button id="reader-back" type="button" class="reader-button">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+                    <span data-i18n="backToResults">К списку</span>
+                </button>
+                <h2 id="reader-filename"></h2>
+                <button id="reader-link" type="button" class="reader-button" data-i18n="linkSource">Открыть запись</button>
+                <input id="reader-file" type="file" accept="audio/*,video/*,.mkv,.avi,.mov,.webm,.m4a,.wma,.3gp" hidden>
+            </div>
+            <p id="reader-status" role="status"></p>
+            <div id="reader-grid">
+                <section id="player" hidden>
+                    <div id="player-display" hidden>
+                        <div class="player-modes" role="group">
+                            <button id="mode-video" type="button" data-i18n="video">Видео</button>
+                            <button id="mode-audio" type="button" data-i18n="audioOnly">Только аудио</button>
+                        </div>
+                        <div id="video-tools">
+                            <label class="player-slider">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 13v7h7M20 11V4h-7M4 20 20 4"/></svg>
+                                <input id="video-size" type="range" min="0" max="100" value="45">
+                            </label>
+                            <button id="video-pip" type="button" class="icon-button">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="11" width="7" height="6" rx=".5" fill="currentColor"/></svg>
+                            </button>
+                            <button id="video-fullscreen" type="button" class="icon-button">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div id="video-frame" hidden>
+                        <video id="player-video" playsinline preload="metadata"></video>
+                        <audio id="player-audio" preload="metadata"></audio>
+                    </div>
+                    <div id="player-transport">
+                        <input id="player-seek" type="range" min="0" max="1" value="0" step="0.001">
+                        <div class="player-controls">
+                            <button id="player-toggle" type="button" class="icon-button">
+                                <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 4v16l13-8z" fill="currentColor"/></svg>
+                            </button>
+                            <span id="player-clock"></span>
+                            <div class="player-sound">
+                                <button id="player-mute" type="button" class="icon-button">
+                                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="sound-waves" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/><path class="sound-cross" d="m16 10 5 5m0-5-5 5"/></svg>
+                                </button>
+                                <input id="player-volume" type="range" min="0" max="1" value="1" step="0.01">
+                                <select id="player-rate">
+                                    <option value="0.5">0.5×</option><option value="0.75">0.75×</option>
+                                    <option value="1" selected>1×</option><option value="1.25">1.25×</option>
+                                    <option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+                <div id="reader-writing">
+                    <div class="reader-toolbar">
+                        <h3 data-i18n="transcript">Стенограмма</h3>
+                        <label id="reader-follow-label"><input id="reader-follow" type="checkbox" checked><span data-i18n="followText">Автопрокрутка</span></label>
+                        <button id="reader-edit" type="button" class="icon-button" aria-pressed="false">
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 16 13-13 4 4L8 20l-5 1zM14 6l4 4"/></svg>
+                        </button>
+                        <button id="reader-save" type="button" class="reader-button" hidden>
+                            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>TXT</span>
+                        </button>
+                    </div>
+                    <div id="reader-field">
+                        <div id="reader-mirror" aria-hidden="true"></div>
+                        <textarea id="reader-text" spellcheck="false"></textarea>
+                    </div>
+                    <div id="reader-selection" hidden>
+                        <span id="reader-interval"></span>
+                        <button id="reader-play" type="button" class="reader-button" data-i18n="playSelection">Проиграть отрывок</button>
+                        <button id="reader-clip" type="button" class="reader-button" data-i18n="saveClip">Скачать MP4</button>
+                    </div>
+                    <p id="reader-export" role="status"></p>
+                    <p id="reader-dirty" data-i18n="editHint" hidden>Правки хранятся только в этой вкладке. Скачайте текст, чтобы сохранить их.</p>
+                </div>
+            </div>
+            <details id="reader-originals">
+                <summary data-i18n="originalFiles">Исходные результаты</summary>
+                <div id="reader-files"></div>
+            </details>
+        </section>
         <div id="results-list" class="results-list">
             <p class="label-muted" data-i18n="noResults">Нет завершённых задач</p>
         </div>
@@ -364,6 +450,8 @@
 </div>
 
 <script src="/static/maintenance.js?v=20261216"></script>
-<script src="/static/app.js?v=3.3.3"></script>
+<script src="/static/timeline.js?v=4.0.0"></script>
+<script src="/static/player.js?v=4.0.0"></script>
+<script src="/static/app.js?v=4.0.0"></script>
 </body>
 </html>

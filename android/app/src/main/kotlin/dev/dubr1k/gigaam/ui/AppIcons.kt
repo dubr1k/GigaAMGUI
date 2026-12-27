@@ -22,6 +22,19 @@ internal object AppIcons {
     }
 
     val Pause: ImageVector by lazy { icon("Pause", "M6,5h4v14H6zM14,5h4v14h-4z") }
+    val FollowPlayback: ImageVector by lazy {
+        icon("FollowPlayback", "M11,2h2v2a8,8 0,0 1,7 7h2v2h-2a8,8 0,0 1,-7 7v2h-2v-2a8,8 0,0 1,-7 -7H2v-2h2a8,8 0,0 1,7 -7z" +
+            "M12,6a6,6 0,1 0,0 12a6,6 0,1 0,0 -12zM10,8.5l6,3.5l-6,3.5z")
+    }
+    val Fullscreen: ImageVector by lazy {
+        icon("Fullscreen", "M4,4h6v2H6v4H4zM14,4h6v6h-2V6h-4zM4,14h2v4h4v2H4zM18,14h2v6h-6v-2h4z")
+    }
+    val Resize: ImageVector by lazy {
+        icon("Resize", "M4,4h7v2H7.4l9,9L15,16.4l-9,-9V11H4zM20,20h-7v-2h5v-5h2z")
+    }
+    val PictureInPicture: ImageVector by lazy {
+        icon("PictureInPicture", "M2,4h20v16H2zM4,6v12h16V6zM11,11h7v5h-7z")
+    }
     val Resume: ImageVector by lazy { icon("Resume", "M7,4L20,12L7,20Z") }
     val Stop: ImageVector by lazy { icon("Stop", "M6,6h12v12H6z") }
 

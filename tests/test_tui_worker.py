@@ -1126,6 +1126,37 @@ def test_prepare_playback_audio_converts_caches_and_cleans_up(tmp_path, monkeypa
     assert not os.path.exists(playable2)
 
 
+def test_playback_video_remux_preserves_audio_only_clients_and_cleans_up(tmp_path):
+    from src.utils.audio_converter import _find_ffmpeg, ffmpeg_available
+
+    if not ffmpeg_available():
+        pytest.skip("FFmpeg is not installed")
+    movie = tmp_path / "meeting.mkv"
+    subprocess.run([
+        _find_ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=96x64:d=0.4",
+        "-f", "lavfi", "-i", "sine=d=0.4", "-c:v", "libx264", "-c:a", "aac", str(movie),
+    ], check=True)
+    output = io.StringIO()
+    worker = TuiWorker(output=output)
+    request = {"type": "prepare_playback_audio", "path": str(movie)}
+    try:
+        worker.handle({**request, "prefer_video": True})
+        remuxed = _messages(output)[-1]["playable_path"]
+        assert remuxed.endswith(".mp4")
+        subprocess.run([
+            _find_ffmpeg(), "-v", "error", "-i", remuxed, "-map", "0:V:0", "-map", "0:a:0",
+            "-abort_on", "empty_output_stream", "-f", "null", "-",
+        ], check=True)
+        worker.handle(request)
+        audio = _messages(output)[-1]["playable_path"]
+        assert audio.endswith(".wav") and os.path.isfile(audio)
+        worker.handle({**request, "prefer_video": True})
+        assert _messages(output)[-1]["playable_path"] == remuxed
+    finally:
+        worker.close()
+    assert movie.exists() and not os.path.exists(audio) and not os.path.exists(remuxed)
+
+
 def test_prepare_playback_audio_reports_converter_error(tmp_path, monkeypatch):
     from src.utils import audio_converter
 

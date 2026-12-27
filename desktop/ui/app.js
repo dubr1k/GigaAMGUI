@@ -120,7 +120,7 @@ function applySettings() {
 }
 
 function showToast(message) {
-  const toast = document.querySelector("#toast");
+  const toast = document.querySelector('[data-page="result"].active #result-feedback') ?? document.querySelector("#toast");
   toast.textContent = message;
   toast.classList.add("visible");
   clearTimeout(toastTimer);
@@ -131,6 +131,7 @@ function showPage(pageId) {
   if (!pages.has(pageId)) return;
   reading?.closePopovers();
   document.querySelector("#toast").classList.remove("visible");
+  document.querySelector("#result-feedback").classList.remove("visible");
   document.querySelectorAll(".page").forEach((page) => {
     const isActive = page.dataset.page === pageId;
     page.hidden = !isActive;
@@ -140,6 +141,7 @@ function showPage(pageId) {
     button.classList.toggle("active", button.dataset.pageTarget === pageId);
   });
   document.querySelector(".main-scroll").scrollTo({ top: 0, behavior: "instant" });
+  transcript?.setPage(pageId);
 }
 
 function renderSelectedFiles() {
@@ -471,7 +473,8 @@ function setupProcessing() {
     }
     const diarizationEnabled = diarization.checked;
     const diarizationModelId = diarizationModel.value;
-    const keepImportedAudio = Boolean(document.querySelector("#keep-imported-audio")?.checked);
+    const retainSource = Boolean(document.querySelector("#keep-imported-audio")?.checked);
+    const kept = new Set();
     const jobId = crypto.randomUUID();
     activeJob = jobId;
     renderSelectedFiles();
@@ -505,6 +508,15 @@ function setupProcessing() {
         ...(diarizationEnabled ? { diarization_model: diarizationModelId } : {}),
       } });
       processingLog.update({ stage: "completed", percent: 100 });
+      // Settle consent before the Result page requests a video stream.
+      if (retainSource) {
+        for (const path of selectedFiles) {
+          if (!importedFiles.has(path)) continue;
+          try {
+            if (await desktop().core.invoke("retain_media_import", { path })) kept.add(path);
+          } catch { /* release unretained imports below */ }
+        }
+      }
       history.complete(jobId, result);
       renderResult(result);
       renderProgress(100);
@@ -525,19 +537,10 @@ function setupProcessing() {
       cancel.disabled = true;
       if (completed) {
         const consumed = selectedFiles.filter((path) => importedFiles.has(path));
-        const kept = [];
-        if (keepImportedAudio) {
-          for (const path of consumed) {
-            try {
-              await desktop().core.invoke("retain_media_import", { path });
-              kept.push(path);
-            } catch { /* fall back to the normal temporary-file cleanup */ }
-          }
-        }
-        const errors = await releaseImported(consumed.filter((path) => !kept.includes(path)));
+        const errors = await releaseImported(consumed.filter((path) => !kept.has(path)));
         // A failed release stays in the queue so the user can retry cleanup.
-        selectedFiles = selectedFiles.filter((path) => !consumed.includes(path) || (importedFiles.has(path) && !kept.includes(path)));
-        if (kept.length) linkStatus.textContent = "Звук временного импорта доступен до закрытия результата.";
+        selectedFiles = selectedFiles.filter((path) => !consumed.includes(path) || (importedFiles.has(path) && !kept.has(path)));
+        if (kept.size) linkStatus.textContent = "Временный исходник доступен до закрытия результата.";
         else if (consumed.length && !errors.length) linkStatus.textContent = "Временные загруженные файлы удалены после обработки.";
         if (errors.length) showToast(errors[0]);
       }

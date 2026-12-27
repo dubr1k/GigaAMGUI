@@ -110,6 +110,9 @@ class UiBuildMixin:
             "settings": settings_tab,
         }
 
+        self.tabs.currentChanged.connect(self._on_result_page_changed)
+        self.processing_stack.currentChanged.connect(self._on_result_page_changed)
+
         # Статус-бар: краткие подсказки и состояние
         self.status_bar = self.statusBar()
         self.status_bar.showMessage(self._t("Готов к работе", "Ready to work"))
@@ -191,7 +194,17 @@ class UiBuildMixin:
         self._bilingual(self.btn_start.setToolTip, "Начать транскрибацию выбранных файлов  (Ctrl+Enter)", "Start transcribing the selected files  (Ctrl+Enter)")
         self.btn_start.setShortcut(QKeySequence("Ctrl+Return"))
         self.btn_start.clicked.connect(self._start_processing_thread)
-        main_layout.addWidget(self.btn_start)
+        actions = QHBoxLayout()
+        actions.addWidget(self.btn_start, 1)
+        self.btn_show_result = QPushButton()
+        self.btn_show_result.setObjectName("open_result_button")
+        self.btn_show_result.setFixedHeight(self._px(52))
+        self._bilingual(self.btn_show_result.setText, "Результат", "Result")
+        self._bilingual(self.btn_show_result.setToolTip, "Вернуться к расшифровке и плееру", "Return to the transcript and player")
+        self.btn_show_result.clicked.connect(self._reopen_processing_result)
+        self.btn_show_result.hide()
+        actions.addWidget(self.btn_show_result)
+        main_layout.addLayout(actions)
 
         self._create_progress_section(main_layout)
 

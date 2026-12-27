@@ -55,6 +55,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     var resultToolsUserCollapsed: Bool?
     var lastAutoCollapsedResultTools: Bool?
     var resultPlayer: TranscriptPlaybackControlling = TranscriptPlayer()
+    weak var resultMedia: TranscriptMediaView?
     var resultEditor: ResultEditor?
     var resultDocumentLayout: TranscriptDocumentLayout?
     var resultActivePlayback: PlaybackActive?
@@ -165,6 +166,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     weak var processingValidationLabel: NSTextField?
     weak var startProcessingButton: NSButton?
     weak var cancelProcessingButton: NSButton?
+    weak var processingResultButton: NSButton?
     weak var progressTrack: ProgressTrackView?
     weak var progressPercentage: NSTextField?
     weak var progressStatus: NSTextField?
@@ -414,8 +416,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         let navGroup = NSStackView()
         navGroup.orientation = .vertical
         navGroup.alignment = .leading
-        navGroup.spacing = 8
-        for page in Page.allCases where page != .result {
+        navGroup.spacing = 6
+        for page in Page.allCases {
             let button = navigationButton(for: page)
             navigationButtons[page] = button
             navGroup.addArrangedSubview(button)
@@ -594,6 +596,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         let nextCollapsed = !isSidebarCollapsed
         sidebarUserCollapsed = nextCollapsed
         applySidebarCollapsed(nextCollapsed)
+        if currentPage == .result, let window {
+            if !nextCollapsed && window.contentLayoutRect.width < 1040 { resultToolsUserCollapsed = true }
+            updateResultResponsiveLayout(windowSize: window.contentLayoutRect.size)
+        }
         window?.contentView?.layoutSubtreeIfNeeded()
     }
 

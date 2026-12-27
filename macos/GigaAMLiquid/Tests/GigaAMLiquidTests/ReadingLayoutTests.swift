@@ -64,6 +64,38 @@ struct ReadingLayoutTests {
         controller.window.contentView?.layoutSubtreeIfNeeded()
     }
 
+    @MainActor @Test func openTranscriptFromSidebarAndCompactProcessingWindow() throws {
+        let (defaults, suite) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let controller = makeWindowController(defaults: defaults)
+        controller.show(page: .processing)
+        let root = try #require(controller.window.contentView)
+        let sidebar = try #require(findControl("result", in: root) as? NSButton)
+        #expect(!sidebar.isHiddenOrHasHiddenAncestor)
+        #expect(sidebar.title == L10n.text("Результат"))
+        #expect(controller.processingResultButton?.isEnabled == false)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let item = try makeFixtureResult(in: dir)
+        controller.transcriptionResults = [item]
+        controller.refreshSelectedFiles()
+        sidebar.performClick(nil)
+        #expect(controller.resultTranscript?.string == item.transcript)
+        #expect(controller.resultPlaybackBar?.isHidden == false)
+
+        controller.selectResultPage(at: 1)
+        controller.show(page: .processing)
+        resize(controller, to: NSSize(width: 640, height: 540))
+        #expect(controller.isSidebarCollapsed)
+        let shortcut = try #require(findControl("transcription.result", in: root) as? NSButton)
+        #expect(!shortcut.isHiddenOrHasHiddenAncestor)
+        #expect(shortcut.frame.width >= shortcut.intrinsicContentSize.width)
+        shortcut.performClick(nil)
+        #expect(controller.resultTranscript?.string == item.transcript)
+    }
+
     // MARK: - Persistence & normalization
 
     @MainActor @Test func scaleAfterRestartAndReset() throws {

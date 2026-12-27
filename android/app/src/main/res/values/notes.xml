@@ -16,6 +16,7 @@
     <string name="note_title">Заголовок</string>
     <string name="note_body">Текст заметки</string>
     <string name="note_pin">Закрепить</string>
+    <string name="note_number_paragraphs">Нумерация абзацев</string>
     <string name="note_unpin">Открепить</string>
     <string name="note_delete">Удалить заметку</string>
     <string name="note_confirm">Удалить заметку и историю её обработки без возможности восстановления?</string>

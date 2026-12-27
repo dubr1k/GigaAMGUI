@@ -373,6 +373,7 @@ def build_stylesheet(
             QPushButton#secondary_button, QPushButton#text_button, QPushButton#primary_button,
             QPushButton#live_stop_button, QPushButton#live_record_button,
             QPushButton#result_details_button, QPushButton#result_scale_button, QPushButton#result_edit_button,
+            QPushButton#result_mode, QPushButton#result_actions_button,
             QPushButton#live_scale_button,
             QPushButton#llm_upload_button, QPushButton#llm_file_control, QPushButton#llm_result_action,
             QPushButton#llm_settings_button, QPushButton#llm_clear_button, QPushButton#llm_primary_action,
@@ -385,6 +386,8 @@ def build_stylesheet(
                 padding: {px(2)}px {px(14)}px {px(2)}px {px(6)}px;
                 font-weight: bold;
             }}
+            QPushButton#result_actions_button {{ padding-right: {px(20)}px; }}
+            QPushButton#result_actions_button::menu-indicator,
             QPushButton#result_scale_button::menu-indicator, QPushButton#live_scale_button::menu-indicator {{
                 subcontrol-origin: padding;
                 subcontrol-position: right center;
@@ -417,6 +420,22 @@ def build_stylesheet(
             QPushButton#live_record_button:disabled, QPushButton#live_stop_button:disabled {{
                 background-color: {c["input_dis"]}; color: {c["text_mute"]}; border: 1px solid {c["border"]};
             }}
+            QSplitter#result_splitter::handle {{
+                background: {c["border"]}; border-radius: {px(3)}px; margin: {px(2)}px;
+            }}
+            QSplitter#result_splitter::handle:hover {{ background: {c["accent"]}; }}
+            QFrame#glass_panel QLabel, QFrame#glass_panel QSlider,
+            QFrame#result_details_panel QLabel {{ background: transparent; }}
+            QLineEdit#result_source_path {{
+                color: {c["text_sub"]}; border: none; background: transparent;
+                padding: {px(2)}px; font-size: {pt_css(10)}pt;
+            }}
+            QLineEdit#result_source_path, QTextEdit#result_transcript_view {{
+                selection-color: {c["text"]};
+            }}
+            QSlider#waveform_timeline::groove:horizontal,
+            QSlider#volume_slider::groove:horizontal {{ background-color: {c["btn_border"]}; }}
+            QPushButton#result_mode:checked,
             QPushButton#journal_filter:checked, QPushButton#api_doc_toggle:checked,
             QPushButton#result_details_button:checked, QPushButton#result_edit_button:checked {{
                 background-color: {c["accent_dis"]}; border: 1px solid {c["accent"]}; color: {c["text"]};

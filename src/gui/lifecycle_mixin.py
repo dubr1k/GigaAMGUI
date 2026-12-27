@@ -89,6 +89,8 @@ class LifecycleMixin:
         elif live == "finishing":
             items.append(("live_finishing", self._t("Сохраняется live-сессия.", "The live session is being saved.")))
         if not model_only:
+            if self._result_clip_cancel is not None:
+                items.append(("clip", self._t("Экспорт видео будет прерван.", "Video export will be interrupted.")))
             if getattr(getattr(self, "_library_task", None), "command", "") == "model_download":
                 items.append(("model_download", self._t("Идёт загрузка модели.", "A model is downloading.")))
             if self.is_downloading:
@@ -143,6 +145,7 @@ class LifecycleMixin:
                     event.ignore()
                     return
             self._close_confirmed = True
+            self._cleanup_result_playback()
             self._abandon_processing_run()
             self.is_processing = False
         if not self._close_forced and self._live_activity() is not None:

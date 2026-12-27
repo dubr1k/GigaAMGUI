@@ -1,0 +1,19 @@
+<resources>
+    <string name="video_mode">Видео</string>
+    <string name="video_audio_only">Только аудио</string>
+    <string name="video_resize">Изменить размер видео</string>
+    <string name="video_fullscreen">На весь экран</string>
+    <string name="video_inline">Вернуться к тексту</string>
+    <string name="video_pip">Картинка в картинке</string>
+    <string name="video_pip_unavailable">Режим «Картинка в картинке» недоступен. Проверьте разрешение в настройках Android.</string>
+    <string name="video_unsupported">Видео недоступно. Воспроизводится только звук.</string>
+    <string name="video_more">Параметры видео</string>
+    <string name="playback_selection">Воспроизвести выделенное</string>
+    <string name="video_clip">Сохранить выделенный фрагмент в MP4</string>
+    <string name="video_clip_preparing">Подготовка видео…</string>
+    <string name="video_clip_saved">Фрагмент сохранён</string>
+    <string name="video_clip_failed">Не удалось создать MP4 со звуком. Проверьте формат исходника и свободное место.</string>
+    <string name="video_clip_exists">Выберите новый файл. Исходник и другие файлы нельзя перезаписать.</string>
+    <string name="video_clip_write_failed">Не удалось сохранить видео. Проверьте доступ к папке и свободное место.</string>
+    <string name="video_clip_cancel">Отменить экспорт</string>
+</resources>

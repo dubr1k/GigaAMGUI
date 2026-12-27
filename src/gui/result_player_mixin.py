@@ -21,6 +21,7 @@ from .result_playback import (
     live_session_position_ms,
     resolve_live_playback_target,
 )
+from .transcript_view import format_timestamp_ms
 
 
 class ResultPlayerMixin:
@@ -35,22 +36,19 @@ class ResultPlayerMixin:
         self._result_active_track: str | None = None
         self._result_active_part_path: str | None = None
         self._result_playback_enabled = False
+        self._result_media_suspended = False
         self._result_media_bridge = ResultMediaBridge(self)
         self._result_media_bridge.fallback_ready.connect(self._on_result_wav_fallback_ready)
+        self._result_media_bridge.clip_exported.connect(self._on_result_clip_exported)
 
     def _set_result_player_status(self, key: str | None, detail: str = "") -> None:
         self._result_player_status_key = key
         if not hasattr(self, "result_player_status"):
             return
-        if key and key in PLAYER_STATUS_TEXTS:
-            text = self._t(*PLAYER_STATUS_TEXTS[key])
-            if detail:
-                text = f"{text} ({detail})"
-            self.result_player_status.setText(text)
-            self.result_player_status.setToolTip(text)
-        else:
-            self.result_player_status.setText(detail)
-            self.result_player_status.setToolTip(detail)
+        text = self._t(*PLAYER_STATUS_TEXTS[key]) if key else ""
+        self.result_player_status.setText(text)
+        self.result_player_status.setToolTip(f"{text}\n{detail}" if detail else text)
+        self.result_player_status.setVisible(bool(text))
 
     def _set_result_player_controls_enabled(self, enabled: bool) -> None:
         self._result_playback_enabled = bool(enabled)
@@ -66,8 +64,10 @@ class ResultPlayerMixin:
         if hasattr(self, "result_transcript_view"):
             self.result_transcript_view.set_playback_available(self._result_playback_enabled)
         self._sync_result_edit_playback_controls()
+        self._sync_result_selection()
 
     def _stop_result_player_only(self) -> None:
+        self._cancel_selection_stop()
         player = getattr(self, "_result_player", None)
         if player is not None:
             player.stop()
@@ -81,14 +81,26 @@ class ResultPlayerMixin:
         if player is not None and is_playing_state(player.playbackState()):
             self._stop_result_player_only()
 
+    def _on_result_page_changed(self) -> None:
+        result = self.processing_stack.currentWidget() is self._processing_result_page
+        if result and self.tabs.currentWidget() is self._tab_pages["processing"]:
+            if self._result_media_suspended:
+                self._result_media_suspended = False
+                self._load_result_media(self._active_processing_result)
+        elif self._result_active_audio_path:
+            self._detach_result_player()
+            self._result_media_suspended = result
+
     def _detach_result_player(self) -> None:
+        self._result_media_suspended = False
+        self._cancel_selection_stop()
+        self._clear_result_video()
+        self._set_result_player_controls_enabled(False)
         self._result_media_generation = getattr(self, "_result_media_generation", 0) + 1
         cancel = getattr(self, "_result_fallback_cancel", None)
         if cancel is not None:
             cancel.set()
             self._result_fallback_cancel = None
-        cleanup_temp_dir(getattr(self, "_result_fallback_temp_dir", None))
-        self._result_fallback_temp_dir = None
         self._result_fallback_attempted = False
         self._result_active_audio_path = None
         self._result_live_manifest = None
@@ -98,6 +110,8 @@ class ResultPlayerMixin:
         if player is not None:
             player.stop()
             player.setSource(QUrl())
+        cleanup_temp_dir(self._result_fallback_temp_dir)
+        self._result_fallback_temp_dir = None
         if hasattr(self, "btn_result_play"):
             self.btn_result_play.setText("▶")
         if hasattr(self, "result_transcript_view"):
@@ -105,6 +119,8 @@ class ResultPlayerMixin:
         self._sync_result_edit_playback_controls(False)
 
     def _cleanup_result_playback(self) -> None:
+        if self._result_clip_cancel is not None:
+            self._result_clip_cancel.set()
         self._detach_result_player()
 
     def _ensure_result_player(self) -> bool:
@@ -119,6 +135,7 @@ class ResultPlayerMixin:
         self._result_audio_output = QAudioOutput(self)
         self._result_player = QMediaPlayer(self)
         self._result_player.setAudioOutput(self._result_audio_output)
+        self._attach_result_video_sink()
         self._result_player.positionChanged.connect(self._sync_result_player_position)
         self._result_player.durationChanged.connect(self._sync_result_player_duration)
         self._result_player.playbackStateChanged.connect(self._sync_result_playback_state)
@@ -153,7 +170,7 @@ class ResultPlayerMixin:
         if load_path is not None:
             self._result_active_audio_path = load_path
             self._set_result_player_controls_enabled(True)
-            self._result_player.setSource(QUrl.fromLocalFile(load_path))
+            self._result_player.setSource(QUrl.fromLocalFile(os.path.abspath(load_path)))
             self._result_player.setPlaybackRate(float(self.result_speed.currentData() or 1.0))
             if getattr(self, "_result_audio_output", None) is not None:
                 self._result_audio_output.setVolume(self.result_volume.value() / 100)
@@ -170,6 +187,8 @@ class ResultPlayerMixin:
     def _on_result_media_status_changed(self, status) -> None:
         if is_invalid_media_status(status):
             self._maybe_start_result_wav_fallback("")
+        elif getattr(status, "name", "") == "LoadedMedia":
+            self._load_result_video_tracks()
         elif getattr(status, "name", "") == "EndOfMedia" and self._result_live_manifest:
             track = self._result_live_manifest.get(self._result_active_track) or {}
             parts = track.get("segments") or []
@@ -187,7 +206,12 @@ class ResultPlayerMixin:
 
     def _maybe_start_result_wav_fallback(self, detail: str) -> None:
         source_path = getattr(self, "_result_active_audio_path", None)
-        if self._result_fallback_attempted or not source_path or not os.path.isfile(source_path):
+        if not source_path or self._result_fallback_cancel is not None:
+            return
+        self._cancel_selection_stop()
+        self._result_fallback_from_video = self._result_video_track is not None
+        self._clear_result_video()
+        if self._result_fallback_attempted or not os.path.isfile(source_path):
             self._set_result_player_controls_enabled(False)
             self._set_result_player_status("decode_failed", detail)
             return
@@ -208,19 +232,21 @@ class ResultPlayerMixin:
         if generation != self._result_media_generation:
             cleanup_temp_dir(temp_dir)
             return
+        self._result_fallback_cancel = None
         self._result_fallback_temp_dir = temp_dir
         if not wav_path or not os.path.isfile(wav_path) or not self._ensure_result_player():
             self._set_result_player_controls_enabled(False)
             self._set_result_player_status("decode_failed", str(error_text or ""))
             return
         self._set_result_player_controls_enabled(True)
-        self._set_result_player_status(None)
+        self._set_result_player_status("video_unavailable" if self._result_fallback_from_video else None)
         self._result_player.setSource(QUrl.fromLocalFile(wav_path))
         self._result_player.setPlaybackRate(float(self.result_speed.currentData() or 1.0))
 
     def _on_transcript_word_activated(self, start_ms: int, segment_id: int, _word_index) -> None:
         if not self._result_playback_enabled or not self._ensure_result_player():
             return
+        self._cancel_selection_stop()
         target_ms = max(0, int(start_ms))
         manifest = getattr(self, "_result_live_manifest", None)
         if isinstance(manifest, dict) and manifest:
@@ -240,15 +266,11 @@ class ResultPlayerMixin:
                 self._result_active_audio_path = part_path
                 self._result_player.stop()
                 self._result_player.setSource(QUrl.fromLocalFile(part_path))
-            self.result_timeline.setValue(target_ms)
             self._result_player.setPosition(local_ms)
-            self._result_player.play()
         else:
-            self.result_timeline.setValue(target_ms)
             self._result_player.setPosition(target_ms)
-            self._result_player.play()
-        if hasattr(self, "result_transcript_view"):
-            self.result_transcript_view.set_playback_position(target_ms)
+        self._display_result_position(target_ms)
+        self._result_player.play()
 
     def _sync_result_player_position(self, position: int) -> None:
         manifest = getattr(self, "_result_live_manifest", None)
@@ -257,23 +279,36 @@ class ResultPlayerMixin:
             if isinstance(manifest, dict) and manifest
             else int(position)
         )
-        if not self.result_timeline.isSliderDown():
-            self.result_timeline.setValue(session_pos)
-            total = max(0, self.result_timeline.maximum())
-            self.result_position_label.setText(
-                f"{self._format_result_time(session_pos / 1000)} / {self._format_result_time(total / 1000)}"
-            )
-        if hasattr(self, "result_transcript_view") and self.result_tabs.widget(0) is self.result_transcript_view:
+        if self._result_selection_end is not None and session_pos >= self._result_selection_end:
+            self._finish_result_selection()
+            return
+        if not self.result_timeline.isSliderDown() and not self.result_video_window.timeline.isSliderDown():
+            self._display_result_position(session_pos)
+
+    def _display_result_position(self, session_pos: int) -> None:
+        self.result_timeline.setValue(session_pos)
+        current_time = format_timestamp_ms(session_pos)
+        self.result_position_label.setText(f"{current_time} / {format_timestamp_ms(self.result_timeline.maximum())}")
+        self.result_video_window.position.setText(current_time)
+        if self._result_playback_enabled and self.result_tabs.widget(0) is self.result_transcript_view:
             self.result_transcript_view.set_playback_position(session_pos)
 
     def _sync_result_player_duration(self, duration: int) -> None:
         if duration > 0 and not getattr(self, "_result_live_manifest", None):
             self.result_timeline.setMaximum(duration)
+            self._display_result_position(self.result_timeline.value())
+            self._sync_result_selection()
 
     def _sync_result_playback_state(self, state) -> None:
         playing = is_playing_state(state)
-        self.btn_result_play.setText("❚❚" if playing else "▶")
+        label = self._t("Пауза", "Pause") if playing else self._t("Воспроизвести", "Play")
+        for button in (self.btn_result_play, self.result_video_window.play):
+            button.setText("❚❚" if playing else "▶")
+            button.setAccessibleName(label)
+            button.setToolTip(label)
         self._sync_result_edit_playback_controls(playing)
+        if self._result_selection_end is not None:
+            self._schedule_selection_stop()
 
     def _play_result_from_caret(self) -> bool:
         """Воспроизвести исходное аудио с позиции курсора в режиме правки."""
@@ -302,12 +337,9 @@ class ResultPlayerMixin:
         else:
             self._result_player.play()
 
-    def _seek_result_playback(self) -> None:
-        self._seek_result_to(self.result_timeline.value())
-
-    def _seek_result_to(self, position: int) -> None:
+    def _seek_result_to(self, position: int, *, follow=True) -> None:
+        self._cancel_selection_stop()
         target_ms = max(0, int(position))
-        self.result_timeline.setValue(target_ms)
         if self._result_playback_enabled and self._ensure_result_player():
             manifest = getattr(self, "_result_live_manifest", None)
             if isinstance(manifest, dict) and manifest:
@@ -322,8 +354,15 @@ class ResultPlayerMixin:
                     self._result_player.setPosition(local_ms)
             else:
                 self._result_player.setPosition(target_ms)
-        if hasattr(self, "result_transcript_view") and self.result_tabs.widget(0) is self.result_transcript_view:
-            self.result_transcript_view.set_playback_position(target_ms)
+                # После конца файла setPosition передвигает шкалу, но не декодирует кадр.
+                if (self._result_video_track is not None and self.btn_result_video.isChecked()
+                        and self._result_player.playbackState().name == "StoppedState"
+                        and target_ms < self.result_timeline.maximum()):
+                    self._result_player.pause()
+        self._display_result_position(target_ms)
+        view = self.result_transcript_view
+        if follow and self._result_playback_enabled and not view.is_edit_mode and not view.is_following_playback:
+            view.resume_follow()
 
     def _seek_result_by(self, delta: int) -> None:
         self._seek_result_to(max(0, min(self.result_timeline.maximum(), self.result_timeline.value() + delta)))
@@ -331,6 +370,8 @@ class ResultPlayerMixin:
     def _set_result_playback_rate(self, _index: int) -> None:
         if self._ensure_result_player():
             self._result_player.setPlaybackRate(float(self.result_speed.currentData() or 1.0))
+            if self._result_selection_end is not None:
+                self._schedule_selection_stop()
 
     def _set_result_volume(self, value: int) -> None:
         if self._ensure_result_player() and getattr(self, "_result_audio_output", None) is not None:

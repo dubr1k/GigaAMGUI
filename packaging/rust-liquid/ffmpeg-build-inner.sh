@@ -22,8 +22,8 @@ esac
 cd /work
 tar -xJf /input/ffmpeg-9.0.2.tar.xz
 cd ffmpeg-9.0.2
-# Native decoders only. FFmpeg's CLI selects its own internal filters; the
-# explicitly enabled PCM muxer is named pcm_f32le (its CLI name is f32le).
+# Native codecs only. Use MPEG-4 Part 2 + AAC for selected excerpts, without
+# adding an external encoder, a network protocol or a GPL dependency.
 ./configure \
   --prefix=/opt/ffmpeg --arch=x86_64 --cpu=x86-64 \
   --disable-gpl --disable-nonfree --disable-version3 \
@@ -33,8 +33,11 @@ cd ffmpeg-9.0.2
   --enable-protocol=file,pipe \
   --enable-demuxer=aac,ac3,aiff,ape,asf,avi,caf,dts,eac3,flac,matroska,mov,mp3,mpegps,mpegts,ogg,wav,wv \
   '--enable-decoder=aac,aac_fixed,aac_latm,ac3,ac3_fixed,alac,ape,dca,eac3,flac,mp3,mp3float,mp3adu,mp3adufloat,mp3on4,mp3on4float,opus,pcm_*,adpcm_*,truehd,vorbis,wmalossless,wmapro,wmav1,wmav2,wmavoice,wavpack' \
+  --enable-decoder=h264,hevc,mpeg1video,mpeg2video,mpeg4,mjpeg,h263,vp8,vp9,av1,wmv1,wmv2,wmv3,vc1,theora \
   --enable-parser=aac,aac_latm,ac3,dca,flac,mlp,mpegaudio,opus,vorbis \
-  --enable-filter=aresample --enable-encoder=pcm_f32le --enable-muxer=pcm_f32le \
+  --enable-parser=h264,hevc,mpegvideo,mpeg4video,mjpeg,h263,vp8,vp9,av1,vc1 \
+  --enable-filter=aresample,scale,pad,format \
+  --enable-encoder=pcm_f32le,mpeg4,aac --enable-muxer=pcm_f32le,mp4,null \
   '--extra-cflags=-ffile-prefix-map=/work=. -fdebug-prefix-map=/work=. -fmacro-prefix-map=/work=.' \
   "${target_flags[@]}"
 make -j2

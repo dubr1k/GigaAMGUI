@@ -127,6 +127,8 @@ _AUTH_EXEMPT_PATHS = frozenset({"/api/auth/login", "/api/auth/logout"})
 
 
 def _body_limit(path: str) -> int:
+    if path.startswith("/api/tasks/") and path.endswith("/clip") and path.count("/") == 4:
+        return state.max_file_size  # Сырая запись, без multipart-обвязки.
     if path == "/api/upload":
         return state.max_file_size + _CONTENT_LENGTH_SLACK
     if path == "/api/llm/process":

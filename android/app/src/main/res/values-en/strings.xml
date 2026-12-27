@@ -151,9 +151,9 @@
     <string name="playback_return">Back to playback</string>
     <string name="playback_by_segments">From phrase start</string>
     <string name="playback_choose_source">Choose source</string>
-    <string name="playback_source_unavailable">Source audio is unavailable</string>
-    <string name="playback_source_revoked">Access to source audio was revoked</string>
-    <string name="playback_relink_confirm_title">Confirm audio source?</string>
+    <string name="playback_source_unavailable">Source file is unavailable</string>
+    <string name="playback_source_revoked">Access to the source file was revoked</string>
+    <string name="playback_relink_confirm_title">Confirm source file?</string>
     <string name="playback_relink_confirm_body">Selected “%1$s” instead of “%2$s”. Link it to this transcript?</string>
     <string name="playback_relink_confirm_action">Link</string>
     <string name="live_record_toggle">Transcribe while recording</string>

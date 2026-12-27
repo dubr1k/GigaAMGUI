@@ -45,7 +45,9 @@ from .menu_mixin import MenuActionsMixin
 from .preferences_mixin import PreferencesMixin
 from .processing_mixin import ProcessingMixin
 from .processing_options_ui_mixin import ProcessingOptionsUiMixin
+from .result_clip_mixin import ResultClipMixin
 from .result_player_mixin import ResultPlayerMixin
+from .result_video import ResultVideoMixin
 from .result_view_mixin import ResultViewMixin
 from .settings_mixin import SettingsMixin
 from .single_instance import (
@@ -88,7 +90,8 @@ class WorkerSignals(QObject):
 
 
 class GigaTranscriberQtApp(
-    LlmMixin, LlmUiMixin, LlmToolsMixin, LlmSettingsDialogMixin, DownloadMixin, ProcessingMixin, ResultViewMixin, ResultPlayerMixin, FilesMixin,
+    LlmMixin, LlmUiMixin, LlmToolsMixin, LlmSettingsDialogMixin, DownloadMixin, ProcessingMixin,
+    ResultViewMixin, ResultPlayerMixin, ResultVideoMixin, ResultClipMixin, FilesMixin,
     I18nMixin, SettingsMixin, JournalMixin, PreferencesMixin, ApiSurfaceMixin, StyleMixin, ThemeMixin, TranscriptScaleMixin,
     ProcessingOptionsUiMixin, LiveMixin, LiveAssistantMixin, LiveUiMixin, LiveDisplayMixin, LifecycleMixin, MenuActionsMixin,
     MaintenanceMixin, UiBuildMixin, QMainWindow,

@@ -52,6 +52,10 @@ for confirmation in Privacy & Security.
 
 Select a file on the Result page and click a timed word in the transcript. When the recognizer supplies only segment times, playback starts at the segment boundary. Exporting plain TXT does not disable playback in the open result, but reopening the TXT alone cannot restore the original audio or word times. Keep the source file accessible. Selecting text in a technical export does not start playback.
 
+For a video, switch between **Video** and **Audio only** without losing the current position, selection or edits. Drag the divider to resize the picture. On narrow windows the picture moves above the text. Open it in a separate window or double-click the picture for full screen. Press **Esc** to exit full screen. All views share the same playback clock.
+
+Select text in the transcript and play the selection to stop at the end of the passage. Choose **MP4** to save a separate video clip with sound. The clip follows whole words or, if word timing is unavailable, whole utterances. For an unsupported container such as MKV, Liquid tries to keep the H.264 track in a temporary MP4. If the video cannot be played, you can still listen to the extracted audio.
+
 Live transcribes incoming audio, unlike the progress display for an existing file. To listen after stopping Live, record the track you want to check. Without a saved track the transcript remains readable.
 
 ## Live capture and LLM

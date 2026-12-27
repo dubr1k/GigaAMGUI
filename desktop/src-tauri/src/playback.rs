@@ -175,6 +175,7 @@ impl StreamControl {
 struct PlayPlan {
     samples: Arc<Vec<f32>>,
     start_sample: usize,
+    end_sample: usize,
     control: Arc<StreamControl>,
 }
 
@@ -236,12 +237,14 @@ where
     let ratio = SOURCE_RATE as f64 / config.sample_rate.0 as f64;
     let samples = plan.samples;
     let start_sample = plan.start_sample;
+    let end_sample = plan.end_sample;
     let control = plan.control;
     let error_flag = control.clone();
     device
         .build_output_stream::<T, _, _>(
             config,
             move |data: &mut [T], _| {
+                let samples = &samples[..end_sample];
                 let paused = control.paused.load(Ordering::Relaxed);
                 let mut cursor = control.cursor.load(Ordering::Relaxed);
                 for frame in data.chunks_mut(channels) {
@@ -277,7 +280,7 @@ where
 type Reply = mpsc::SyncSender<Result<(), String>>;
 
 enum Command {
-    Play { file_id: String, path: PathBuf, duration_ms: u64, position_ms: u64, reply: Option<Reply> },
+    Play { file_id: String, path: PathBuf, duration_ms: u64, position_ms: u64, end_ms: Option<u64>, reply: Option<Reply> },
     Pause { reply: Option<Reply> },
     Stop { reply: Option<Reply> },
     Forget { file_id: String, reply: Option<Reply> },
@@ -386,16 +389,21 @@ fn start_play<B: OutputBackend>(
     path: PathBuf,
     duration_ms: u64,
     position_ms: u64,
+    end_ms: Option<u64>,
 ) -> Result<Active<B::Stream>, String> {
     let source = source_for(cache, file_id, &path)?;
     let decoded = source.decoded()?;
     let total_ms = if duration_ms > 0 { duration_ms } else { decoded.duration_ms };
+    let total_ms = end_ms.map_or(total_ms, |end| end.min(total_ms));
     let position_ms = position_ms.min(total_ms);
-    let start_sample = (position_ms as usize).saturating_mul(SOURCE_RATE as usize / 1000).min(decoded.samples.len());
-    let remaining = decoded.samples.len().saturating_sub(start_sample);
+    let sample_at = |ms: u64| (ms as usize).saturating_mul(SOURCE_RATE as usize / 1000).min(decoded.samples.len());
+    let start_sample = sample_at(position_ms);
+    let end_sample = end_ms.map_or(decoded.samples.len(), |_| sample_at(total_ms));
+    let remaining = end_sample - start_sample;
     let plan = PlayPlan {
         samples: decoded.samples.clone(),
         start_sample,
+        end_sample,
         control: Arc::new(StreamControl::new()),
     };
     let control = plan.control.clone();
@@ -430,9 +438,9 @@ fn run_worker<B: OutputBackend>(receiver: mpsc::Receiver<Command>, cache: Cache,
         };
         let mut result = Ok(());
         match command {
-            Some(Command::Play { file_id, path, duration_ms, position_ms, reply }) => {
+            Some(Command::Play { file_id, path, duration_ms, position_ms, end_ms, reply }) => {
                 stop_active(&mut active, &events, "stopped");
-                match start_play(&backend, &cache, &file_id, path, duration_ms, position_ms) {
+                match start_play(&backend, &cache, &file_id, path, duration_ms, position_ms, end_ms) {
                     Ok(stream) => {
                         let position = stream.position_ms();
                         active = Some(stream);
@@ -535,13 +543,15 @@ impl Inner {
         response.recv().unwrap_or_else(|_| Err("Плеер не ответил".into()))
     }
 
-    fn play(&self, file_id: &str, position_ms: u64) -> Result<(), String> {
+    fn play(&self, file_id: &str, position_ms: u64, end_ms: Option<u64>) -> Result<(), String> {
+        if end_ms.is_some_and(|end| end <= position_ms) { return Err("Пустой фрагмент".into()); }
         let source = crate::transcript::verified_source(file_id)?;
         self.request(|reply| Command::Play {
             file_id: file_id.to_owned(),
             path: source.path,
             duration_ms: source.duration_ms,
             position_ms,
+            end_ms,
             reply: Some(reply),
         })
     }
@@ -607,9 +617,9 @@ impl Default for Inner {
 // Commands block on the playback worker and on decoding; they must not run on
 // the Tauri main thread.
 #[tauri::command(async)]
-pub fn play_at(app: AppHandle, state: State<'_, PlaybackState>, file_id: String, position_ms: u64) -> Result<(), String> {
+pub fn play_at(app: AppHandle, state: State<'_, PlaybackState>, file_id: String, position_ms: u64, end_ms: Option<u64>) -> Result<(), String> {
     state.inner.attach(&app);
-    state.inner.play(&file_id, position_ms)
+    state.inner.play(&file_id, position_ms, end_ms)
 }
 
 #[tauri::command(async)]
@@ -629,6 +639,7 @@ pub fn rebind_playback_source(
     app: AppHandle,
     state: State<'_, PlaybackState>,
     media: State<'_, MediaImportState>,
+    video: State<'_, crate::result_video::VideoState>,
     file_id: String,
     path: String,
 ) -> Result<(), String> {
@@ -636,6 +647,7 @@ pub fn rebind_playback_source(
     let new_path = PathBuf::from(&path);
     let old_path = crate::transcript::source(&file_id).map(|source| source.path);
     crate::transcript::rebind(&file_id, &new_path)?;
+    video.revoke(&file_id, None);
     state.inner.forget(&file_id)?;
     if let Some(old_path) = old_path {
         if old_path != new_path {
@@ -650,11 +662,13 @@ pub fn close_playback(
     app: AppHandle,
     state: State<'_, PlaybackState>,
     media: State<'_, MediaImportState>,
+    video: State<'_, crate::result_video::VideoState>,
     file_id: String,
     discard: Option<bool>,
 ) -> Result<(), String> {
     state.inner.attach(&app);
     let source = crate::transcript::source(&file_id).ok_or(UNKNOWN_SOURCE)?;
+    video.revoke(&file_id, None);
     state.inner.forget(&file_id)?;
     media_import::release_retained(&media, &source.path);
     if discard.unwrap_or(false) {
@@ -728,6 +742,7 @@ mod tests {
                 path: path.to_owned(),
                 duration_ms,
                 position_ms,
+                end_ms: None,
                 reply: Some(reply),
             })?;
             response.recv().unwrap_or_else(|_| Err("no reply".into()))
@@ -865,6 +880,20 @@ mod tests {
         let snapshot = harness.snapshot();
         assert!(snapshot[switch_index..].iter().all(|event| event.file_id == "file-b"));
         assert!(snapshot.iter().any(|event| event.file_id == "file-a" && event.state == "stopped"));
+    }
+
+    #[test]
+    fn selected_audio_ends_at_the_exclusive_sample_and_never_plays_the_tail() {
+        let (_dir, path) = write_wav("selection.wav", 16_000, 1, 2.0);
+        let harness = Harness::new();
+        harness.call(|reply| Command::Play {
+            file_id: "clip".into(), path, duration_ms: 2000, position_ms: 250,
+            end_ms: Some(675), reply: Some(reply),
+        }).unwrap();
+        let plan = harness.backend.last();
+        assert_eq!((plan.start_sample, plan.end_sample), (4000, 10800));
+        plan.control.cursor.store(6800, Ordering::Relaxed);
+        assert_eq!(harness.wait_for(|event| event.state == "ended").position_ms, 675);
     }
 
     #[test]

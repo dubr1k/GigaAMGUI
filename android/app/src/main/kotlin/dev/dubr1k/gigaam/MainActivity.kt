@@ -46,6 +46,7 @@ import dev.dubr1k.gigaam.ui.JournalSelection
 import dev.dubr1k.gigaam.ui.rememberJournalTransfer
 import dev.dubr1k.gigaam.ui.backAction
 import dev.dubr1k.gigaam.ui.ModelsScreen
+import dev.dubr1k.gigaam.ui.TranscriptPlaybackSession
 import dev.dubr1k.gigaam.ui.theme.AppearanceStore
 import dev.dubr1k.gigaam.ui.theme.GigaAmTheme
 import java.io.File
@@ -415,7 +416,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (setup != null) return@Surface
-                    val playbackState by giga.playbackController.state.collectAsStateWithLifecycle()
                     var relinkNonce by remember { mutableIntStateOf(0) }
                     var pendingRelinkConfirm by remember {
                         mutableStateOf<Triple<String, Uri, dev.dubr1k.gigaam.audio.RelinkOutcome.NeedsConfirmation>?>(null)
@@ -430,28 +430,9 @@ class MainActivity : ComponentActivity() {
                         } else null
                     }
 
-                    LaunchedEffect(activePlaybackTarget?.first, activePlaybackTarget?.third, relinkNonce) {
-                        val target = activePlaybackTarget
-                        if (target == null) {
-                            giga.playbackController.detach()
-                        } else {
-                            val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                giga.playbackSources.resolve(target.first)
-                            }
-                            giga.playbackController.attach(target.first, target.third, resolved)
-                        }
-                    }
-
-                    androidx.compose.runtime.DisposableEffect(lifecycle) {
-                        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
-                                giga.playbackController.pauseForExternalEvent()
-                            }
-                        }
-                        lifecycle.addObserver(observer)
-                        onDispose {
-                            lifecycle.removeObserver(observer)
-                            giga.playbackController.pauseForExternalEvent()
+                    val playbackSession = remember(activePlaybackTarget?.first, relinkNonce) {
+                        activePlaybackTarget?.let { target ->
+                            TranscriptPlaybackSession(giga.playbackController, target.first, giga.playbackSources::resolve, relinkNonce)
                         }
                     }
 
@@ -610,7 +591,7 @@ class MainActivity : ComponentActivity() {
                             transcriptScalePercent = normalized
                             appearance.transcriptScalePercent = normalized
                         },
-                        playbackState = if (activePlaybackTarget != null) playbackState else null,
+                        playbackSession = playbackSession,
                         onBlockTap = giga.playbackController::onBlockTap,
                         onTogglePlayPause = giga.playbackController::togglePlayPause,
                         onSeekTo = giga.playbackController::seekTo,

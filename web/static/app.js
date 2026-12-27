@@ -116,6 +116,19 @@ const I18N = {
         loading: 'Загрузка...',
         noData: 'Нет данных',
         view: 'Просмотреть',
+        backToResults: 'К списку',
+        linkSource: 'Открыть запись',
+        changeSource: 'Сменить файл',
+        video: 'Видео',
+        audioOnly: 'Только аудио',
+        transcript: 'Стенограмма',
+        followText: 'Автопрокрутка',
+        saveText: 'Скачать текст с правками',
+        playSelection: 'Проиграть отрывок',
+        saveClip: 'Скачать MP4',
+        cancelClip: 'Отменить',
+        originalFiles: 'Исходные результаты',
+        editHint: 'Правки хранятся только в этой вкладке. Скачайте текст, чтобы сохранить их.',
         delete: 'Удалить',
         done: '✓ Готово',
         errorShort: '✕ Ошибка',
@@ -225,6 +238,19 @@ const I18N = {
         loading: 'Loading...',
         noData: 'No data',
         view: 'View',
+        backToResults: 'Back to list',
+        linkSource: 'Open recording',
+        changeSource: 'Change file',
+        video: 'Video',
+        audioOnly: 'Audio only',
+        transcript: 'Transcript',
+        followText: 'Follow text',
+        saveText: 'Download edited text',
+        playSelection: 'Play selection',
+        saveClip: 'Download MP4',
+        cancelClip: 'Cancel',
+        originalFiles: 'Original results',
+        editHint: 'Edits stay in this tab only. Download the text to keep your changes.',
         delete: 'Delete',
         done: '✓ Done',
         errorShort: '✕ Error',
@@ -264,6 +290,7 @@ function applyLanguage() {
     if (selectedLlmFiles.length === 0 && document.getElementById('llm-files-count')) {
         document.getElementById('llm-files-count').textContent = t('llmFilesNone');
     }
+    globalThis.gigaamPlayer?.language();
     // Подписи пунктов провайдера (перевод «Other» и бейджи инструментов); value не трогаем
     renderLlmTools();
 }
@@ -321,6 +348,9 @@ document.getElementById('btn-logout').addEventListener('click', async () => {
     // Сначала поток: иначе он остаётся открытым (а после истечения cookie
     // переподключается к 401 каждые 3 с), пока вкладка висит на экране входа
     sessionActive = false;
+    clearVisibleTaskState();
+    selectedFiles = [];
+    updateFileList();
     globalThis.gigaamMaintenance?.session(false);
     closeProgressStream();
     await fetch(`${API}/auth/logout`, { method: 'POST' });
@@ -342,6 +372,9 @@ document.getElementById('btn-lang').addEventListener('click', () => {
 // каждый вход добавлял второй обработчик: один клик «Запустить» грузил файлы дважды.
 let appInitialized = false;
 let sessionActive = false;
+let sessionGeneration = 0;
+let listRequest = 0;
+let resultRequest = 0;
 
 async function initApp() {
     sessionActive = true;
@@ -442,7 +475,12 @@ function setupTabs() {
             document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
             btn.classList.add('active');
             document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-            if (btn.dataset.tab === 'results') loadResults();
+            if (btn.dataset.tab === 'results') {
+                loadResults();
+            } else {
+                resultRequest++;
+                globalThis.gigaamPlayer?.close();
+            }
         });
     });
 }
@@ -532,14 +570,6 @@ function escapeHtml(text) {
     const div = document.createElement('div');
     div.textContent = text;
     return div.innerHTML;
-}
-
-function escapeJsString(text) {
-    return String(text)
-        .replace(/\\/g, '\\\\')
-        .replace(/'/g, "\\'")
-        .replace(/\r/g, '\\r')
-        .replace(/\n/g, '\\n');
 }
 
 function friendlyError(text) {
@@ -736,8 +766,11 @@ function setupStartButton() {
         const subtitleMaxLines = document.getElementById('subtitle-max-lines').value;
         const subtitleMaxWidth = document.getElementById('subtitle-max-width').value;
 
+        // Список может измениться во время загрузки. Сервер возвращает id в порядке формы.
+        const batch = selectedFiles.slice();
+        const generation = sessionGeneration;
         const formData = new FormData();
-        selectedFiles.forEach(f => formData.append('files', f));
+        batch.forEach(f => formData.append('files', f));
         formData.append('output_formats', formats.join(','));
         formData.append('enable_diarization', diar);
         formData.append('diarization_backend', diarBackend);
@@ -761,8 +794,11 @@ function setupStartButton() {
             const res = await fetch(`${API}/upload`, { method: 'POST', body: formData });
             if (res.ok) {
                 const data = await res.json();
+                if (generation !== sessionGeneration) return;
+                listRequest++;
+                globalThis.gigaamPlayer?.remember(data.tasks, batch);
                 addLog(currentLang === 'ru' ? `Загружено ${data.total} файлов для обработки` : `Uploaded ${data.total} files for processing`);
-                selectedFiles = [];
+                selectedFiles = selectedFiles.filter(file => !batch.includes(file));
                 updateFileList();
                 document.getElementById('folder-label').textContent = t('folderNone');
                 document.getElementById('folder-label').style.color = 'var(--text-muted)';
@@ -877,6 +913,12 @@ async function readErrorDetail(res) {
 }
 
 function clearVisibleTaskState() {
+    sessionGeneration++;
+    listRequest++;
+    resultRequest++;
+    globalThis.gigaamPlayer?.reset();
+    document.getElementById('btn-start').disabled = false;
+    document.getElementById('btn-start').textContent = t('start');
     document.getElementById('results-list').innerHTML = `<p class="label-muted">${t('noResults')}</p>`;
     document.getElementById('progress-section').classList.add('hidden');
     document.getElementById('bar-total').style.width = '0%';
@@ -1034,10 +1076,13 @@ function addLog(message, type = '') {
 // ===== RESULTS =====
 
 async function loadResults() {
+    const ticket = ++listRequest;
     try {
         const res = await fetch(`${API}/tasks`);
         if (!res.ok) return;
         const data = await res.json();
+        if (ticket !== listRequest || !sessionActive) return;
+        globalThis.gigaamPlayer?.sync(data.tasks);
         const completed = data.tasks.filter(t => t.status === 'completed' || t.status === 'failed');
 
         const list = document.getElementById('results-list');
@@ -1048,8 +1093,7 @@ async function loadResults() {
 
         list.innerHTML = completed.map(task => {
             const taskId = String(task.task_id);
-            const htmlTaskId = escapeHtml(taskId);
-            const jsTaskId = escapeJsString(taskId);
+            const htmlTaskId = escapeHtml(taskId).replace(/"/g, '&quot;');
             const statusBadge = task.status === 'completed'
                 ? `<span style="color: var(--success)">${t('done')}</span>`
                 : `<span style="color: var(--danger)">${t('errorShort')}</span>`;
@@ -1062,7 +1106,7 @@ async function loadResults() {
             if (task.status === 'completed') {
                 const formats = task.output_formats || ['txt', 'txt_timecodes'];
                 buttons += '<div class="result-files">';
-                buttons += `<button class="result-view-btn" onclick="viewResult('${jsTaskId}')">${t('view')}</button>`;
+                buttons += `<button class="result-view-btn" data-id="${htmlTaskId}" onclick="viewResult(this.dataset.id)">${t('view')}</button>`;
                 formats.forEach(fmt => {
                     const labels = {
                         'txt': currentLang === 'ru' ? 'Скачать .txt' : 'Download .txt',
@@ -1078,7 +1122,7 @@ async function loadResults() {
                 });
                 buttons += '</div>';
             }
-            buttons += `<button class="result-delete-btn" onclick="deleteTask('${jsTaskId}')">${t('delete')}</button>`;
+            buttons += `<button class="result-delete-btn" data-id="${htmlTaskId}" onclick="deleteTask(this.dataset.id)">${t('delete')}</button>`;
             buttons += '</div>';
 
             return `<div class="result-card">
@@ -1097,45 +1141,26 @@ async function loadResults() {
 }
 
 window.viewResult = async function(taskId) {
+    const ticket = ++resultRequest;
     const preview = document.getElementById(`result-preview-${taskId}`);
-    if (!preview.classList.contains('hidden')) {
-        preview.classList.add('hidden');
-        preview.innerHTML = '';
-        return;
-    }
-
     preview.classList.remove('hidden');
     preview.innerHTML = `<p class="label-muted">${t('loading')}</p>`;
-
     try {
-        const res = await fetch(`${API}/tasks/${encodeURIComponent(taskId)}/result`);
-        if (res.ok) {
-            const data = await res.json();
-            if (data.result_files && data.result_files.length > 0) {
-                let html = '';
-                data.result_files.forEach((rf, i) => {
-                    const label = {
-                        'txt': currentLang === 'ru' ? 'Текст' : 'Text',
-                        'txt_timecodes': currentLang === 'ru' ? 'Таймкоды' : 'Timecodes',
-                        'txt_diarize': currentLang === 'ru' ? 'Диаризация' : 'Diarization',
-                        'txt_diarize_timecodes': currentLang === 'ru' ? 'Диар.+тайм.' : 'Diar.+time',
-                        'md': 'Markdown',
-                        'srt': 'SRT',
-                        'vtt': 'VTT',
-                    }[rf.format] || rf.format;
-                    html += `<h4 style="color:var(--accent);margin:8px 0 4px;">${escapeHtml(label)} (${escapeHtml(rf.name)})</h4>`;
-                    html += `<div class="result-text-preview">${escapeHtml(rf.content)}</div>`;
-                });
-                preview.innerHTML = html;
-            } else {
-                preview.innerHTML = `<p class="label-muted">${t('noData')}</p>`;
-            }
-        } else {
-            const detail = await readErrorDetail(res);
-            preview.innerHTML = `<p class="label-muted">${currentLang === 'ru' ? 'Ошибка' : 'Error'}: ${escapeHtml(detail)}</p>`;
+        const res = await fetch(`${API}/tasks/${encodeURIComponent(taskId)}/result`, { cache: 'no-store' });
+        if (!res.ok) throw new Error(await readErrorDetail(res));
+        const data = await res.json();
+        if (ticket === resultRequest && sessionActive && document.getElementById(`result-preview-${taskId}`)) {
+            globalThis.gigaamPlayer.open(data);
         }
+        preview.classList.add('hidden');
+        preview.innerHTML = '';
     } catch (e) {
-        preview.innerHTML = `<p class="label-muted">${currentLang === 'ru' ? 'Ошибка' : 'Error'}: ${escapeHtml(String(e))}</p>`;
+        if (ticket !== resultRequest) return;
+        const target = document.getElementById(`result-preview-${taskId}`);
+        if (target) {
+            target.classList.remove('hidden');
+            target.innerHTML = `<p class="label-muted">${t('errorShort')}: ${escapeHtml(e.message)}</p>`;
+        }
     }
 };
 
@@ -1150,6 +1175,8 @@ window.deleteTask = async function(taskId) {
             alert((currentLang === 'ru' ? 'Ошибка удаления: ' : 'Delete error: ') + detail);
             return;
         }
+        resultRequest++;
+        globalThis.gigaamPlayer?.forget(taskId);
         loadResults();
         addLog(currentLang === 'ru' ? 'Задача удалена' : 'Task deleted');
     } catch (e) {

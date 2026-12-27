@@ -138,6 +138,11 @@ extension AppController {
         percentage.alignment = .right
         percentage.widthAnchor.constraint(equalToConstant: 40).isActive = true
         progressPercentage = percentage
+        let result = button("Результат", action: #selector(reopenResult(_:)), height: 30)
+        result.identifier = NSUserInterfaceItemIdentifier("transcription.result")
+        result.setContentHuggingPriority(.required, for: .horizontal)
+        result.setContentCompressionResistancePriority(.required, for: .horizontal)
+        processingResultButton = result
         let log = button("Журнал обработки", action: #selector(showProcessingLog(_:)), height: 30)
         log.identifier = NSUserInterfaceItemIdentifier("transcription.log")
         log.setContentHuggingPriority(.required, for: .horizontal)
@@ -145,7 +150,7 @@ extension AppController {
         let title = label("Общий прогресс", size: 14, weight: .medium, color: Palette.ink)
         title.setContentHuggingPriority(.required, for: .horizontal)
         title.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = horizontal([title, progress, percentage, log], spacing: 16)
+        let row = horizontal([title, progress, percentage, result, log], spacing: 12)
         row.alignment = .centerY
         let status = wrappedLabel("", size: 12, color: Palette.body)
         status.maximumNumberOfLines = 3
@@ -287,6 +292,7 @@ extension AppController {
         startProcessingButton?.toolTip = reason.isEmpty ? nil : L10n.text(reason)
         processingValidationLabel?.stringValue = L10n.text(reason)
         processingValidationLabel?.isHidden = reason.isEmpty
+        processingResultButton?.isEnabled = !transcriptionResults.isEmpty && !isClosing
         cancelProcessingButton?.isEnabled = transcriptionJob != nil && !cancellationRequested && !isClosing
         cancelProcessingButton?.title = L10n.text(cancellationRequested ? "Остановка запрошена" : "Остановить обработку")
         // Live recording is gated on the same jobs (batch, media import); its
@@ -338,6 +344,7 @@ extension AppController {
         detachResultPlayback()
         transcriptionResults.removeAll()
         selectedResultURL = nil
+        selectedResultTab = "transcript"
         transcriptionFiles = selectedFileURLs.map(\.standardizedFileURL)
         for file in transcriptionFiles { fileStates[file] = "В очереди" }
         cancellationRequested = false
@@ -393,7 +400,7 @@ extension AppController {
             fileStates[result.inputURL.standardizedFileURL] = result.error == nil ? "Готово" : "Ошибка"
             if let index = transcriptionResults.firstIndex(where: { $0.inputURL == result.inputURL }) { transcriptionResults[index] = result }
             else { transcriptionResults.append(result) }
-            if selectedResultURL == nil { selectedResultURL = result.inputURL }
+            if selectedResultURL == nil, result.error == nil { selectedResultURL = result.inputURL }
             if let error = result.error { appendLogLine("\(result.inputURL.lastPathComponent): \(error)") }
             refreshSelectedFiles()
             if !isClosing, currentPage == .result { show(page: .result) }

@@ -1,0 +1,19 @@
+<resources>
+    <string name="video_mode">Video</string>
+    <string name="video_audio_only">Audio only</string>
+    <string name="video_resize">Resize video</string>
+    <string name="video_fullscreen">Full screen</string>
+    <string name="video_inline">Return to transcript</string>
+    <string name="video_pip">Picture-in-picture</string>
+    <string name="video_pip_unavailable">Picture-in-picture is unavailable. Check the permission in Android settings.</string>
+    <string name="video_unsupported">Video unavailable. Playing audio only.</string>
+    <string name="video_more">Video options</string>
+    <string name="playback_selection">Play selection</string>
+    <string name="video_clip">Save selected clip as MP4</string>
+    <string name="video_clip_preparing">Preparing video…</string>
+    <string name="video_clip_saved">Clip saved</string>
+    <string name="video_clip_failed">Could not create an MP4 with sound. Check the source format and available storage.</string>
+    <string name="video_clip_exists">Choose a new file. The source and other files cannot be overwritten.</string>
+    <string name="video_clip_write_failed">Could not save video. Check folder access and available storage.</string>
+    <string name="video_clip_cancel">Cancel export</string>
+</resources>

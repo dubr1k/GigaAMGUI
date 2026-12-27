@@ -16,6 +16,20 @@ import org.robolectric.annotation.Config
 class NoteStoreTest {
     @get:Rule val folder = TemporaryFolder()
 
+    @Test fun numberingPreservesWhitespaceAndSpeakerLabels() {
+        assertEquals("", numberParagraphs(""))
+        assertEquals(" \t\n\r\n", numberParagraphs(" \t\n\r\n"))
+        val source = "\r\n  А: Один  \r\n\t \rБ: Два\n[00:02] Три\n\n"
+        val expected = "\r\n[1]   А: Один  \r\n\t \r[2] Б: Два\n[3] [00:02] Три\n\n"
+        assertEquals(expected, numberParagraphs(source))
+        assertEquals(expected, numberParagraphs(expected))
+    }
+
+    @Test fun renumberAfterInsertAndDelete() {
+        assertEquals("[1] Новый\n[2] Один\n\n[3] Четыре",
+            numberParagraphs("Новый\n[1] Один\n\n[4] Четыре"))
+    }
+
     @Test fun storeByIdAndAppendWithoutReplacingOriginal() {
         val store = NoteStore(folder.root)
         val first = Note(title = "Встреча", body = "Один", modified = 10)

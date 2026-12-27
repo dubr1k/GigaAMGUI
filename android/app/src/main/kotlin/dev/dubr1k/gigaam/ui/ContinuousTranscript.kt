@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.text.Selection
+import android.text.Spannable
 import android.util.TypedValue
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -17,6 +19,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.withClip
+import dev.dubr1k.gigaam.audio.TranscriptRange
+import dev.dubr1k.gigaam.audio.selectedRange
 import dev.dubr1k.gigaam.core.asr.ActivePosition
 import dev.dubr1k.gigaam.core.diarization.ReadingBlock
 
@@ -34,6 +38,22 @@ internal class ContinuousDocument(val blocks: List<ReadingBlock>) {
     fun blockAt(offset: Int): Int {
         val index = starts.binarySearch(offset)
         return if (index >= 0) index else -index - 2
+    }
+
+    fun selectedRange(anchor: Int, focus: Int): TranscriptRange? {
+        val left = minOf(anchor, focus).coerceAtLeast(0)
+        val right = maxOf(anchor, focus).coerceAtMost(text.length)
+        if (left >= right) return null
+        val first = blockAt(left)
+        val last = blockAt(right - 1)
+        var start = Long.MAX_VALUE
+        var end = 0L
+        for (index in first..last) {
+            val range = blocks[index].selectedRange(left - starts[index], right - starts[index]) ?: continue
+            start = minOf(start, range.startMs)
+            end = maxOf(end, range.endMs)
+        }
+        return if (start < end) TranscriptRange(start, end) else null
     }
 
     fun highlight(position: ActivePosition): IntRange? {
@@ -68,6 +88,8 @@ internal fun ContinuousTranscript(
     followNonce: Int,
     onManualScroll: (() -> Unit)?,
     onTap: ((ReadingBlock, Int) -> Unit)?,
+    expanded: Boolean,
+    onSelection: (TranscriptRange?) -> Unit,
 ) {
     val style = MaterialTheme.typography.bodyLarge.scaledBy(scalePercent)
     val colors = MaterialTheme.colorScheme
@@ -91,6 +113,8 @@ internal fun ContinuousTranscript(
                     onTap?.invoke(document.blocks[index], offset - document.starts[index])
                 }
                 view.onManualScroll = onManualScroll
+                view.onSelection = { from, to -> onSelection(document.selectedRange(from, to)) }
+                view.setVideoExpanded(expanded)
                 view.onAnchor = { onAnchor(document.blockAt(it)) }
                 if (view.currentTextColor != colors.onSurface.toArgb()) view.setTextColor(colors.onSurface.toArgb())
                 view.highlightColor = colors.primary.copy(alpha = 0.35f).toArgb()
@@ -109,6 +133,7 @@ internal fun ContinuousTranscript(
 internal class TranscriptTextView(context: Context) : TextView(context) {
     var onTap: ((Int) -> Unit)? = null
     var onManualScroll: (() -> Unit)? = null
+    var onSelection: ((Int, Int) -> Unit)? = null
     var onAnchor: ((Int) -> Unit)? = null
     var playingColor = 0
     var matchColor = 0
@@ -122,6 +147,7 @@ internal class TranscriptTextView(context: Context) : TextView(context) {
     private var following = false
     private var nonce = 0
     private var selecting = false
+    private var savedSelection: IntRange? = null
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
             selecting = hasSelection()
@@ -157,6 +183,23 @@ internal class TranscriptTextView(context: Context) : TextView(context) {
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         if (selStart != selEnd && following) onManualScroll?.invoke()
+        onSelection?.invoke(selStart, selEnd)
+    }
+
+    // Потеря фокуса скрывает системное меню над видео, но TextView при этом стирает выделение.
+    fun setVideoExpanded(expanded: Boolean) {
+        if (expanded) {
+            if (hasSelection()) savedSelection = selectionStart..selectionEnd
+        } else {
+            val range = savedSelection ?: return
+            savedSelection = null
+            post {
+                if (isAttachedToWindow) {
+                    requestFocus()
+                    Selection.setSelection(text as Spannable, range.first, range.last)
+                }
+            }
+        }
     }
 
     fun resize(size: Float, heightPx: Int) {
@@ -184,6 +227,14 @@ internal class TranscriptTextView(context: Context) : TextView(context) {
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
+        if (changed && pending == null) {
+            pending = when {
+                current != null -> current?.start
+                following -> playing?.first
+                hasSelection() -> selectionStart
+                else -> null
+            }
+        }
         revealPending()
         updateAnchor(scrollY)
     }

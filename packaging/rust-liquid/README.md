@@ -124,10 +124,15 @@ identifier. Icons are generated from `assets/icon-liquid.png` under the ignored
 modified. The Windows overlay embeds the offline WebView2 installer and puts
 DirectML and the x64 Visual C++ CRT beside the application. The Linux overlay
 adds GNU libstdc++ and ALSA to the AppImage and enables the GStreamer bundle.
+WebKitGTK uses GStreamer for inline video, independently of the FFmpeg binary
+used for clip export. On Ubuntu install `gstreamer1.0-plugins-bad` and
+`gstreamer1.0-libav` alongside the base and good plugins before bundling.
+CI decodes the H.264 and AAC tracks of `video.mp4` with the extracted
+AppImage's plugin directory, not the runner's default plugin search path.
 
 ## Bundled FFmpeg
 
-The candidate packages include an audio-only FFmpeg 9.0.2 executable and its
+The candidate packages include a limited FFmpeg 9.0.2 executable and its
 corresponding source and notices. The source archive is pinned to SHA-256
 `8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e`;
 the build also verifies the official detached signature against the release
@@ -136,7 +141,10 @@ No GPL, nonfree, network protocol or external codec library is enabled.
 The enabled native decoders include Opus, Vorbis, MP3, AAC, WMA, FLAC,
 ALAC, common PCM/ADPCM, AC-3, E-AC-3 and DTS; the demuxers include
 WAV, MP3, MP4/MOV, Matroska/WebM, Ogg, FLAC, AAC, AVI and ASF.
-This is not a claim that every codec in those containers is supported.
+The video probe ignores attached cover art. Selected excerpts use native
+video decoders (including H.264, HEVC and VP9) and MPEG-4 Part 2 + AAC
+encoding in MP4. Inline playback depends on the system webview's codecs.
+Not every codec in those containers is supported.
 
 `build-ffmpeg.sh` builds Linux and Windows x64 on an amd64 Linux Docker host
 using a digest-pinned Debian image and a dated, signed Debian package snapshot.
@@ -168,7 +176,8 @@ boundary; this does not sandbox hostile media.
 
 CI additionally generates small WAV, MP3, AAC, MP4/MOV/3GP, AVI, Matroska,
 WebM/Opus, Ogg/Vorbis, Opus, ASF/WMA and FLAC fixtures and runs the actual
-decoder command on both target operating systems before packaging. It compares
+decoder command on both target operating systems before packaging. It also
+checks an audio-only MP4 and exports a half-second excerpt of H.264 video. It compares
 the installed executable with the checked build and checks the Windows import
 table. These checks do not replace clean-machine and longer real-media tests.
 

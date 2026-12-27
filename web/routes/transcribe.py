@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from src.config import DIARIZATION_BACKEND, MEDIA_EXTENSIONS, OUTPUT_FORMATS
 from src.core.asr.models import ASR_MODELS
 from src.core.subtitles import SubtitleOptions
-from src.services import file_policy, transcription_service
+from src.services import file_policy, health, transcription_service
 from src.utils.diarization import normalize_diarization_backend
 from web import auth, jobs
 from web.state import state
@@ -74,7 +74,7 @@ async def _save_upload(file: UploadFile, request: Request) -> tuple:
             file_path.unlink()
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Ошибка сохранения: {e}",
+            detail="Не удалось сохранить загруженный файл",
         ) from e
 
     return task_id, file_path, filename, file_size
@@ -102,7 +102,7 @@ async def get_asr_options(user: str = Depends(auth.require_auth)):
         "onnx_providers": list(transcription_service.ONNX_PROVIDERS),
         "diarization_default": DIARIZATION_BACKEND,
         "defaults": transcription_service.normalize_asr_selection(state.model_loader).as_dict(),
-        "active": state.model_loader.diagnostics(),
+        "active": health.public_asr_health(state.model_loader),
     }
 
 

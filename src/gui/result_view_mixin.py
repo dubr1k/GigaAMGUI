@@ -22,16 +22,18 @@ from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
-    QSlider,
     QTabWidget,
     QTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from ..core.playback_timeline import PlaybackTimeline
 from ..utils.output_naming import FORMAT_SUFFIX
 from .result_playback import (
     is_playing_state,
@@ -73,6 +75,7 @@ class ResultViewMixin:
 
         self.result_title = QLabel()
         self.result_title.setObjectName("section_title")
+        self.result_title.setTextFormat(Qt.TextFormat.PlainText)
         self.result_title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         result_head.addWidget(self.result_title, 1)
 
@@ -85,6 +88,14 @@ class ResultViewMixin:
         self.result_file_picker.currentIndexChanged.connect(self._select_processing_result)
         self.result_file_picker.hide()
         result_head.addWidget(self.result_file_picker, 1)
+
+        self.btn_result_actions = QPushButton()
+        self.btn_result_actions.setObjectName("result_actions_button")
+        self.btn_result_actions.setFixedHeight(self._px(28))
+        self._bilingual(self.btn_result_actions.setText, "Действия", "Actions")
+        self.result_actions_menu = QMenu(self.btn_result_actions)
+        self.btn_result_actions.setMenu(self.result_actions_menu)
+        result_head.addWidget(self.btn_result_actions)
 
         self.btn_result_details = QPushButton()
         self.btn_result_details.setObjectName("result_details_button")
@@ -127,13 +138,13 @@ class ResultViewMixin:
         edit_layout.setSpacing(self._px(6))
         self.result_edit_hint = QLabel()
         self.result_edit_hint.setObjectName("muted_label")
+        self.result_edit_hint.setWordWrap(True)
         self._bilingual(
             self.result_edit_hint.setText,
-            "Правка текста: обычный клик не запускает звук",
-            "Text editing: a plain click does not start playback",
+            "При правке клик не запускает звук",
+            "Clicking while editing does not start playback",
         )
-        edit_layout.addWidget(self.result_edit_hint)
-        edit_layout.addStretch()
+        edit_layout.addWidget(self.result_edit_hint, 1)
         self.btn_result_play_from_caret = QPushButton()
         self.btn_result_play_from_caret.setObjectName("primary_button")
         self.btn_result_play_from_caret.setFixedHeight(self._px(26))
@@ -185,29 +196,23 @@ class ResultViewMixin:
 
         self.result_details_panel = QFrame()
         self.result_details_panel.setObjectName("result_details_panel")
-        details_layout = QVBoxLayout(self.result_details_panel)
-        details_layout.setContentsMargins(self._px(10), self._px(6), self._px(10), self._px(6))
-        details_layout.setSpacing(self._px(2))
+        details_layout = QHBoxLayout(self.result_details_panel)
+        details_layout.setContentsMargins(self._px(10), self._px(3), self._px(10), self._px(3))
+        details_layout.setSpacing(self._px(12))
         self.result_meta = QLabel("")
         self.result_meta.setObjectName("muted_label")
-        self.result_meta.setWordWrap(True)
         details_layout.addWidget(self.result_meta)
-        self.result_source_path = QLabel("")
-        self.result_source_path.setObjectName("muted_label")
-        self.result_source_path.setWordWrap(True)
-        self.result_source_path.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        details_layout.addWidget(self.result_source_path)
+        self.result_source_path = QLineEdit()
+        self.result_source_path.setObjectName("result_source_path")
+        self.result_source_path.setReadOnly(True)
+        self._bilingual(self.result_source_path.setAccessibleName, "Путь к исходному файлу", "Source file path")
+        details_layout.addWidget(self.result_source_path, 1)
         self.result_details_panel.hide()
         result_layout.addWidget(self.result_details_panel)
 
-        result_body = QHBoxLayout()
-        result_body.setSpacing(self._px(10))
-        result_left = QVBoxLayout()
-        result_left.setSpacing(self._px(6))
-
         self.result_tabs = QTabWidget()
         self.result_tabs.setObjectName("result_tabs")
-        self.result_tabs.setUsesScrollButtons(False)
+        self.result_tabs.setUsesScrollButtons(True)
         self.result_tabs.currentChanged.connect(self._on_result_tab_changed)
         self.result_transcript_view = TranscriptView(self, lang=self._lang, px=self._px, pt=self._pt)
         self.result_transcript_view.wordActivated.connect(self._on_transcript_word_activated)
@@ -250,103 +255,8 @@ class ResultViewMixin:
             [self.result_transcript_view, self.result_srt, self.result_diarization, self.result_summary, self.result_json],
             self.result_tabs,
         )
-        result_left.addWidget(self.result_find)
-        result_left.addWidget(self.result_tabs, 1)
-
-        self.result_player_panel = QFrame()
-        self.result_player_panel.setObjectName("glass_panel")
-        player_layout = QVBoxLayout(self.result_player_panel)
-        player_layout.setContentsMargins(self._px(10), self._px(6), self._px(10), self._px(6))
-        player_layout.setSpacing(self._px(4))
-        self.result_timeline = QSlider(Qt.Orientation.Horizontal)
-        self.result_timeline.setObjectName("waveform_timeline")
-        self.result_timeline.setRange(0, 0)
-        self.result_timeline.sliderReleased.connect(self._seek_result_playback)
-        player_layout.addWidget(self.result_timeline)
-
-        player_controls = QHBoxLayout()
-        player_controls.setSpacing(self._px(6))
-        self.btn_result_back = QPushButton("−10")
-        self.btn_result_back.setObjectName("secondary_button")
-        self.btn_result_back.setFixedHeight(self._px(26))
-        self.btn_result_back.clicked.connect(lambda: self._seek_result_by(-10_000))
-        player_controls.addWidget(self.btn_result_back)
-        self.btn_result_play = QPushButton("▶")
-        self.btn_result_play.setObjectName("primary_button")
-        self.btn_result_play.setFixedHeight(self._px(26))
-        self.btn_result_play.clicked.connect(self._toggle_result_playback)
-        player_controls.addWidget(self.btn_result_play)
-        self.btn_result_forward = QPushButton("+10")
-        self.btn_result_forward.setObjectName("secondary_button")
-        self.btn_result_forward.setFixedHeight(self._px(26))
-        self.btn_result_forward.clicked.connect(lambda: self._seek_result_by(10_000))
-        player_controls.addWidget(self.btn_result_forward)
-        self.result_speed = QComboBox()
-        self.result_speed.setObjectName("compact_select")
-        self.result_speed.setFixedHeight(self._px(26))
-        for speed in (0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0):
-            self.result_speed.addItem(f"{speed:g}x", speed)
-        self.result_speed.setCurrentIndex(2)
-        self.result_speed.currentIndexChanged.connect(self._set_result_playback_rate)
-        player_controls.addWidget(self.result_speed)
-        self.result_position_label = QLabel("00:00 / 00:00")
-        self.result_position_label.setObjectName("muted_label")
-        player_controls.addWidget(self.result_position_label)
-        self.result_player_status = QLabel("")
-        self.result_player_status.setObjectName("muted_label")
-        self.result_player_status.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        player_controls.addWidget(self.result_player_status, 1)
-        self.result_volume = QSlider(Qt.Orientation.Horizontal)
-        self.result_volume.setObjectName("volume_slider")
-        self.result_volume.setRange(0, 100)
-        self.result_volume.setValue(100)
-        self.result_volume.setMinimumWidth(self._px(56))
-        self.result_volume.setMaximumWidth(self._px(90))
-        self.result_volume.valueChanged.connect(self._set_result_volume)
-        player_controls.addWidget(self.result_volume)
-        player_layout.addLayout(player_controls)
-        result_left.addWidget(self.result_player_panel)
-
-        result_body.addLayout(result_left, 5)
-        result_rail = QFrame()
-        result_rail.setObjectName("dense_panel")
-        result_rail.setMinimumWidth(self._px(175))
-        rail_layout = QVBoxLayout(result_rail)
-        rail_layout.setContentsMargins(self._px(12), self._px(12), self._px(12), self._px(12))
-        rail_layout.setSpacing(self._px(7))
-        rail_actions_title = QLabel()
-        self._bilingual(rail_actions_title.setText, "Действия", "Actions")
-        rail_actions_title.setObjectName("section_title")
-        rail_layout.addWidget(rail_actions_title)
-        self.result_actions_layout = QVBoxLayout()
-        self.result_actions_layout.setSpacing(self._px(2))
-        rail_layout.addLayout(self.result_actions_layout)
-        rail_topics_title = QLabel()
-        self._bilingual(rail_topics_title.setText, "Ключевые темы", "Key topics")
-        rail_topics_title.setObjectName("section_title")
-        rail_layout.addWidget(rail_topics_title)
-        self.result_topics = QLabel()
-        self._bilingual(
-            self.result_topics.setText,
-            "Ключевые темы появятся после LLM-обработки результата.",
-            "Key topics appear after LLM processing of this result.",
-        )
-        self.result_topics.setObjectName("muted_label")
-        self.result_topics.setWordWrap(True)
-        rail_layout.addWidget(self.result_topics)
-        rail_summary_title = QLabel()
-        self._bilingual(rail_summary_title.setText, "Краткое содержание", "Summary")
-        rail_summary_title.setObjectName("section_title")
-        rail_layout.addWidget(rail_summary_title)
-        self.result_summary_rail = QLabel()
-        self._bilingual(self.result_summary_rail.setText, "Не создавалось автоматически.", "Not generated automatically.")
-        self.result_summary_rail.setObjectName("muted_label")
-        self.result_summary_rail.setWordWrap(True)
-        rail_layout.addWidget(self.result_summary_rail)
-        rail_layout.addStretch()
-        result_body.addWidget(result_rail)
-        result_layout.addLayout(result_body, 1)
         self._init_result_player_state()
+        self._build_result_media(result_layout)
         return result_page
 
     def _leave_result_page(self) -> None:
@@ -355,7 +265,13 @@ class ResultViewMixin:
         self.result_find.dismiss()
         self._discard_result_edit_state()
         self._detach_result_player()
+        self.btn_show_result.setVisible(bool(self._last_processing_results))
         self.processing_stack.setCurrentWidget(self._processing_start_page)
+
+    def _reopen_processing_result(self) -> None:
+        self._select_processing_result(self.result_file_picker.currentIndex())
+        self.result_tabs.setCurrentIndex(0)
+        self.processing_stack.setCurrentWidget(self._processing_result_page)
 
     # ── Режим правки расшифровки, черновик и Save As TXT ──────────────
 
@@ -402,6 +318,7 @@ class ResultViewMixin:
             self._result_draft_dirty = True
 
     def _on_result_tab_changed(self, index: int) -> None:
+        self._sync_result_selection()
         view = getattr(self, "result_transcript_view", None)
         if view is None or not view.is_edit_mode:
             return
@@ -588,13 +505,16 @@ class ResultViewMixin:
             if not match:
                 continue
             start = match.group("start").strip()
-            parts = start.replace(",", ".").split(":")
             try:
-                seconds = sum(float(value) * 60 ** index for index, value in enumerate(reversed(parts)))
+                seconds, end = (
+                    sum(float(value) * 60 ** index for index, value in enumerate(reversed(stamp.replace(",", ".").split(":"))))
+                    for stamp in (start, match.group("end"))
+                )
             except ValueError:
-                seconds = 0.0
+                seconds = end = 0.0
             speaker = (match.group("speaker") or "").strip() if with_speakers else ""
-            segments.append({"start": start, "seconds": seconds, "speaker": speaker, "text": match.group("text").strip()})
+            segments.append({"start": start, "seconds": seconds, "boundaries": (seconds, end),
+                             "speaker": speaker, "text": match.group("text").strip()})
         return segments
 
     def _show_processing_result(self):
@@ -630,12 +550,14 @@ class ResultViewMixin:
         duration = float(record.get("media_duration") or 0)
         self._active_processing_result = record
         self.result_title.setText(os.path.basename(source_path))
+        self.result_title.setToolTip(source_path)
         self.result_meta.setText(self._processing_result_media_info(record))
         self.result_source_path.setText(source_path)
+        self.result_source_path.setToolTip(source_path)
         self._sync_result_title_visibility()
         self.result_timeline.setRange(0, max(0, int(duration * 1000)))
         self.result_timeline.setValue(0)
-        self.result_position_label.setText(f"00:00 / {self._format_result_time(duration)}")
+        self._display_result_position(0)
         self._load_result_media(record)
         self._populate_result_documents(record)
 
@@ -647,8 +569,6 @@ class ResultViewMixin:
             _same_result_record(getattr(self, "_result_view_record", None), record)
             and view.timeline is not None
         )
-        draft_texts = view.draft_texts() if same_record else {}
-        draft_dirty = bool(getattr(self, "_result_draft_dirty", False)) if same_record else False
         saved_files = [path for path in record.get("saved_files", []) if os.path.isfile(path)]
         source_stem = re.escape(os.path.splitext(os.path.basename(record["file_path"]))[0])
         outputs = {}
@@ -670,7 +590,12 @@ class ResultViewMixin:
         timed_text = diarized_timed_text or outputs.get("txt_timecodes")
         diarized_text = outputs.get("txt_diarize") or outputs.get("txt_diarize_timecodes")
         srt = outputs.get("srt")
-        timeline = resolve_result_timeline(record)
+        timeline = view.timeline if same_record else resolve_result_timeline(record)
+        segments = []
+        if timeline is None:
+            segments = self._parse_result_segments(timed_text, with_speakers=bool(diarized_timed_text))
+            if self._result_playback_enabled and any(end > start for start, end in (s["boundaries"] for s in segments)):
+                timeline = PlaybackTimeline.from_utterances(segments)
         text = self._read_result_file(
             plain_text,
             "\n".join(seg.text for seg in timeline.segments) if timeline is not None
@@ -678,15 +603,16 @@ class ResultViewMixin:
         )
         self._result_text = text
         if timeline is not None:
-            self.result_transcript_view.set_language(self._lang)
-            self.result_transcript_view.set_timeline(timeline, draft_texts=draft_texts)
-            self.result_transcript_view.set_playback_available(self._result_playback_enabled)
-            self._set_result_text_tab_widget(self.result_transcript_view)
-            self._result_draft_dirty = bool(draft_dirty and draft_texts)
+            view.set_language(self._lang)
+            if not same_record:
+                view.set_timeline(timeline)
+                self._result_draft_dirty = False
+            view.set_playback_available(self._result_playback_enabled)
+            self._set_result_text_tab_widget(view)
             self._result_view_record = record
             if hasattr(self, "btn_result_edit"):
                 self.btn_result_edit.setEnabled(True)
-            if hasattr(self, "_apply_transcript_scale"):
+            if not same_record and hasattr(self, "_apply_transcript_scale"):
                 self._apply_transcript_scale(preserve_scroll=False)
             self._sync_result_edit_playback_controls()
         else:
@@ -697,7 +623,6 @@ class ResultViewMixin:
             self._result_view_record = None
             if hasattr(self, "btn_result_edit"):
                 self.btn_result_edit.setEnabled(False)
-            segments = self._parse_result_segments(timed_text, with_speakers=bool(diarized_timed_text))
             self._populate_result_transcript(segments, text)
             self._set_result_text_tab_widget(self._result_transcript_scroll)
         self.result_srt.setPlainText(self._read_result_file(srt, self._t("SRT не создавался для этого запуска.", "SRT was not created for this run.")))
@@ -705,11 +630,15 @@ class ResultViewMixin:
         self.result_summary.setPlainText(self._t("Краткое содержание не создавалось автоматически. Отправьте готовый текст на вкладку LLM, чтобы создать его.", "No summary was generated automatically. Send the completed text to the LLM tab to create one."))
         self.result_json.setPlainText(json.dumps(record, ensure_ascii=False, indent=2, default=json_safe_default))
         self._populate_result_actions(saved_files, {path: fmt for fmt, path in outputs.items()})
+        self._sync_result_selection()
 
     def _retranslate_result_page(self, _is_ru: bool) -> None:
         """Страница результата: статичные подписи — через _bilingual, здесь — данные."""
         if not hasattr(self, "result_title"):
             return
+        self._retranslate_result_video()
+        self._sync_result_playback_state(self._result_player.playbackState() if getattr(self, "_result_player", None) else None)
+        self._sync_result_selection()
         if hasattr(self, "result_transcript_view"):
             self.result_transcript_view.set_language(self._lang)
         record = getattr(self, "_active_processing_result", None)
@@ -806,16 +735,12 @@ class ResultViewMixin:
             self._apply_transcript_scale(preserve_scroll=False)
 
     def _populate_result_actions(self, saved_files: list[str], formats_by_path: dict[str, str]):
-        layout = self.result_actions_layout
-        self._clear_layout(layout)
-        show_folder = QPushButton(self._t("Показать результаты", "Show results"))
-        show_folder.setObjectName("text_button")
-        show_folder.clicked.connect(self._open_results_folder)
-        layout.addWidget(show_folder)
-        copy_text = QPushButton(self._t("Копировать текст", "Copy text"))
-        copy_text.setObjectName("text_button")
-        copy_text.clicked.connect(self._copy_result_text)
-        layout.addWidget(copy_text)
+        menu = self.result_actions_menu
+        menu.clear()
+        menu.addAction(self._t("Показать результаты", "Show results"), self._open_results_folder)
+        menu.addAction(self._t("Копировать текст", "Copy text"), self._copy_result_text)
+        if saved_files:
+            menu.addSeparator()
         labels = {
             "txt": ("TXT", "TXT"),
             "txt_timecodes": ("TXT: время", "TXT: time"),
@@ -825,11 +750,9 @@ class ResultViewMixin:
         for path in saved_files:
             suffix = os.path.splitext(path)[1].removeprefix(".").upper()
             ru, en = labels.get(formats_by_path.get(path), (suffix, suffix))
-            action = QPushButton(self._t(ru, en))
-            action.setObjectName("text_button")
+            action = menu.addAction(self._t(ru, en))
             action.setToolTip(path)
-            action.clicked.connect(lambda _checked=False, result_path=path: QDesktopServices.openUrl(QUrl.fromLocalFile(result_path)))
-            layout.addWidget(action)
+            action.triggered.connect(lambda _checked=False, result_path=path: QDesktopServices.openUrl(QUrl.fromLocalFile(result_path)))
 
     def _copy_result_text(self):
         from PyQt6.QtWidgets import QApplication

@@ -37,6 +37,19 @@ internal fun Transcript.noteLines() = replies().map {
     if (it.speaker.isNullOrBlank()) it.text else "${it.speaker}: ${it.text}"
 }
 
+private val noteParagraph = Regex("""[^\r\n]+""")
+private val paragraphNumber = Regex("""^\[[1-9][0-9]*] """)
+
+/** Нумеруем непустые строки, не меняя отступы и исходные разделители строк. */
+internal fun numberParagraphs(body: String): String {
+    var number = 0
+    return noteParagraph.replace(body) { match ->
+        val line = match.value
+        if (line.isBlank()) line
+        else "[${++number}] ${line.replaceFirst(paragraphNumber, "")}"
+    }
+}
+
 internal class NoteStore(private val directory: File) {
     private fun file(id: String) = AtomicFile(File(directory, "${UUID.fromString(id)}.json"))
 

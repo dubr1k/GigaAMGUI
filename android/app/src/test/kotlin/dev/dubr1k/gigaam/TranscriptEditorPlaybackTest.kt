@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
@@ -79,7 +80,12 @@ class TranscriptEditorPlaybackTest {
             calls += "seek($positionMs)"
         }
 
-        override fun play() {
+        var output: android.view.TextureView? = null
+        override fun setVideoOutput(view: android.view.TextureView?) {
+            output = view
+        }
+
+        override fun play(endMs: Long?) {
             isPlaying = true
             calls += "play"
         }
@@ -197,6 +203,40 @@ class TranscriptEditorPlaybackTest {
         assertFalse(controller.state.value.isPlaying)
         assertTrue(engine.calls.contains("pause"))
         compose.onNodeWithContentDescription(context.getString(R.string.edit_play_from_cursor)).assertExists()
+    }
+
+    @Test
+    fun changingVideoModePreservesFocusEditsAndTheSelectedWord() {
+        val engine = FakePlaybackEngine()
+        val controller = TranscriptPlayerController(engine)
+        var draft by mutableStateOf(Edit(record))
+        compose.setContent {
+            GigaAmTheme(dynamicColor = false) {
+                TranscriptEditorRoute(
+                    draft = draft,
+                    change = { index, text, speaker -> draft = updateDraft(draft, index, text, speaker) },
+                    save = {}, discard = {}, controller = controller, resolveSource = ::resolve,
+                )
+            }
+        }
+        compose.waitUntil(5000) { controller.state.value.sourceAvailable }
+        compose.runOnIdle { engine.currentListener!!.onVideoTrack(16f / 9f, false) }
+        val field = compose.onNodeWithTag("edit-text-0")
+        field.performScrollTo().performClick()
+        field.performTextReplacement("Да, да, в шесть")
+        field.performTextInputSelection(TextRange(4, 6))
+        compose.onNodeWithTag("video-audio-only").performClick()
+        field.assertIsFocused()
+        compose.onNodeWithTag("video-frame").assertDoesNotExist()
+        compose.onNodeWithTag("save-video-clip").assertIsDisplayed()
+        compose.onNodeWithTag("video-mode").performClick()
+        compose.onNodeWithTag("play-selection").performClick()
+        compose.waitForIdle()
+        assertEquals(900L, engine.lastSeekMs)
+        field.assertIsFocused().performTextInput("нет")
+        compose.waitForIdle()
+        assertEquals("Да, нет, в шесть", draft.row(0).text)
+        assertEquals(1, engine.calls.count { it.startsWith("open(") })
     }
 
     @Test

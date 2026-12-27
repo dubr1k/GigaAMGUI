@@ -127,6 +127,7 @@ fun GigaAmApp(
     transcriptScalePercent: Int = AppearanceStore.DEFAULT_TRANSCRIPT_SCALE_PERCENT,
     onTranscriptScaleChange: (Int) -> Unit = {},
     playbackState: dev.dubr1k.gigaam.audio.PlaybackUiState? = null,
+    playbackSession: TranscriptPlaybackSession? = null,
     onBlockTap: ((dev.dubr1k.gigaam.core.diarization.ReadingBlock, Int) -> Unit)? = null,
     onTogglePlayPause: (() -> Unit)? = null,
     onSeekTo: ((Long) -> Unit)? = null,
@@ -241,10 +242,12 @@ fun GigaAmApp(
         NotesScreen(notebook)
         return
     }
+    val videoWindow = rememberVideoWindow(playbackSession?.recordId)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             when {
+                showingResult && videoWindow.expanded -> Unit
                 journalVisible && selecting -> JournalSelectionTopBar(
                     count = activeIds.size,
                     allSelected = activeIds.size == availableIds.size,
@@ -424,9 +427,9 @@ fun GigaAmApp(
             }
         },
     ) { innerPadding ->
-        val contentModifier = Modifier
-            .fillMaxSize()
-            .padding(innerPadding)
+        val contentModifier = Modifier.fillMaxSize().then(
+            if (showingResult && videoWindow.expanded) Modifier else Modifier.padding(innerPadding),
+        )
 
         when {
             recording !is dev.dubr1k.gigaam.recording.RecordingState.Idle -> RecordScreen(
@@ -461,7 +464,9 @@ fun GigaAmApp(
                     onDismissDetails = { resultDetailsOpen = false },
                     showExport = resultExportOpen,
                     onDismissExport = { resultExportOpen = false },
-                    playbackState = playbackState,
+                    initialPlayback = playbackState,
+                    playbackSession = playbackSession,
+                    videoWindow = videoWindow,
                     onBlockTap = onBlockTap,
                     onTogglePlayPause = onTogglePlayPause,
                     onSeekTo = onSeekTo,
@@ -489,7 +494,9 @@ fun GigaAmApp(
                 onDismissDetails = { resultDetailsOpen = false },
                 showExport = resultExportOpen,
                 onDismissExport = { resultExportOpen = false },
-                playbackState = playbackState,
+                initialPlayback = playbackState,
+                playbackSession = playbackSession,
+                videoWindow = videoWindow,
                 onBlockTap = onBlockTap,
                 onTogglePlayPause = onTogglePlayPause,
                 onSeekTo = onSeekTo,

@@ -1,20 +1,7 @@
 package dev.dubr1k.gigaam.audio
 
-import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
-import android.media.AudioManager
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackException
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionOverride
-import androidx.media3.common.Tracks
-import androidx.media3.exoplayer.ExoPlayer
+import android.view.TextureView
 import dev.dubr1k.gigaam.core.asr.ActivePosition
 import dev.dubr1k.gigaam.core.asr.PlaybackTarget
 import dev.dubr1k.gigaam.core.asr.PlaybackTimeline
@@ -23,7 +10,6 @@ import dev.dubr1k.gigaam.core.diarization.ReadingBlock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.io.File
 
 /**
  * Абстракция движка воспроизведения: в приложении реализована на Media3
@@ -35,6 +21,7 @@ interface PlaybackEngine {
         fun onPosition(positionMs: Long)
         fun onPlayingChanged(isPlaying: Boolean)
         fun onDuration(durationMs: Long)
+        fun onVideoTrack(aspect: Float?, unsupported: Boolean)
         fun onError(reason: String)
     }
 
@@ -48,7 +35,8 @@ interface PlaybackEngine {
      */
     fun open(uri: Uri, audioTrackIndex: Int, recordId: String)
     fun seekTo(positionMs: Long)
-    fun play()
+    fun play(endMs: Long? = null)
+    fun setVideoOutput(view: TextureView?)
     fun pause()
     fun stopAndDetach()
     fun setSpeed(speed: Float)
@@ -64,6 +52,9 @@ data class PlaybackUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val speed: Float = 1.0f,
+    val videoAspect: Float? = null,
+    val showVideo: Boolean = false,
+    val videoUnsupported: Boolean = false,
     val activePosition: ActivePosition? = null,
     val isFollowing: Boolean = true,
     val hasWordTimestamps: Boolean = false,
@@ -88,16 +79,28 @@ data class PlaybackUiState(
  */
 class TranscriptPlayerController(
     private val engine: PlaybackEngine,
+    private var preferVideo: Boolean = true,
+    private val saveVideoPreference: (Boolean) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
 
     private var timeline: PlaybackTimeline = PlaybackTimeline(emptyList())
-    private var attachedRecordId: String? = null
+    private var sourceUri: Uri? = null
+    private var output: TextureView? = null
+    private var selectionEnd: Long? = null
 
     init {
         engine.setListener(object : PlaybackEngine.Listener {
             override fun onPosition(positionMs: Long) {
+                val end = selectionEnd
+                if (end != null && positionMs >= end) {
+                    selectionEnd = null
+                    engine.pause()
+                    engine.seekTo(end)
+                    _state.value = _state.value.copy(isPlaying = false, positionMs = end, activePosition = timeline.active(end - 1))
+                    return
+                }
                 val safePos = positionMs.coerceAtLeast(0L)
                 val active = timeline.active(safePos)
                 _state.value = _state.value.copy(
@@ -116,9 +119,23 @@ class TranscriptPlayerController(
                 }
             }
 
+            override fun onVideoTrack(aspect: Float?, unsupported: Boolean) {
+                val current = _state.value
+                if (!current.sourceAvailable) return
+                _state.value = current.copy(
+                    videoAspect = aspect,
+                    showVideo = aspect != null && preferVideo,
+                    videoUnsupported = unsupported,
+                )
+            }
+
             override fun onError(reason: String) {
+                selectionEnd = null
                 _state.value = _state.value.copy(
                     isPlaying = false,
+                    sourceAvailable = false,
+                    showVideo = false,
+                    videoAspect = null,
                     errorMessage = reason,
                 )
             }
@@ -131,76 +148,87 @@ class TranscriptPlayerController(
         resolvedSource: ResolvedPlaybackSource,
     ) {
         // Всегда сначала останавливаем и отвязываем прежний источник.
-        engine.stopAndDetach()
-        attachedRecordId = recordId
+        detach()
         timeline = PlaybackTimeline.fromTranscript(transcript)
-        val fallbackDuration = (transcript.durationSeconds * 1000.0).toLong().coerceAtLeast(0L)
-
-        when (resolvedSource) {
-            is ResolvedPlaybackSource.LocalFile -> {
-                val track = resolvedSource.entry.audioTrackIndex.coerceAtLeast(1)
-                _state.value = PlaybackUiState(
-                    recordId = recordId,
-                    sourceAvailable = true,
-                    audioTrackIndex = track,
-                    durationMs = maxOf(fallbackDuration, resolvedSource.entry.durationMs),
-                    speed = _state.value.speed,
-                    hasWordTimestamps = timeline.hasWordTimestamps,
-                    textAvailable = true,
-                )
-                engine.open(Uri.fromFile(resolvedSource.file), track, recordId)
-                engine.setSpeed(_state.value.speed)
-            }
-
-            is ResolvedPlaybackSource.ContentDocument -> {
-                val track = resolvedSource.entry.audioTrackIndex.coerceAtLeast(1)
-                _state.value = PlaybackUiState(
-                    recordId = recordId,
-                    sourceAvailable = true,
-                    audioTrackIndex = track,
-                    durationMs = maxOf(fallbackDuration, resolvedSource.entry.durationMs),
-                    speed = _state.value.speed,
-                    hasWordTimestamps = timeline.hasWordTimestamps,
-                    textAvailable = true,
-                )
-                engine.open(resolvedSource.uri, track, recordId)
-                engine.setSpeed(_state.value.speed)
-            }
-
-            is ResolvedPlaybackSource.Unavailable -> {
-                _state.value = PlaybackUiState(
-                    recordId = recordId,
-                    sourceAvailable = false,
-                    unavailableReason = resolvedSource.reason,
-                    durationMs = fallbackDuration,
-                    speed = _state.value.speed,
-                    hasWordTimestamps = timeline.hasWordTimestamps,
-                    textAvailable = true,
-                )
-            }
+        val entry = resolvedSource.entry
+        val uri = when (resolvedSource) {
+            is ResolvedPlaybackSource.LocalFile -> Uri.fromFile(resolvedSource.file)
+            is ResolvedPlaybackSource.ContentDocument -> resolvedSource.uri
+            is ResolvedPlaybackSource.Unavailable -> null
+        }
+        sourceUri = uri
+        val track = entry.audioTrackIndex.coerceAtLeast(1)
+        _state.value = PlaybackUiState(
+            recordId = recordId,
+            sourceAvailable = uri != null,
+            unavailableReason = (resolvedSource as? ResolvedPlaybackSource.Unavailable)?.reason,
+            audioTrackIndex = track,
+            durationMs = maxOf(0L, (transcript.durationSeconds * 1000).toLong(), entry.durationMs),
+            speed = _state.value.speed,
+            hasWordTimestamps = timeline.hasWordTimestamps,
+        )
+        if (uri != null) {
+            engine.open(uri, track, recordId)
+            engine.setSpeed(_state.value.speed)
         }
     }
 
     fun detach() {
+        selectionEnd = null
+        sourceUri = null
+        output = null
         engine.stopAndDetach()
-        attachedRecordId = null
         timeline = PlaybackTimeline(emptyList())
         _state.value = PlaybackUiState(speed = _state.value.speed)
     }
 
-    /** Нажатие на слово/фрагмент: переход к `target.startMs` и запуск даже с паузы. */
-    fun seekAndPlay(target: PlaybackTarget) {
+    internal fun showVideo(enabled: Boolean) {
         val current = _state.value
-        if (!current.sourceAvailable || attachedRecordId == null) return
-        val startMs = target.startMs.coerceAtLeast(0L)
-        engine.seekTo(startMs)
-        engine.play()
+        if (current.videoAspect == null || current.showVideo == enabled) return
+        preferVideo = enabled
+        saveVideoPreference(enabled)
+        _state.value = current.copy(showVideo = enabled)
+    }
+
+    internal fun bindVideo(view: TextureView) {
+        if (!_state.value.showVideo || output === view) return
+        output = view
+        engine.setVideoOutput(view)
+    }
+
+    internal fun unbindVideo(view: TextureView) {
+        if (output !== view) return
+        output = null
+        engine.setVideoOutput(null)
+    }
+
+    internal fun videoClip(range: TranscriptRange): VideoClip? {
+        val state = _state.value
+        if (state.videoAspect == null) return null
+        return VideoClip(sourceUri ?: return null, state.audioTrackIndex, range.bounded(state.durationMs) ?: return null)
+    }
+
+    fun seekAndPlay(target: PlaybackTarget) = startAt(target.startMs, null)
+
+    internal fun playSelection(range: TranscriptRange) {
+        val bounded = range.bounded(_state.value.durationMs) ?: return
+        startAt(bounded.startMs, bounded.endMs)
+    }
+
+    private fun startAt(timeMs: Long, endMs: Long?) {
+        val current = _state.value
+        if (!current.sourceAvailable) return
+        val startMs = timeMs.coerceAtLeast(0L)
+        selectionEnd = endMs
         _state.value = current.copy(
             positionMs = startMs,
             activePosition = timeline.active(startMs),
             isPlaying = true,
+            isFollowing = endMs == null || current.isFollowing,
             errorMessage = null,
         )
+        engine.seekTo(startMs)
+        engine.play(endMs)
     }
 
     fun onBlockTap(block: ReadingBlock, utf16Offset: Int) {
@@ -217,23 +245,25 @@ class TranscriptPlayerController(
     fun seekTo(positionMs: Long) {
         val current = _state.value
         if (!current.sourceAvailable) return
-        val clamped = positionMs.coerceIn(0L, current.durationMs.coerceAtLeast(positionMs.coerceAtLeast(0L)))
-        engine.seekTo(clamped)
+        selectionEnd = null
+        val clamped = positionMs.coerceIn(0L, current.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE)
         _state.value = current.copy(
             positionMs = clamped,
             activePosition = timeline.active(clamped),
+            isFollowing = true,
         )
+        engine.seekTo(clamped)
     }
 
     fun togglePlayPause() {
         val current = _state.value
         if (!current.sourceAvailable) return
         if (current.isPlaying) {
-            engine.pause()
-            _state.value = current.copy(isPlaying = false)
+            pauseForExternalEvent()
         } else {
-            engine.play()
-            _state.value = current.copy(isPlaying = true, errorMessage = null)
+            if (current.durationMs > 0 && current.positionMs >= current.durationMs) seekTo(0)
+            _state.value = _state.value.copy(isPlaying = true, errorMessage = null)
+            engine.play(selectionEnd)
         }
     }
 
@@ -274,265 +304,7 @@ class TranscriptPlayerController(
     }
 
     fun release() {
+        detach()
         engine.release()
-    }
-}
-
-/**
- * Реализация [PlaybackEngine] на Media3 ExoPlayer с выбором точной аудиодорожки,
- * управлением аудиофокусом и резервной подготовкой локального WAV через
- * [AudioImport.preparePlayableWav], если контейнер/дорожка несовместимы с Media3.
- */
-internal class Media3PlaybackEngine(
-    private val context: Context,
-    private val fallbackWavProvider: (Uri, Int, String) -> File = { uri, track, id ->
-        AudioImport(context).preparePlayableWav(uri, track, id)
-    },
-) : PlaybackEngine {
-
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private var player: ExoPlayer? = null
-    private var listener: PlaybackEngine.Listener? = null
-    private var currentUri: Uri? = null
-    private var currentTrackIndex: Int = 1
-    private var currentRecordId: String = ""
-    private var usingFallbackWav: Boolean = false
-    private var trackVerified: Boolean = false
-    private var pendingSeekMs: Long? = null
-    private var pendingAutoPlay: Boolean = false
-    private var focusRequest: AudioFocusRequest? = null
-
-    private val pollRunnable = object : Runnable {
-        override fun run() {
-            val p = player ?: return
-            listener?.onPosition(p.currentPosition.coerceAtLeast(0L))
-            if (p.isPlaying) {
-                mainHandler.postDelayed(this, POSITION_POLL_MS)
-            }
-        }
-    }
-
-    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
-            -> pause()
-        }
-    }
-
-    private val playerListener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            listener?.onPlayingChanged(isPlaying)
-            mainHandler.removeCallbacks(pollRunnable)
-            if (isPlaying) {
-                mainHandler.post(pollRunnable)
-            } else {
-                player?.let { listener?.onPosition(it.currentPosition.coerceAtLeast(0L)) }
-            }
-        }
-
-        override fun onPlaybackStateChanged(playbackState: Int) {
-            val p = player ?: return
-            if (playbackState == Player.STATE_READY) {
-                val dur = p.duration
-                if (dur != C.TIME_UNSET && dur > 0L) listener?.onDuration(dur)
-                pendingSeekMs?.let { seek ->
-                    pendingSeekMs = null
-                    p.seekTo(seek)
-                }
-                if (pendingAutoPlay && trackVerified) {
-                    pendingAutoPlay = false
-                    if (requestAudioFocus()) p.play()
-                }
-            } else if (playbackState == Player.STATE_ENDED) {
-                listener?.onPlayingChanged(false)
-            }
-        }
-
-        override fun onTracksChanged(tracks: Tracks) {
-            if (usingFallbackWav) {
-                trackVerified = true
-                return
-            }
-            applyRequestedAudioTrack(tracks)
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            if (!usingFallbackWav) {
-                tryFallbackWav("Контейнер не поддерживается напрямую: ${error.errorCodeName}")
-            } else {
-                listener?.onError(error.localizedMessage ?: error.errorCodeName)
-            }
-        }
-    }
-
-    private fun ensurePlayer(): ExoPlayer {
-        player?.let { return it }
-        return ExoPlayer.Builder(context).build().also { built ->
-            built.addListener(playerListener)
-            player = built
-        }
-    }
-
-    override fun setListener(listener: PlaybackEngine.Listener?) {
-        this.listener = listener
-    }
-
-    override fun open(uri: Uri, audioTrackIndex: Int, recordId: String) {
-        stopAndDetach()
-        currentUri = uri
-        currentTrackIndex = audioTrackIndex.coerceAtLeast(1)
-        currentRecordId = recordId
-        usingFallbackWav = false
-        trackVerified = currentTrackIndex == 1
-        val p = ensurePlayer()
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
-        p.setMediaItem(MediaItem.fromUri(uri))
-        p.prepare()
-    }
-
-    private fun applyRequestedAudioTrack(tracks: Tracks) {
-        val p = player ?: return
-        val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-        if (audioGroups.isEmpty()) return
-        val targetOrdinal = currentTrackIndex - 1
-        if (targetOrdinal == 0 && audioGroups.size == 1) {
-            trackVerified = true
-            return
-        }
-        // Находим дорожку с точным 1-индексом среди аудиопотоков.
-        var ordinal = 0
-        for (group in audioGroups) {
-            for (trackIdx in 0 until group.length) {
-                if (ordinal == targetOrdinal) {
-                    if (!group.isTrackSupported(trackIdx)) {
-                        tryFallbackWav("Аудиодорожка #$currentTrackIndex не поддерживается Media3")
-                        return
-                    }
-                    val override = TrackSelectionOverride(group.mediaTrackGroup, listOf(trackIdx))
-                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                        .addOverride(override)
-                        .build()
-                    trackVerified = true
-                    if (pendingAutoPlay && p.playbackState == Player.STATE_READY) {
-                        pendingAutoPlay = false
-                        if (requestAudioFocus()) p.play()
-                    }
-                    return
-                }
-                ordinal++
-            }
-        }
-        // Никогда не воспроизводим чужую дорожку: если нужной нет, готовим её через декодер или сообщаем причину.
-        p.pause()
-        tryFallbackWav("Не удалось выбрать аудиодорожку #$currentTrackIndex в Media3")
-    }
-
-    private fun tryFallbackWav(failureReason: String) {
-        val uri = currentUri ?: run {
-            listener?.onError(failureReason)
-            return
-        }
-        val track = currentTrackIndex
-        val recId = currentRecordId
-        usingFallbackWav = true
-        Thread {
-            val wavResult = runCatching { fallbackWavProvider(uri, track, recId) }
-            mainHandler.post {
-                if (currentRecordId != recId || currentUri != uri) return@post
-                wavResult.onSuccess { wavFile ->
-                    val p = ensurePlayer()
-                    trackVerified = true
-                    p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
-                        .build()
-                    p.setMediaItem(MediaItem.fromUri(Uri.fromFile(wavFile)))
-                    p.prepare()
-                }.onFailure { err ->
-                    listener?.onError(err.message?.ifBlank { null } ?: failureReason)
-                }
-            }
-        }.start()
-    }
-
-    override fun seekTo(positionMs: Long) {
-        val p = player ?: return
-        val safe = positionMs.coerceAtLeast(0L)
-        if (p.playbackState == Player.STATE_IDLE || p.playbackState == Player.STATE_BUFFERING) {
-            pendingSeekMs = safe
-        }
-        p.seekTo(safe)
-        listener?.onPosition(safe)
-    }
-
-    override fun play() {
-        val p = player ?: return
-        if (!trackVerified) {
-            pendingAutoPlay = true
-            return
-        }
-        if (requestAudioFocus()) {
-            p.play()
-        }
-    }
-
-    override fun pause() {
-        pendingAutoPlay = false
-        player?.pause()
-        abandonAudioFocus()
-    }
-
-    override fun stopAndDetach() {
-        mainHandler.removeCallbacks(pollRunnable)
-        pendingSeekMs = null
-        pendingAutoPlay = false
-        currentUri = null
-        currentRecordId = ""
-        usingFallbackWav = false
-        trackVerified = false
-        player?.let {
-            it.stop()
-            it.clearMediaItems()
-        }
-        abandonAudioFocus()
-    }
-
-    override fun setSpeed(speed: Float) {
-        player?.playbackParameters = PlaybackParameters(speed.coerceIn(0.5f, 2.5f))
-    }
-
-    override fun release() {
-        stopAndDetach()
-        player?.removeListener(playerListener)
-        player?.release()
-        player = null
-        listener = null
-    }
-
-    private fun requestAudioFocus(): Boolean {
-        val am = audioManager ?: return true
-        val attrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-            .setAudioAttributes(attrs)
-            .setOnAudioFocusChangeListener(focusChangeListener)
-            .build()
-        focusRequest = req
-        return am.requestAudioFocus(req) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-    }
-
-    private fun abandonAudioFocus() {
-        val am = audioManager ?: return
-        focusRequest?.let { am.abandonAudioFocusRequest(it) }
-        focusRequest = null
-    }
-
-    private companion object {
-        const val POSITION_POLL_MS = 50L
     }
 }

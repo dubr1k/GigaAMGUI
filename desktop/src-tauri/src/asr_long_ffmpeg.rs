@@ -7,7 +7,7 @@
 
 
 use std::fmt;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -15,8 +15,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
-
-use sha2::{Digest, Sha256};
 
 pub const OUTPUT_RATE: u32 = 16_000;
 pub const MAX_WINDOW_SAMPLES: usize = OUTPUT_RATE as usize * 60;
@@ -66,32 +64,11 @@ fn check_cancelled(cancelled: &AtomicBool) -> Result<(), DecodeError> {
     }
 }
 
-fn verify_binary(binary: &FfmpegBinary<'_>, cancelled: &AtomicBool) -> Result<(), DecodeError> {
+fn verify_binary(binary: &FfmpegBinary<'_>, cancelled: &AtomicBool) -> Result<Command, DecodeError> {
     check_cancelled(cancelled)?;
-    if !binary.path.is_absolute() {
-        return Err(DecodeError::Invalid("FFmpeg path must be absolute".into()));
-    }
-    let metadata = fs::symlink_metadata(binary.path).map_err(DecodeError::Io)?;
-    if !metadata.file_type().is_file() {
-        return Err(DecodeError::Invalid(
-            "FFmpeg must be a regular file, not a symlink".into(),
-        ));
-    }
-    let mut file = File::open(binary.path).map_err(DecodeError::Io)?;
-    let mut hash = Sha256::new();
-    let mut bytes = [0u8; 64 * 1024];
-    loop {
-        check_cancelled(cancelled)?;
-        let count = file.read(&mut bytes).map_err(DecodeError::Io)?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&bytes[..count]);
-    }
-    if hash.finalize()[..] != binary.sha256 {
-        return Err(DecodeError::Invalid("FFmpeg SHA-256 mismatch".into()));
-    }
-    check_cancelled(cancelled)
+    let command = crate::bundled_ffmpeg::verified_command(binary.path, &binary.sha256, cancelled);
+    check_cancelled(cancelled)?;
+    command.map_err(DecodeError::Invalid)
 }
 
 struct PcmSink<'a, F> {
@@ -250,7 +227,7 @@ where
             "window size must be between 1 and {MAX_WINDOW_SAMPLES} samples"
         )));
     }
-    verify_binary(binary, cancelled)?;
+    let mut command = verify_binary(binary, cancelled)?;
     let input = input.as_ref();
     if !fs::metadata(input).map_err(DecodeError::Io)?.is_file() {
         return Err(DecodeError::Invalid("input must be a regular file".into()));
@@ -264,7 +241,6 @@ where
     };
     check_cancelled(cancelled)?;
 
-    let mut command = Command::new(binary.path);
     command
         .args(["-nostdin", "-hide_banner", "-nostats", "-loglevel", "error", "-xerror"])
         .args(["-copyts", "-start_at_zero", "-err_detect", "explode"])
@@ -273,18 +249,9 @@ where
         .args(["-map", "0:a:0", "-vn", "-sn", "-dn"])
         .args(["-af", "aresample=16000:async=1:first_pts=0:min_hard_comp=0:min_comp=0"])
         .args(["-ac", "1", "-ar", "16000", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1"])
-        .env_remove("LD_PRELOAD")
-        .env_remove("LD_LIBRARY_PATH")
-        .env_remove("DYLD_INSERT_LIBRARIES")
-        .env_remove("DYLD_LIBRARY_PATH")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
     let mut child = ChildGuard(command.spawn().map_err(DecodeError::Io)?);
     let stdout = child.0.stdout.take().ok_or_else(|| DecodeError::Process("missing stdout pipe".into()))?;
     let stderr = child.0.stderr.take().ok_or_else(|| DecodeError::Process("missing stderr pipe".into()))?;
@@ -488,19 +455,7 @@ mod tests {
     // Example: GIGAAM_TEST_FFMPEG=/absolute/path/to/ffmpeg cargo test -- --ignored
     // The test computes its own hash solely to exercise the experiment; a real
     // caller must use an authenticated build manifest instead.
-    fn test_binary() -> (PathBuf, [u8; 32]) {
-        let path = PathBuf::from(std::env::var_os("GIGAAM_TEST_FFMPEG").expect("set GIGAAM_TEST_FFMPEG"));
-        assert!(path.is_absolute());
-        let mut file = File::open(&path).unwrap();
-        let mut hash = Sha256::new();
-        let mut block = [0u8; 65536];
-        loop {
-            let n = file.read(&mut block).unwrap();
-            if n == 0 { break; }
-            hash.update(&block[..n]);
-        }
-        (path, hash.finalize().into())
-    }
+    use crate::bundled_ffmpeg::test_binary;
 
     fn write_fixture(path: &Path, rate: u32, frames: usize, constant: bool) {
         let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };

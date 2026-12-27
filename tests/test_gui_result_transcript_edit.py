@@ -479,6 +479,37 @@ def test_switching_result_or_leaving_page_confirms_discard(window, tmp_path, mon
     assert window.result_transcript_view.draft_texts() == {}
 
 
+def test_reopen_selected_result_after_back_and_clear(window, tmp_path):
+    player = _attach_player(window)
+    first, second = _record(tmp_path, "first"), _record(tmp_path, "second")
+    window.show()
+    assert window.btn_show_result.isHidden()
+    window._last_processing_results = [first, second]
+    window._on_processing_finished(True, "OK")
+    window.result_file_picker.setCurrentIndex(1)
+    window.btn_back_to_processing.click()
+    _flush_deletes()
+
+    assert window.btn_show_result.isVisible()
+    assert window.btn_show_result.text() == "Результат"
+    window._btn_lang.click()
+    assert window.btn_show_result.text() == "Result"
+    window.btn_show_result.click()
+    _flush_deletes()
+    assert window.result_transcript_view.isVisible()
+    assert window.result_file_picker.currentIndex() == 1
+    assert window._active_processing_result == second
+    window.btn_result_edit.click()
+    _cursor_inside(window.result_transcript_view, 1)
+    player.calls.clear()
+    window.btn_result_play_from_caret.click()
+    assert player.calls == [("setPosition", 1500), ("play",)]
+
+    window.btn_back_to_processing.click()
+    window.btn_clear.click()
+    assert window.btn_show_result.isHidden()
+
+
 def test_leaving_result_page_confirms_unsaved_draft(window, tmp_path, monkeypatch):
     view = _open_record(window, _record(tmp_path))
     window.btn_result_edit.click()

@@ -3,16 +3,19 @@
 Чужая задача неотличима от несуществующей (404). Клиенту отдаётся
 `registry.visible_copy` — без абсолютных путей сервера.
 """
+import asyncio
 from pathlib import Path
 
 import aiofiles
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from src.config import OUTPUT_FORMATS
 from src.services.transcript_formats import language_metadata
 from src.utils.output_naming import find_result_file
 from web import auth
+from web.clip import MAX_CLIP_MS, clip_response
+from web.playback import load_timeline
 from web.task_registry import ALL_TASK_STATUSES, registry
 
 router = APIRouter()
@@ -73,11 +76,24 @@ async def get_task_result(task_id: str, user: str = Depends(auth.require_auth)):
     return {
         'task_id': task_id,
         'filename': task['filename'],
+        'file_size': task.get('file_size'),
+        'segments': await asyncio.to_thread(load_timeline, result_dir, result_files),
+        'max_clip_ms': MAX_CLIP_MS,
         'result_files': result_files,
         'processing_time': task.get('processing_time'),
         'media_duration': task.get('media_duration'),
         **language_metadata(task),
     }
+
+
+@router.post("/api/tasks/{task_id}/clip")
+async def export_clip(
+    task_id: str, request: Request, start_ms: int, end_ms: int, user: str = Depends(auth.require_auth),
+):
+    task = _user_task_or_404(task_id, user)
+    if task['status'] != 'completed':
+        raise HTTPException(status_code=400, detail="Задача не завершена")
+    return await clip_response(request, task, start_ms, end_ms)
 
 
 @router.get("/api/tasks/{task_id}/download")

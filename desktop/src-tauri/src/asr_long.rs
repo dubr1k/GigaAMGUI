@@ -20,8 +20,6 @@ mod models;
 pub(super) use models::ensure_speaker_model;
 #[path = "asr_long_pipeline.rs"]
 mod pipeline;
-#[path = "asr_long_private_temp.rs"]
-mod private_temp;
 
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
@@ -38,7 +36,7 @@ use tauri::{AppHandle, Manager};
 
 use self::identity::TrackerConfig;
 use self::pipeline::{Pipeline, PipelineConfig, Region, RegionKind};
-use self::private_temp::PrivateTempDir;
+use crate::asr_long_private_temp::PrivateTempDir;
 
 const RATE: u64 = 16_000;
 const SHORT_LIMIT_SAMPLES: u64 = 1_800 * RATE;
@@ -52,7 +50,6 @@ fn require_scratch_space(available: u64, samples: usize) -> Result<(), String> {
     }
     Ok(())
 }
-const MANIFEST: &str = include_str!(concat!(env!("OUT_DIR"), "/gigaam_ffmpeg_sha256sums"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SpeakerStatus {
@@ -98,24 +95,6 @@ pub(super) struct LongResult {
     pub(super) statuses: Vec<SpeakerStatus>,
 }
 
-fn manifest_digest(manifest: &str, executable: &str) -> Result<[u8; 32], String> {
-    let mut lines = manifest.lines();
-    let line = lines.next().ok_or_else(|| "Для длинной диаризации не упакован проверенный FFmpeg".to_string())?;
-    if lines.next().is_some() {
-        return Err("Некорректный встроенный манифест FFmpeg".into());
-    }
-    let (hex, name) = line.split_once("  ").ok_or_else(|| "Некорректный встроенный манифест FFmpeg".to_string())?;
-    if name != executable || hex.len() != 64 || !hex.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) {
-        return Err("Некорректный встроенный манифест FFmpeg".into());
-    }
-    let mut digest = [0u8; 32];
-    for (index, byte) in digest.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(&hex[index * 2..index * 2 + 2], 16)
-            .map_err(|_| "Некорректная контрольная сумма FFmpeg".to_string())?;
-    }
-    Ok(digest)
-}
-
 struct CanonicalAudio {
     directory: PrivateTempDir,
     path: PathBuf,
@@ -133,10 +112,7 @@ fn remove_private(directory: PrivateTempDir, cause: String) -> String {
 impl CanonicalAudio {
     fn create(app: &AppHandle, input: &Path, cancelled: &AtomicBool) -> Result<Self, String> {
         super::check_cancelled(cancelled)?;
-        let executable = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-        let digest = manifest_digest(MANIFEST, executable)?;
-        let binary_path = app.path().resource_dir().map_err(|error| format!("Не найден каталог ресурсов: {error}"))?
-            .join("ffmpeg").join(executable);
+        let (binary_path, digest) = crate::bundled_ffmpeg::packaged(app)?;
         let binary = ffmpeg::FfmpegBinary { path: &binary_path, sha256: digest };
         let parent = app.path().app_cache_dir().map_err(|error| format!("Не найден каталог временных данных: {error}"))?;
         fs::create_dir_all(&parent).map_err(|error| format!("Не удалось создать каталог временных данных: {error}"))?;
@@ -653,15 +629,6 @@ mod tests {
         assert!(require_scratch_space(SCRATCH_RESERVE_BYTES + 15, 4).is_err());
     }
 
-
-    #[test]
-    fn manifest_requires_exactly_the_packaged_binary() {
-        let hash = "a".repeat(64);
-        assert_eq!(manifest_digest(&format!("{hash}  ffmpeg\n"), "ffmpeg").unwrap(), [0xaa; 32]);
-        assert!(manifest_digest("", "ffmpeg").is_err());
-        assert!(manifest_digest(&format!("{hash}  ffmpeg.exe\n"), "ffmpeg").is_err());
-        assert!(manifest_digest(&format!("{hash}  ffmpeg\n{hash}  ffmpeg\n"), "ffmpeg").is_err());
-    }
 
     #[test]
     fn overlap_and_uncovered_words_are_not_forced_to_a_speaker() {

@@ -40,6 +40,12 @@ impl MediaImportState {
         self.active.lock().map_or(true, |job| job.is_some())
     }
 
+    pub(crate) fn may_preview(&self, path: &Path) -> bool {
+        let Some(key) = path.to_str() else { return false };
+        let Ok(files) = self.files.lock() else { return false };
+        !files.contains_key(key) || self.retained.lock().is_ok_and(|retained| retained.contains(key))
+    }
+
     fn retain(&self, path: &str) -> Result<bool, String> {
         let files = self.files.lock().map_err(|_| "Не удалось открыть список временных файлов")?;
         if !files.contains_key(path) {
@@ -1120,7 +1126,9 @@ mod tests {
         let key = root.to_string_lossy().to_string();
         state.files.lock().unwrap().insert(key.clone(), dir);
 
+        assert!(!state.may_preview(&root));
         assert!(state.retain(&key).unwrap());
+        assert!(state.may_preview(&root));
         assert!(!state.release(&key).unwrap());
         assert!(root.join("audio.wav").exists());
 

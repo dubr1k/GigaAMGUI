@@ -2,7 +2,11 @@ package dev.dubr1k.gigaam.ui
 
 import android.os.Build
 import android.widget.Toast
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +18,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -66,7 +73,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -81,16 +90,21 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.isSpecified
 import dev.dubr1k.gigaam.R
 import dev.dubr1k.gigaam.notes.NoteAction
 import dev.dubr1k.gigaam.audio.PlaybackUiState
+import dev.dubr1k.gigaam.audio.TranscriptRange
+import dev.dubr1k.gigaam.audio.selectedRange
 import dev.dubr1k.gigaam.audio.UnavailableReason
 import dev.dubr1k.gigaam.core.asr.ActivePosition
 import dev.dubr1k.gigaam.core.asr.Transcript
@@ -478,7 +492,9 @@ internal fun ResultContent(
     onDismissDetails: () -> Unit = {},
     showExport: Boolean = false,
     onDismissExport: () -> Unit = {},
-    playbackState: PlaybackUiState? = null,
+    initialPlayback: PlaybackUiState?,
+    playbackSession: TranscriptPlaybackSession?,
+    videoWindow: VideoWindow,
     onBlockTap: ((ReadingBlock, Int) -> Unit)? = null,
     onTogglePlayPause: (() -> Unit)? = null,
     onSeekTo: ((Long) -> Unit)? = null,
@@ -487,6 +503,10 @@ internal fun ResultContent(
     onReturnToPlayback: (() -> Unit)? = null,
     onRelinkSource: (() -> Unit)? = null,
 ) {
+    val playbackState = playbackSession?.state(transcript) ?: initialPlayback
+    var selectedBlock by remember(transcript, continuous) { mutableIntStateOf(-1) }
+    var selectedText by remember(transcript, continuous) { mutableStateOf(TextRange.Zero) }
+    var selection by remember(transcript, continuous) { mutableStateOf<TranscriptRange?>(null) }
     val speakerColors = speakerColors(transcript)
     val blocks = remember(transcript) { SpeakerAssignment.readingBlocks(transcript.segments) }
     val listState = rememberScalePreservingLazyListState(transcriptScalePercent)
@@ -502,17 +522,17 @@ internal fun ResultContent(
 
     // Ручная прокрутка отключает слежение; кнопка «К воспроизведению» возвращает его.
     val manualScrollCallback = rememberUpdatedState(onManualScroll)
-    var programmaticScroll by remember { mutableStateOf(false) }
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling && !programmaticScroll) {
-                manualScrollCallback.value?.invoke()
-            }
-        }
+    val dragging by listState.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(dragging) {
+        if (dragging) manualScrollCallback.value?.invoke()
     }
 
     val activePos = playbackState?.activePosition
-    val followActive = playbackState?.isFollowing == true && searchQuery == null
+    val followActive = playbackState?.isFollowing == true && searchQuery == null && !videoWindow.expanded
+    val finding = searchQuery != null && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val inlineSearch = finding && !searchQuery.isNullOrBlank() &&
+        LocalConfiguration.current.run { screenWidthDp >= 540 && screenWidthDp > screenHeightDp }
+    var viewportHeight by remember { mutableIntStateOf(0) }
     LaunchedEffect(matches, hit) {
         pending = null
         if (hit != null) {
@@ -530,25 +550,43 @@ internal fun ResultContent(
     }
     LaunchedEffect(activePos?.segmentId, followActive, followNonce, document) {
         if (document != null || !followActive || activePos == null) return@LaunchedEffect
-        val targetBlockIdx = blocks.indexOfFirst { block ->
-            block.parts.any { it.segmentIndex == activePos.segmentId }
-        }
-        if (targetBlockIdx >= 0) {
-            val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == targetBlockIdx }
-            if (!visible || followNonce > 0) {
-                programmaticScroll = true
-                try {
-                    listState.animateScrollToItem(targetBlockIdx)
-                } finally {
-                    programmaticScroll = false
-                }
+        val targetBlockIdx = blocks.binarySearch { block ->
+            when {
+                block.parts.last().segmentIndex < activePos.segmentId -> -1
+                block.parts.first().segmentIndex > activePos.segmentId -> 1
+                else -> 0
             }
+        }
+        if (targetBlockIdx >= 0 && listState.layoutInfo.visibleItemsInfo.none { it.index == targetBlockIdx }) {
+            listState.scrollToItem(targetBlockIdx)
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().then(if (searchQuery != null) Modifier.imePadding() else Modifier)) {
+    TranscriptMedia(
+        modifier = modifier.then(if (searchQuery != null && !videoWindow.expanded) Modifier.imePadding() else Modifier),
+        fileName = fileName,
+        state = playbackState,
+        controller = playbackSession?.controller,
+        window = videoWindow,
+        selection = selection,
+        hideControlsForIme = finding,
+        sidePanel = if (inlineSearch) ({ MatchNavigation(matches) }) else null,
+        transport = {
+            if (playbackState != null) {
+                TranscriptPlaybackBar(
+                    state = playbackState,
+                    onTogglePlayPause = { onTogglePlayPause?.invoke() },
+                    onSeekTo = { onSeekTo?.invoke(it) },
+                    onCycleSpeed = { onCycleSpeed?.invoke() },
+                    onReturnToPlayback = { onReturnToPlayback?.invoke() },
+                    onRelinkSource = onRelinkSource,
+                    compact = videoWindow.expanded,
+                )
+            }
+        },
+    ) {
         HorizontalDivider()
-        if (!searchQuery.isNullOrBlank()) MatchNavigation(matches)
+        if (!inlineSearch && !searchQuery.isNullOrBlank()) MatchNavigation(matches)
         if (hasNotices) {
             Column(
                 modifier = Modifier
@@ -614,6 +652,8 @@ internal fun ResultContent(
                 followNonce = followNonce,
                 onManualScroll = onManualScroll,
                 onTap = if (playbackState?.sourceAvailable == true) onBlockTap else null,
+                expanded = videoWindow.expanded,
+                onSelection = { if (!videoWindow.expanded) selection = it },
             )
         } else {
             LazyColumn(
@@ -621,6 +661,7 @@ internal fun ResultContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .onSizeChanged { viewportHeight = it.height }
                     .testTag(TRANSCRIPT_LIST_TAG),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -635,26 +676,33 @@ internal fun ResultContent(
                         blockIndex = index,
                         speakerColor = block.speaker?.let { speakerColors[it] },
                         transcriptScalePercent = transcriptScalePercent,
-                        activePosition = activePos,
+                        activePosition = activePos?.takeIf {
+                            it.segmentId in block.parts.first().segmentIndex..block.parts.last().segmentIndex
+                        },
+                        follow = followActive,
+                        followNonce = followNonce,
+                        viewportHeight = viewportHeight,
+                        selection = if (selectedBlock == index) selectedText else TextRange.Zero,
+                        onSelect = { range ->
+                            if (!videoWindow.expanded && (!range.collapsed || selectedBlock == index || selectedText.collapsed)) {
+                                selectedBlock = index
+                                selectedText = range
+                                selection = block.selectedRange(range.start, range.end)
+                                if (!range.collapsed) onManualScroll?.invoke()
+                            }
+                        },
                         onTapUtf16 = if (playbackState?.sourceAvailable == true && onBlockTap != null) {
-                            { offset -> onBlockTap(block, offset) }
+                            { offset ->
+                                selectedText = TextRange.Zero
+                                selection = null
+                                onBlockTap(block, offset)
+                            }
                         } else {
                             null
                         },
                     )
                 }
             }
-        }
-
-        if (playbackState != null) {
-            TranscriptPlaybackBar(
-                state = playbackState,
-                onTogglePlayPause = { onTogglePlayPause?.invoke() },
-                onSeekTo = { onSeekTo?.invoke(it) },
-                onCycleSpeed = { onCycleSpeed?.invoke() },
-                onReturnToPlayback = { onReturnToPlayback?.invoke() },
-                onRelinkSource = onRelinkSource,
-            )
         }
     }
 
@@ -814,6 +862,11 @@ internal fun ReadingBlockRow(
     speakerColor: Color?,
     transcriptScalePercent: Int = AppearanceStore.DEFAULT_TRANSCRIPT_SCALE_PERCENT,
     activePosition: ActivePosition? = null,
+    follow: Boolean,
+    followNonce: Int,
+    viewportHeight: Int,
+    selection: TextRange,
+    onSelect: (TextRange) -> Unit,
     onTapUtf16: ((Int) -> Unit)? = null,
 ) {
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
@@ -896,30 +949,54 @@ internal fun ReadingBlockRow(
                 onRevealed()
             }
         }
-        val tapHandler = rememberUpdatedState(onTapUtf16)
-        val tapModifier = if (onTapUtf16 != null) {
-            Modifier.pointerInput(block) {
-                detectTapGestures(
-                    onTap = { position ->
-                        val layout = layoutResult ?: return@detectTapGestures
-                        val offset = layout.getOffsetForPosition(position)
-                        tapHandler.value?.invoke(offset)
-                    },
-                )
+        val textStyle = MaterialTheme.typography.bodyLarge.scaledBy(transcriptScalePercent)
+        val textModifier = Modifier.fillMaxWidth().testTag("transcript-block-$blockIndex")
+            .then(if (reveal != null) Modifier.bringIntoViewRequester(reveal) else Modifier)
+        if (onTapUtf16 == null) {
+            SelectionContainer {
+                Text(styledText, style = textStyle, onTextLayout = { layoutResult = it }, modifier = textModifier)
             }
         } else {
-            Modifier
-        }
-        SelectionContainer {
-            Text(
-                text = styledText,
-                style = MaterialTheme.typography.bodyLarge.scaledBy(transcriptScalePercent),
+            val followLine = remember { BringIntoViewRequester() }
+            if (follow && activePosition != null) {
+                LaunchedEffect(activePosition, followNonce, layoutResult?.size, viewportHeight) {
+                    val layout = layoutResult ?: return@LaunchedEffect
+                    val part = block.parts.firstOrNull { it.segmentIndex == activePosition.segmentId } ?: return@LaunchedEffect
+                    val word = activePosition.wordIndex?.let { part.words.getOrNull(it) }
+                    followLine.bringIntoView(layout.getBoundingBox(word?.fromUtf16 ?: part.textOffsetUtf16))
+                }
+            } else if (!follow && !selection.collapsed) {
+                LaunchedEffect(viewportHeight, layoutResult?.size) {
+                    val layout = layoutResult ?: return@LaunchedEffect
+                    followLine.bringIntoView(layout.getBoundingBox(selection.min))
+                }
+            }
+            val tap by rememberUpdatedState(onTapUtf16)
+            val selecting by rememberUpdatedState(!selection.collapsed)
+            BasicTextField(
+                value = TextFieldValue(styledText, selection),
+                onValueChange = { onSelect(it.selection) },
+                readOnly = true,
+                textStyle = textStyle.copy(color = colors.onSurface),
                 onTextLayout = { layoutResult = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("transcript-block-$blockIndex")
-                    .then(if (reveal != null) Modifier.bringIntoViewRequester(reveal) else Modifier)
-                    .then(tapModifier),
+                modifier = textModifier.bringIntoViewRequester(followLine).pointerInput(block) {
+                    // Наблюдаем ввод, не забирая события у маркеров системного выделения и прокрутки.
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        if (selecting) return@awaitEachGesture
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.singleOrNull() ?: break
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                                change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) break
+                            if (!change.pressed) {
+                                val layout = layoutResult ?: break
+                                tap(layout.getOffsetForPosition(change.position))
+                                break
+                            }
+                        }
+                    }
+                },
             )
         }
     }
@@ -933,6 +1010,7 @@ internal fun TranscriptPlaybackBar(
     onCycleSpeed: () -> Unit,
     onReturnToPlayback: () -> Unit,
     onRelinkSource: (() -> Unit)?,
+    compact: Boolean = false,
 ) {
     Surface(
         tonalElevation = 3.dp,
@@ -943,7 +1021,7 @@ internal fun TranscriptPlaybackBar(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (!state.sourceAvailable) {
@@ -958,7 +1036,7 @@ internal fun TranscriptPlaybackBar(
                         R.string.playback_source_unavailable
                     }
                     Text(
-                        text = stringResource(reasonRes),
+                        text = state.errorMessage ?: stringResource(reasonRes),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
@@ -977,6 +1055,8 @@ internal fun TranscriptPlaybackBar(
             } else {
                 val duration = state.durationMs.coerceAtLeast(1L)
                 var dragging by remember { mutableStateOf(false) }
+                var beganDetached by remember { mutableStateOf(false) }
+                val showReturn = !compact && (if (dragging) beganDetached else !state.isFollowing)
                 var dragValue by remember { mutableFloatStateOf(state.positionMs.toFloat()) }
                 val sliderValue = if (dragging) dragValue else state.positionMs.toFloat().coerceIn(0f, duration.toFloat())
 
@@ -993,24 +1073,28 @@ internal fun TranscriptPlaybackBar(
                             ),
                         )
                     }
+                    val second = sliderValue.toLong() / 1000L
                     Text(
-                        text = "${formatTime(sliderValue / 1000.0)} / ${formatTime(duration / 1000.0)}",
+                        text = remember(second, duration) {
+                            "${formatTime(second.toDouble())} / ${formatTime(duration / 1000.0)}"
+                        },
                         style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.widthIn(max = if (showReturn) 66.dp else 96.dp),
+                        autoSize = TextAutoSize.StepBased(7.sp, 12.sp),
                         maxLines = 1,
-                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Slider(
                         value = sliderValue,
                         onValueChange = {
+                            if (!dragging) beganDetached = !state.isFollowing
                             dragging = true
                             dragValue = it
+                            onSeekTo(it.toLong())
                         },
-                        onValueChangeFinished = {
-                            dragging = false
-                            onSeekTo(dragValue.toLong())
-                        },
+                        onValueChangeFinished = { dragging = false },
                         valueRange = 0f..duration.toFloat(),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).testTag("playback-seek"),
                     )
                     val speedLabel = if (state.speed % 1f == 0f) {
                         "${state.speed.toInt()}x"
@@ -1019,21 +1103,25 @@ internal fun TranscriptPlaybackBar(
                     }
                     TextButton(
                         onClick = onCycleSpeed,
-                        modifier = Modifier.semantics {
-                            contentDescription = "$speedLabel"
-                        },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.widthIn(max = 60.dp).semantics { contentDescription = speedLabel },
                     ) {
-                        Text(speedLabel, maxLines = 1, softWrap = false)
+                        Text(speedLabel, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 14.sp))
+                    }
+                    if (showReturn) {
+                        IconButton(onClick = onReturnToPlayback, modifier = Modifier.testTag(PLAYBACK_RETURN_TAG)) {
+                            Icon(AppIcons.FollowPlayback, stringResource(R.string.playback_return))
+                        }
                     }
                 }
 
-                if (!state.isFollowing || !state.hasWordTimestamps || state.errorMessage != null) {
+                if (!compact && (!state.hasWordTimestamps || state.errorMessage != null || state.videoUnsupported)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (!state.hasWordTimestamps) {
+                        if (!state.hasWordTimestamps && !state.videoUnsupported && state.errorMessage == null) {
                             Text(
                                 text = stringResource(R.string.playback_by_segments),
                                 style = MaterialTheme.typography.labelSmall,
@@ -1041,25 +1129,16 @@ internal fun TranscriptPlaybackBar(
                                 modifier = Modifier.testTag(PLAYBACK_MODE_BADGE_TAG),
                             )
                         }
-                        if (state.errorMessage != null) {
+                        if (state.errorMessage != null || state.videoUnsupported) {
                             Text(
-                                text = state.errorMessage,
+                                text = state.errorMessage ?: stringResource(R.string.video_unsupported),
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                maxLines = 1,
+                                color = if (state.errorMessage != null) MaterialTheme.colorScheme.error
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
                             )
-                        } else {
-                            Spacer(Modifier.weight(1f))
-                        }
-                        if (!state.isFollowing) {
-                            TextButton(
-                                onClick = onReturnToPlayback,
-                                modifier = Modifier.testTag(PLAYBACK_RETURN_TAG),
-                            ) {
-                                Text(stringResource(R.string.playback_return), maxLines = 1)
-                            }
                         }
                     }
                 }

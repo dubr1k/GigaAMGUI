@@ -81,6 +81,11 @@ class WebTaskStore:
         """Запись для клиента: без result_files — там абсолютные пути сервера."""
         task_copy = dict(task)
         task_copy.pop('result_files', None)
+        diagnostics = task.get('asr_diagnostics')
+        if diagnostics:
+            task_copy['asr_diagnostics'] = {
+                key: value for key, value in diagnostics.items() if key not in ('cache_root', 'repo')
+            }
         return task_copy
 
     def result_dir(self, task_id: str) -> Path:

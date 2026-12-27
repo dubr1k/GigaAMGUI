@@ -74,6 +74,34 @@ class GigaAmAppTest {
         }
     }
 
+    @Test
+    @Config(qualifiers = "ru-rRU-w411dp-h891dp")
+    fun numberNoteAndProcessSavedText() {
+        setState(TranscriptionState.Empty)
+        compose.onNodeWithTag("notes-open").performClick()
+        compose.onNodeWithTag("notes-new").performClick()
+        val body = compose.onNodeWithTag("note-body")
+        val menu = compose.onNodeWithContentDescription(context.getString(R.string.note_more))
+        body.performTextReplacement("Один\n\nДва")
+        val expected = "[1] Один\n\n[2] Два"
+        repeat(2) {
+            menu.performClick()
+            compose.onNodeWithText("Нумерация абзацев").assertIsDisplayed().performClick()
+            body.assert(hasText(expected))
+        }
+        menu.performClick()
+        compose.onNodeWithText(context.getString(R.string.action_copy_short)).performClick()
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)
+        assertEquals(expected, clipboard.primaryClip!!.getItemAt(0).text.toString())
+        compose.onNodeWithTag("notes-back").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("note-body").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText(expected).performClick()
+        body.assert(hasText(expected))
+        compose.onNodeWithText(context.getString(R.string.note_process)).performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("note-body").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText(expected).assertIsDisplayed()
+    }
+
     @Test fun createAndReopenLocalNote() {
         setState(TranscriptionState.Empty)
         compose.onNodeWithTag("notes-open").performClick()

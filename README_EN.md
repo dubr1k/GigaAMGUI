@@ -13,7 +13,7 @@
 
 [🇷🇺 Русская версия](README.md) · **🇺🇸 English**
 
-**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 3.3.3 and Android 3.8.3](docs/RELEASE_NOTES_3.3.3.md#english)
+**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.0 and Android 3.8.4](docs/RELEASE_NOTES_4.0.0.md#english)
 
 GigaAMGUI turns a recording of an interview, meeting or lecture into text. Open
 an audio or video file, enable speaker separation and get a transcript with
@@ -130,9 +130,9 @@ Dark mode: [LLM](assets/screenshots/liquid-llm-dark.png) · [LLM settings](asset
 ## Android
 
 [GigaAM GUI](android/README.md) recognizes speech right on the device. The
-Android version is numbered separately from the desktop release: **3.8.3**
-(`dev.dubr1k.gigaam`, Android 9 or newer) corresponds to desktop release 3.3.3.
-For most phones use `GigaAM-3.8.3-arm64-v8a.apk`; the separate `armeabi-v7a`,
+Android version is numbered separately from the desktop release: **3.8.4**
+(`dev.dubr1k.gigaam`, Android 9 or newer) corresponds to desktop release 4.0.0.
+For most phones use `GigaAM-3.8.4-arm64-v8a.apk`; the separate `armeabi-v7a`,
 `x86_64`, `x86` and universal APKs are listed in
 [how to choose an APK and keep your data](android/RELEASE.md).
 
@@ -167,6 +167,30 @@ at the beginning of the segment. No subtitle export or timestamped TXT is
 needed for this. A plain TXT file alone contains no timing marks and does not
 replace the original recording.
 
+**Video and audio.** In Liquid for Mac, PyQt, Rust Liquid, Android and the web
+app, choose **Audio only** to give the transcript more space. Choose **Video**
+to see the current slide or screen recording. Switching does not restart or
+resume playback, change the speed or discard your selection or edits. The
+player remembers the last mode for videos and hides the switch for audio files.
+
+**Find and save a clip.** Seek in the recording to find the corresponding
+line in the transcript. Select a few words and play the selection. Playback
+stops at the end of the selection. Use **MP4** to save the excerpt with sound
+under a new name. If the transcript has segment timestamps only, the clip
+includes the entire segments touched by the selection.
+
+![Liquid on macOS: a selected phrase and its slide](assets/screenshots/liquid-result-video-light.png)
+
+Playback requires access to the original recording and a supported codec.
+An audio-only download from a URL has no picture. MP4 with H.264 video and
+AAC audio works on most devices.
+
+**In a browser**, open a task in **Results**. If the recording is unavailable,
+choose **Open recording** and select the original file. Playback is local.
+**Download MP4** asks for permission to send the **entire file** to the server.
+The server exports up to 10 minutes without transcribing again and deletes
+the temporary files after the transfer.
+
 In the editor a click in the text places the cursor but does not start
 playback. To listen to a spot, put the cursor on a word and start playback from
 the cursor. Pause leaves the text open. If an edited word has no reliable
@@ -175,9 +199,10 @@ timing, playback starts at the beginning of the segment.
 | Where you edit text | How to hear the phrase | Where edits go |
 |---|---|---|
 | GigaAM Liquid on macOS | In **Result** click the pencil. **⌘↩** plays from the cursor, **⇧⌘↩** pauses or resumes. | **⌘S** saves a separate TXT. |
-| PyQt | **F5** plays from the cursor, **F6** pauses. | A separate TXT. |
+| PyQt | After **Back to processing**, click **Result** on the **Processing** tab. In the editor, **F5** plays from the cursor, **F6** pauses. | A separate TXT. |
 | Rust Liquid | Put the cursor on a word in the editor and start playback. | A separate TXT. |
 | Android | Tap the pencil, touch a word and choose **From cursor**. | **Save** updates the journal entry. |
+| Web | Click a word in reading mode. Use the pencil to edit. | **TXT** downloads a copy. Save it before closing the tab. |
 
 For a temporary URL import in Rust Liquid, enable **Keep audio until the result
 is closed** before processing to listen afterwards. By default, the app removes
@@ -363,8 +388,9 @@ install is needed.
 What the app has:
 
 - **Processing** — drop files or paste a media link; output formats,
-  diarization, speaker count and subtitle settings are on the same page. The
-  finished text and files are on the **Result** page.
+  diarization, speaker count and subtitle settings are on the same page.
+- **Result** — open it from the sidebar or next to the processing log.
+  Select a file and click a word in the transcript to hear the corresponding audio.
 - **Live** — microphone and/or system audio (ScreenCaptureKit), track
   recording, transcription as you record, questions to the assistant about the
   current recording.

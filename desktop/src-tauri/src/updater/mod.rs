@@ -88,6 +88,7 @@ fn install_idle(
         || app.state::<crate::live::LiveState>().busy()
         || app.state::<crate::llm::LlmState>().busy()
         || app.state::<crate::media_import::MediaImportState>().busy()
+        || app.state::<crate::result_video::VideoState>().exporting()
     {
         Err(BUSY.into())
     } else {

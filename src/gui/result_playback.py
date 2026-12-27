@@ -15,11 +15,12 @@ import threading
 from collections import Counter
 from collections.abc import Mapping
 
-from PyQt6.QtCore import QEvent, QObject, pyqtSignal
+from PyQt6.QtCore import QObject, pyqtSignal
 
 from ..core.playback_timeline import PlaybackTimeline
 from ..live.recorder import resolve_recording_position
 from ..utils.audio_converter import AudioConverter
+from ..utils.video_clip import export_video_clip
 
 PLAYER_STATUS_TEXTS: dict[str, tuple[str, str]] = {
     "unavailable_build": (
@@ -31,8 +32,16 @@ PLAYER_STATUS_TEXTS: dict[str, tuple[str, str]] = {
         "Playback decoder is unavailable.",
     ),
     "missing_source": (
-        "Исходный аудиофайл недоступен — воспроизведение отключено.",
-        "Source audio file is unavailable — playback is disabled.",
+        "Исходный файл недоступен — воспроизведение отключено.",
+        "The source file is unavailable — playback is disabled.",
+    ),
+    "video_unavailable": (
+        "Не удалось показать видео. Доступен только звук.",
+        "Video is unavailable. You can still play the audio.",
+    ),
+    "no_audio_track": (
+        "В файле нет доступной звуковой дорожки.",
+        "The file has no playable audio track.",
     ),
     "no_audio_recorded": (
         "Звук не сохранялся.",
@@ -43,8 +52,8 @@ PLAYER_STATUS_TEXTS: dict[str, tuple[str, str]] = {
         "Format is not supported by the player — preparing temporary WAV…",
     ),
     "decode_failed": (
-        "Не удалось воспроизвести аудиофайл.",
-        "Could not play the audio file.",
+        "Не удалось воспроизвести файл.",
+        "Could not play the file.",
     ),
     "missing_interval": (
         "Для этой реплики нет записи нужной дорожки.",
@@ -290,27 +299,27 @@ def is_invalid_media_status(status: object) -> bool:
 
 
 class ResultMediaBridge(QObject):
-    """Мост для фоновой конвертации WAV и очистки ресурсов при закрытии окна."""
+    """Фоновые операции с медиа; интерфейс обновляет только поток Qt."""
 
     fallback_ready = pyqtSignal(int, object, object, object)  # gen, wav_path, temp_dir, error
+    clip_exported = pyqtSignal(object, str)
 
-    def __init__(self, owner) -> None:
-        super().__init__(owner)
-        self._owner = owner
-        owner.installEventFilter(self)
+    def start_clip_export(self, source, dest, start, end, cancel_event: threading.Event) -> None:
+        def _worker() -> None:
+            saved = None
+            error = ""
+            try:
+                saved = export_video_clip(source, dest, start, end, cancel_check=cancel_event.is_set)
+            except (ValueError, OSError, RuntimeError) as exc:
+                error = str(exc)
+            try:
+                self.clip_exported.emit(saved, error)
+            except RuntimeError:
+                # После подтверждения выхода окно могло уже закрыться.
+                return
 
-    def eventFilter(self, watched, event) -> bool:  # noqa: N802 — Qt API
-        if watched is self._owner:
-            event_type = event.type()
-            if event_type == QEvent.Type.Close:
-                busy = self._owner._busy_items() if hasattr(self._owner, "_busy_items") else []
-                if not busy and not getattr(self._owner, "_close_pending", False):
-                    self._owner._cleanup_result_playback()
-                else:
-                    self._owner._stop_result_player_only()
-            elif event_type == QEvent.Type.Hide and getattr(self._owner, "_close_confirmed", False):
-                self._owner._cleanup_result_playback()
-        return super().eventFilter(watched, event)
+        # При выходе дождёмся остановки ffmpeg и удаления временного файла.
+        threading.Thread(target=_worker, name="result-mp4-export", daemon=False).start()
 
     def start_wav_fallback(
         self,

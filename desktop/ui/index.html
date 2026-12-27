@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#f6f8fb" />
     <title>GigaAM GUI</title>
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./result-media.css" />
     <link rel="stylesheet" href="./history.css" />
     <link rel="stylesheet" href="./api-docs.css" />
   </head>
@@ -118,7 +119,7 @@
                 <article class="card selected-files-card">
                   <div class="card-title-row"><h2>Выбранные файлы</h2><button class="text-button" id="clear-files" type="button" disabled>Очистить</button></div>
                   <div id="selected-files" class="empty-state compact"><span class="empty-icon" aria-hidden="true">◌</span><strong>Файлы пока не выбраны</strong><p>Выберите аудио или видео, чтобы добавить их в очередь.</p></div>
-                  <label class="switch-row" id="keep-imported-audio-row" hidden><input id="keep-imported-audio" type="checkbox" /><span class="switch" aria-hidden="true"></span><span>Оставить звук до закрытия результата</span></label>
+                  <label class="switch-row" id="keep-imported-audio-row" hidden><input id="keep-imported-audio" type="checkbox" /><span class="switch" aria-hidden="true"></span><span>Оставить исходник до закрытия результата</span></label>
                 </article>
                 <article class="card output-card">
                   <h2>Форматы вывода</h2>
@@ -203,12 +204,45 @@
                 <button class="button button-compact" type="button" id="result-find-next">↓</button>
                 <button class="button button-compact" type="button" id="result-find-close">×</button>
               </div>
-              <div id="result-files" class="result-files" hidden>
-                <label class="field field-inline" for="result-file-select"><span>Файл</span>
-                  <select id="result-file-select" aria-label="Файл результата"></select>
-                </label>
+              <div class="result-source-row">
+                <div id="result-files" class="result-files" hidden>
+                  <label class="field field-inline" for="result-file-select"><span>Файл</span>
+                    <select id="result-file-select" aria-label="Файл результата"></select>
+                  </label>
+                </div>
+                <div id="result-feedback" role="status" aria-live="polite"></div>
               </div>
-              <div id="result-content" class="empty-state result-empty transcript-scroll"><span class="empty-icon" aria-hidden="true">▤</span><strong>Нет готового результата</strong><p>После завершения обработки здесь появится транскрипция.</p><button class="button" type="button" data-page-target="processing">Перейти к обработке</button></div>
+              <div id="result-media-toolbar" hidden>
+                <div id="result-video-tools" hidden>
+                  <div class="segmented" id="result-video-modes" role="group">
+                    <button id="result-mode-video" type="button" aria-pressed="true">Видео</button>
+                    <button id="result-mode-audio" type="button" aria-pressed="false">Только аудио</button>
+                  </div>
+                  <select id="result-video-speed" aria-label="Скорость">
+                    <option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×</option>
+                    <option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option>
+                  </select>
+                  <label class="video-volume">
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a5 5 0 0 1 0 6M19 6a9 9 0 0 1 0 12"/></svg>
+                    <input type="range" id="result-video-volume" min="0" max="1" step="0.01" value="1" aria-label="Громкость" />
+                  </label>
+                  <div class="video-views">
+                    <button class="icon-button" id="result-video-pip" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1"/></svg></button>
+                    <button class="icon-button" id="result-video-fullscreen" type="button" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+                  </div>
+                </div>
+                <div class="clip-actions">
+                  <span id="result-selection-time"></span>
+                  <button class="button button-compact" id="result-play-selection" type="button" disabled>Проиграть выделение</button>
+                  <button class="button button-compact" id="result-save-mp4" type="button" disabled>Сохранить MP4</button>
+                </div>
+              </div>
+              <p id="result-video-note" role="status" hidden></p>
+              <div id="result-workspace" class="result-workspace">
+                <div id="result-video-screen" hidden></div>
+                <button id="result-video-grip" type="button" role="separator" aria-controls="result-video-screen" aria-valuenow="43" aria-valuemin="25" aria-valuemax="65" hidden></button>
+                <div id="result-content" class="empty-state result-empty transcript-scroll"><span class="empty-icon" aria-hidden="true">▤</span><strong>Нет готового результата</strong><p>После завершения обработки здесь появится транскрипция.</p><button class="button" type="button" data-page-target="processing">Перейти к обработке</button></div>
+              </div>
               <div id="playback-bar" class="playback-bar" data-playback-bar="result" data-state="stopped" hidden>
                 <button class="button button-compact" id="playback-toggle" type="button" data-playback-action="toggle" aria-label="Воспроизвести" title="Воспроизвести">▶</button>
                 <button class="button button-compact" id="playback-stop" type="button" data-playback-action="stop" aria-label="Остановить воспроизведение" title="Остановить воспроизведение">■</button>

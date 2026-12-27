@@ -131,10 +131,10 @@ class TuiWorker:
         self._timeline_lock = threading.Lock()
         self._batch_timelines_by_index: dict[int, tuple[str, Any]] = {}
         self._batch_timelines_by_id: dict[str, tuple[int, str, Any]] = {}
-        # Временный WAV для контейнеров, которые не открывает плеер клиента.
+        # Старые клиенты ожидают только WAV, Liquid может также принять MP4.
         self._playback_audio_lock = threading.Lock()
         self._playback_temp_dir: str | None = None
-        self._playback_audio_cache: dict[str, str] = {}
+        self._playback_audio_cache: dict[tuple[str, bool], str] = {}
         # Команда, которую handle() сейчас обрабатывает в этом потоке. Её `error`
         # получает поле `command` (её `type`): поздний ответ на `cancel` («Nothing
         # is being processed») клиент иначе принимал за отказ следующего `start`.
@@ -402,7 +402,7 @@ class TuiWorker:
         self._emit_timeline_chunks(found[0], found[1])
 
     def _prepare_playback_audio(self, command: dict[str, Any]) -> None:
-        """Подготовить временный WAV для неподдерживаемого плеером контейнера без повторного ASR."""
+        """Подготовить WAV либо, по просьбе клиента, MP4 без повторного ASR."""
         raw_path = command.get("path")
         if not isinstance(raw_path, str) or not raw_path.strip():
             self.emit("error", message="Audio path is required")
@@ -412,8 +412,10 @@ class TuiWorker:
             self.emit("error", message=f"Audio file does not exist: {raw_path}")
             return
 
+        prefer_video = command.get("prefer_video") is True
+        cache_key = (resolved_path, prefer_video)
         with self._playback_audio_lock:
-            cached = self._playback_audio_cache.get(resolved_path)
+            cached = self._playback_audio_cache.get(cache_key)
             if cached and os.path.isfile(cached):
                 self.emit("playback_audio_ready", source_path=raw_path, playable_path=cached)
                 return
@@ -421,16 +423,22 @@ class TuiWorker:
                 self._playback_temp_dir = tempfile.mkdtemp(prefix="gigaam_playback_")
             temp_dir = self._playback_temp_dir
 
-        from src.utils.audio_converter import AudioConverter
+        playable_path = None
+        if prefer_video:
+            from src.utils.video_clip import remux_playback_video
 
-        converter = AudioConverter(logger=self._log)
-        playable_path = converter.convert_to_wav(resolved_path, temp_dir)
-        if not playable_path or not os.path.isfile(playable_path):
-            self.emit("error", message=converter.last_error or f"Failed to prepare playback audio: {raw_path}")
-            return
+            playable_path = remux_playback_video(resolved_path, temp_dir)
+        if not playable_path:
+            from src.utils.audio_converter import AudioConverter
+
+            converter = AudioConverter(logger=self._log)
+            playable_path = converter.convert_to_wav(resolved_path, temp_dir)
+            if not playable_path or not os.path.isfile(playable_path):
+                self.emit("error", message=converter.last_error or f"Failed to prepare playback audio: {raw_path}")
+                return
         with self._playback_audio_lock:
             if self._playback_temp_dir == temp_dir:
-                self._playback_audio_cache[resolved_path] = playable_path
+                self._playback_audio_cache[cache_key] = playable_path
         self.emit("playback_audio_ready", source_path=raw_path, playable_path=playable_path)
 
     def _busy(self) -> bool:

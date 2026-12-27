@@ -609,6 +609,51 @@ public struct TranscriptDocumentLayout: Equatable, Sendable {
         return nil
     }
 
+    /// Select whole intersecting words, or whole utterances without word marks.
+    /// The rendered header and separators have no time of their own.
+    public func playbackRange(for selection: NSRange) -> Range<Int>? {
+        guard selection.location != NSNotFound, selection.location >= 0,
+              selection.length > 0, selection.length <= Int.max - selection.location else { return nil }
+        var lo = 0
+        var hi = spans.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if NSMaxRange(spans[mid].textRange) <= selection.location { lo = mid + 1 }
+            else { hi = mid }
+        }
+        var start = Int.max
+        var end = 0
+        for span in spans.dropFirst(lo) {
+            if span.textRange.location >= NSMaxRange(selection) { break }
+            guard let segment = timeline.segment(id: span.segmentId) else { continue }
+            let overlap = NSIntersectionRange(selection, span.textRange)
+            let from = overlap.location - span.textRange.location
+            let to = from + overlap.length
+            let body = segment.text as NSString
+            func hasSpeech(_ a: Int, _ b: Int) -> Bool {
+                a < b && body.rangeOfCharacter(from: .alphanumerics, options: [],
+                                               range: NSRange(location: a, length: b - a)).location != NSNotFound
+            }
+            guard hasSpeech(from, to) else { continue }
+            // Word alignment may skip an unrecognised word in the middle.
+            // Expand to the utterance only if the selection includes that gap.
+            var covered = from
+            for word in segment.words {
+                if word.fromUtf16 >= to { break }
+                if word.toUtf16 <= from { continue }
+                if hasSpeech(covered, word.fromUtf16) { break }
+                covered = word.toUtf16
+                start = min(start, word.startMs)
+                end = max(end, word.endMs)
+            }
+            if hasSpeech(covered, to), segment.endMs > segment.startMs {
+                start = min(start, segment.startMs)
+                end = max(end, segment.endMs)
+            }
+        }
+        return start < end ? start..<end : nil
+    }
+
     /// Returns the UTF-16 range to highlight in `NSTextView` for an active playback position.
     public func highlightRange(for active: PlaybackActive) -> NSRange? {
         guard let span = spanBySegmentId[active.segmentId],

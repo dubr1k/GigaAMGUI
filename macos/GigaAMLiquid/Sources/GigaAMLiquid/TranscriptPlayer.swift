@@ -57,8 +57,8 @@ extension TranscriptPlaybackControlling {
 }
 
 /// Short-lived worker round-trip that sends `prepare_playback_audio` to convert
-/// containers unsupported by AVPlayer (e.g. MKV/OGG/Opus) into a temporary WAV
-/// without re-running ASR. Before closing the worker, the resulting WAV is
+/// unsupported containers to a playable MP4 or WAV without re-running ASR.
+/// Before closing the worker, the resulting file is
 /// hard-linked (or copied) into a Liquid-owned temporary directory so the file
 /// survives worker shutdown and is cleaned up when the player detaches.
 final class PlaybackAudioPrepJob {
@@ -68,6 +68,7 @@ final class PlaybackAudioPrepJob {
     }
 
     private let sourceURL: URL
+    private let preferVideo: Bool
     private let resolveRuntime: PythonRuntime.Provider
     private let onComplete: (Outcome) -> Void
     private let queue = DispatchQueue(label: "GigaAMLiquid.playback-audio", qos: .userInitiated)
@@ -77,9 +78,11 @@ final class PlaybackAudioPrepJob {
     var onLog: ((String) -> Void)?
 
     init(sourceURL: URL,
+         preferVideo: Bool = false,
          runtime: @escaping PythonRuntime.Provider = PythonRuntime.resolveDefault,
          onComplete: @escaping (Outcome) -> Void) {
         self.sourceURL = sourceURL.standardizedFileURL
+        self.preferVideo = preferVideo
         self.resolveRuntime = runtime
         self.onComplete = onComplete
     }
@@ -119,7 +122,7 @@ final class PlaybackAudioPrepJob {
             }
         )
         self.worker = worker
-        try worker.send(["type": "prepare_playback_audio", "path": sourceURL.path])
+        try worker.send(["type": "prepare_playback_audio", "path": sourceURL.path, "prefer_video": preferVideo])
     }
 
     private func consume(_ line: Data) {
@@ -147,7 +150,7 @@ final class PlaybackAudioPrepJob {
         }
     }
 
-    /// Hard-links (or copies across volumes) the worker's temporary WAV before the
+    /// Hard-links (or copies across volumes) the worker's temporary media before the
     /// worker exits and deletes its own temp folder.
     private static func claimPreparedFile(atPath path: String) throws -> (URL, URL) {
         let source = URL(fileURLWithPath: path).standardizedFileURL
@@ -203,6 +206,13 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
+    private var videoObservation: NSKeyValueObservation?
+    private var selectionEndMs: Int?
+    var volume: Float = 1 {
+        didSet { player?.volume = volume }
+    }
+    private(set) var hasVideo = false
+    var onVideoChange: ((AVPlayer?) -> Void)?
     private var endObserver: NSObjectProtocol?
     private var failObserver: NSObjectProtocol?
     private var fallbackJob: PlaybackAudioPrepJob?
@@ -212,7 +222,8 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
     private var seekToken: UInt64 = 0
     private var pendingSeekMs: Int?
     private var pendingPlayAfterLoad = false
-    private var attemptedFallback = false
+    private enum PlaybackSource { case original, remuxed, audioOnly }
+    private var playbackSource = PlaybackSource.original
     private var activeManifest: LiveRecordingManifest?
     private var activeTrackName: String?
     private var activePartPath: String?
@@ -255,7 +266,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         sourceURL = standardized
         durationMs = max(0, fallbackDurationMs)
         positionMs = 0
-        attemptedFallback = false
+        playbackSource = .original
 
         guard standardized.isFileURL,
               FileManager.default.isReadableFile(atPath: standardized.path) else {
@@ -292,7 +303,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         sourceURL = firstURL
         durationMs = totalMs
         positionMs = 0
-        attemptedFallback = false
+        playbackSource = .original
         let token = loadToken
         attachAVPlayer(to: firstURL, token: token)
         onPositionChange?(0, durationMs)
@@ -310,7 +321,39 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         seekAndPlay(ms: ms, preferredTrack: nil)
     }
 
+    /// AVPlayer stops at the actual media boundary, not on the next UI tick.
+    /// A pause keeps the bound; a new click or a manual seek clears it.
+    func playSelection(_ range: Range<Int>, preferredTrack: String? = nil) {
+        guard state == .ready || state == .paused || state == .playing,
+              clampMs(range.lowerBound) < clampMs(range.upperBound) else { return }
+        pause()
+        seekAndPlay(ms: range.lowerBound, preferredTrack: preferredTrack)
+        selectionEndMs = clampMs(range.upperBound)
+        applySelectionEnd()
+    }
+
+    private func applySelectionEnd() {
+        guard let item = player?.currentItem else { return }
+        guard var localMs = selectionEndMs else {
+            if item.forwardPlaybackEndTime.isValid { item.forwardPlaybackEndTime = .invalid }
+            return
+        }
+        if let manifest = activeManifest {
+            guard let last = manifest.resolve(positionMs: localMs - 1, preferredSource: activeTrackName),
+                  last.path == activePartPath, last.track == activeTrackName else { return }
+            localMs = last.offsetMs + 1
+        }
+        item.forwardPlaybackEndTime = CMTime(value: Int64(localMs), timescale: 1000)
+    }
+
+    private func clearSelectionEnd() {
+        guard selectionEndMs != nil else { return }
+        selectionEndMs = nil
+        applySelectionEnd()
+    }
+
     func seekAndPlay(ms: Int, preferredTrack: String?) {
+        clearSelectionEnd()
         if case .failed = state { return }
         if case .noAudio = state { return }
         if let manifest = activeManifest {
@@ -346,6 +389,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
     }
 
     func seek(ms: Int) {
+        clearSelectionEnd()
         if case .failed = state { return }
         seekToken &+= 1
         if case .noAudio = state { return }
@@ -400,7 +444,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         activePartPath = resolved.path
         activePartIndex = resolved.partIndex
         sourceURL = partURL
-        attemptedFallback = false
+        playbackSource = .original
         pendingSeekMs = resolved.offsetMs
         pendingPlayAfterLoad = autoPlay
         attachAVPlayer(to: partURL, token: token)
@@ -436,6 +480,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
     }
 
     func stop() {
+        clearSelectionEnd()
         pendingPlayAfterLoad = false
         seekToken &+= 1
         pendingSeekMs = nil
@@ -457,10 +502,11 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
     }
 
     func detach() {
+        selectionEndMs = nil
         loadToken &+= 1
         pendingSeekMs = nil
         pendingPlayAfterLoad = false
-        attemptedFallback = false
+        playbackSource = .original
         activeManifest = nil
         activeTrackName = nil
         activePartPath = nil
@@ -498,6 +544,15 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         let avPlayer = AVPlayer(playerItem: item)
         avPlayer.actionAtItemEnd = .pause
         player = avPlayer
+        avPlayer.volume = volume
+        applySelectionEnd()
+        state = .loading
+
+        if activeManifest == nil && playbackSource != .audioOnly {
+            videoObservation = item.observe(\.presentationSize, options: [.initial, .new]) { [weak self] item, _ in
+                DispatchQueue.main.async { self?.updateVideoTrack(item) }
+            }
+        }
 
         statusObservation = item.observe(\.status, options: [.initial, .new]) { [weak self] observedItem, _ in
             DispatchQueue.main.async {
@@ -510,7 +565,14 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
             object: item,
             queue: .main
         ) { [weak self] _ in
-            guard let self, self.loadToken == token else { return }
+            guard let self, self.loadToken == token, self.player?.currentItem === item else { return }
+            if let end = self.selectionEndMs, item.forwardPlaybackEndTime.isValid {
+                self.clearSelectionEnd()
+                self.positionMs = end
+                self.state = .paused
+                self.onPositionChange?(end, self.durationMs)
+                return
+            }
             if let manifest = self.activeManifest,
                let trackName = self.activeTrackName,
                let track = manifest.tracks[trackName],
@@ -524,7 +586,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
                     self.activePartIndex = nextIndex
                     self.activePartPath = nextSegment.path
                     self.sourceURL = nextURL
-                    self.attemptedFallback = false
+                    self.playbackSource = .original
                     self.pendingSeekMs = 0
                     self.pendingPlayAfterLoad = true
                     self.attachAVPlayer(to: nextURL, token: nextToken)
@@ -564,12 +626,22 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         isObserverAttached = true
     }
 
+    private func updateVideoTrack(_ item: AVPlayerItem) {
+        guard let player, player.currentItem === item, item.status == .readyToPlay,
+              videoObservation != nil else { return }
+        let visible = item.presentationSize.width > 0 && item.presentationSize.height > 0
+        guard visible != hasVideo else { return }
+        hasVideo = visible
+        onVideoChange?(visible ? player : nil)
+    }
+
     private func handleItemStatus(_ item: AVPlayerItem, token: UInt64) {
         guard loadToken == token, player?.currentItem === item else { return }
         switch item.status {
         case .unknown:
             break
         case .readyToPlay:
+            updateVideoTrack(item)
             let sec = CMTimeGetSeconds(item.duration)
             if sec.isFinite && sec > 0 {
                 let itemDurationMs = Int((sec * 1000.0).rounded())
@@ -614,7 +686,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
 
     private func handlePlaybackFailure(error: Error?, token: UInt64) {
         guard loadToken == token else { return }
-        if !attemptedFallback, let sourceURL {
+        if playbackSource != .audioOnly, let sourceURL {
             requestFallbackAudio(for: sourceURL, token: token)
             return
         }
@@ -625,10 +697,12 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         state = .failed(message)
     }
 
-    /// Requests a playable WAV from the worker when AVPlayer cannot open the container.
+    /// Preserve a compatible video track on the first attempt. If AVPlayer also
+    /// rejects the prepared MP4, only request audio; never retry the same source.
     func requestFallbackAudio(for sourceURL: URL, token: UInt64) {
-        guard loadToken == token, !attemptedFallback else { return }
-        attemptedFallback = true
+        guard loadToken == token, playbackSource != .audioOnly else { return }
+        let preferVideo = activeManifest == nil && playbackSource == .original
+        playbackSource = .audioOnly
         teardownAVPlayer()
         state = .loading
 
@@ -643,6 +717,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
             switch outcome {
             case .ready(let ownedURL, let cleanupDir):
                 self.ownedTempDirs.append(cleanupDir)
+                if preferVideo && ownedURL.pathExtension.lowercased() == "mp4" { self.playbackSource = .remuxed }
                 self.attachAVPlayer(to: ownedURL, token: token)
             case .failed(let message):
                 self.pendingPlayAfterLoad = false
@@ -654,7 +729,7 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
         if let fallbackHandler {
             fallbackJob = fallbackHandler(sourceURL, completion)
         } else {
-            let job = PlaybackAudioPrepJob(sourceURL: sourceURL, runtime: resolveRuntime, onComplete: completion)
+            let job = PlaybackAudioPrepJob(sourceURL: sourceURL, preferVideo: preferVideo, runtime: resolveRuntime, onComplete: completion)
             job.onLog = onLog
             fallbackJob = job
             job.start()
@@ -662,6 +737,12 @@ final class TranscriptPlayer: TranscriptPlaybackControlling {
     }
 
     private func teardownAVPlayer() {
+        videoObservation?.invalidate()
+        videoObservation = nil
+        if hasVideo {
+            hasVideo = false
+            onVideoChange?(nil)
+        }
         if let avPlayer = player {
             avPlayer.pause()
             if let observer = timeObserver {
