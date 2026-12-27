@@ -96,6 +96,10 @@ async function run() {
         if (el.scrollWidth > el.clientWidth + 1) collisions.push(`${el.className} horizontal overflow`);
       }
       const rect = box(content);
+      for (const control of content.querySelectorAll("#result-play-caret, #result-editor")) {
+        const area = box(control);
+        if (area.top < rect.top - 1 || area.bottom > rect.bottom + 1) collisions.push(`${control.id} clipped by transcript`);
+      }
       const bounds = box(video);
       return { collisions, width: innerWidth, height: innerHeight, text: [rect.x, rect.y, rect.width, rect.height],
         video: [bounds.x, bounds.y, bounds.width, bounds.height], stacked: bounds.bottom <= rect.top + 1, side: bounds.right <= rect.left + 1,
@@ -247,6 +251,18 @@ async function run() {
     await button("result-mode-audio").click();
     await button("result-mode-video").click();
     assert.deepEqual(await cursor(), scrolled);
+    if (await button("result-video-fullscreen").isVisible()) {
+      await button("result-video-fullscreen").click();
+      await until(() => document.fullscreenElement && document.querySelector("video").controls);
+      await page.evaluate(() => document.exitFullscreen());
+      await until(() => !document.fullscreenElement && document.activeElement === document.querySelector("#result-editor"));
+      assert.deepEqual(await cursor(), scrolled);
+      console.error("Fullscreen: editor focus, selection and scroll restored");
+    }
+    await page.setViewportSize({ width: 1008, height: 681 });
+    await editor.press("Control+End");
+    await geometry(true);
+    await shot("compact-editor");
     await button("result-edit-toggle").click();
     await button("language-toggle").click();
     await until(() => document.querySelector("#result-mode-audio").textContent === "Audio only");

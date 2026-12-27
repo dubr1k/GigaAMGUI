@@ -455,9 +455,29 @@ export function setupResultMedia({ doc, win, surface, call, showToast, currentFi
     if (playAfterSeek && !video.seeking) video.currentTime = Math.round(video.currentTime * 1000) / 1000;
   });
   on(doc, "fullscreenchange", () => {
-    if (video) video.controls = Boolean(doc.fullscreenElement?.contains(video));
+    if (!video) return;
+    video.controls = Boolean(doc.fullscreenElement?.contains(video));
+    if (doc.fullscreenElement || !session.editorPosition) return;
+    const { editor, top, outer } = session.editorPosition;
+    session.editorPosition = null;
+    if (surface.editor === editor) {
+      editor.focus({ preventScroll: true });
+      editor.scrollTop = top;
+      surface.dom.scroller.scrollTop = outer;
+    }
   });
-  on(full, "click", () => void fullscreenTarget().requestFullscreen().catch(() => showToast?.(texts().display_error)));
+  on(full, "click", async () => {
+    const { editor } = surface;
+    const item = session;
+    if (editor && editor === doc.activeElement) {
+      item.editorPosition = { editor, top: editor.scrollTop, outer: surface.dom.scroller.scrollTop };
+    }
+    try { await fullscreenTarget().requestFullscreen(); }
+    catch {
+      item.editorPosition = null;
+      if (item === session) showToast?.(texts().display_error);
+    }
+  });
   on(pip, "click", async () => {
     try {
       if (doc.pictureInPictureElement === video) await doc.exitPictureInPicture();

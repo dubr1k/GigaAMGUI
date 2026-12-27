@@ -203,6 +203,10 @@ class Player(UI.WebDriver):
             const scroll = q('.main-scroll');
             if (rect(bar).bottom > rect(scroll).bottom + 1 || rect(text).height < 110) errors.push('clipped transport or text');
             if (rect(q('#result-meta-footer')).bottom > rect(scroll).bottom + 1) errors.push('clipped footer');
+            for (const control of text.querySelectorAll('#result-play-caret, #result-editor')) {
+                const b = rect(control);
+                if (b.top < rect(text).top - 1 || b.bottom > rect(text).bottom + 1) errors.push('clipped ' + control.id);
+            }
             const box = rect(q('#result-video-screen'));
             return {errors, viewport:[innerWidth, innerHeight], video:[box.width, box.height], text:[rect(text).width, rect(text).height]};
         })()''')
@@ -367,7 +371,6 @@ class Player(UI.WebDriver):
                    q("#result-language-legend").textContent.includes("Languages detected by TinyASR: RU")''')
         self.layout('compact-en')
         self.click('#language-toggle')
-        self.resize(1440, 900)
         self.click('#result-edit-toggle')
         self.click('#result-editor')
         self.key('X')
@@ -376,6 +379,14 @@ class Player(UI.WebDriver):
         self.click('#result-mode-audio')
         self.click('#result-mode-video')
         require('X' in draft[0] and self.observe(editor) == draft, 'Lost draft/caret')
+        self.layout('compact-editor')
+        if self.state('#result-video-fullscreen', 'displayed'):
+            self.enter_fullscreen()
+            self.leave_fullscreen()
+            self.until('document.activeElement === q("#result-editor") && video.paused')
+            require(self.observe(editor) == draft, 'Fullscreen changed the draft or selection')
+            print('PASS: fullscreen returned to the editor and preserved the caret')
+        self.resize(1440, 900)
         self.click('#result-edit-toggle')
         self.click('#result-mode-audio')
         return draft[0]
@@ -459,6 +470,24 @@ class Player(UI.WebDriver):
             self.click('#playback-stop')
             print('PASS: immediate video/audio/video switch on word seek at', rate)
 
+    def enter_fullscreen(self):
+        self.click('#result-video-fullscreen')
+        self.until('document.fullscreenElement?.contains(video) && video.controls && !video.seeking && video.readyState >= 2')
+        require(self.observe('video.paused'), 'Fullscreen unexpectedly started playback')
+        if not WINDOWS:
+            # A short transcript must not acquire scrollbars above the video
+            # when the fullscreen panel leaves its grid track in WebKitGTK.
+            require(self.observe('text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight'),
+                    'Transcript overflow behind fullscreen video')
+
+    def leave_fullscreen(self):
+        if WINDOWS:
+            from pywinauto import keyboard  # type: ignore[import-not-found]
+            keyboard.send_keys('{ESC}')
+        else:
+            UI.xdotool('key', '--clearmodifiers', 'Escape')
+        self.until('!document.fullscreenElement && !video.controls && text.offsetHeight > 0')
+
     def display_modes(self, media):
         if self.state('#result-video-pip', 'displayed'):
             self.click('#result-video-pip')
@@ -472,19 +501,13 @@ class Player(UI.WebDriver):
         else:
             print('Picture in Picture is not advertised by this engine')
         if self.state('#result-video-fullscreen', 'displayed'):
-            self.click('#result-video-fullscreen')
-            self.until('document.fullscreenElement?.contains(video) && video.controls && !video.seeking && video.readyState >= 2')
-            require(self.observe('video.paused'), 'Fullscreen unexpectedly started playback')
+            self.enter_fullscreen()
             self.shot('fullscreen')
             self.click('#result-video-screen video')
             self.until('!video.paused && video.currentTime > 1.6')
             self.shot('fullscreen-playing')
-            if WINDOWS:
-                from pywinauto import keyboard  # type: ignore[import-not-found]
-                keyboard.send_keys('{ESC}')
-            else:
-                UI.xdotool('key', '--clearmodifiers', 'Escape')
-            self.until('!document.fullscreenElement && !video.controls && !video.paused')
+            self.leave_fullscreen()
+            self.until('!video.paused')
             self.click('#playback-toggle')
             self.until('video.paused && video.currentTime > 1.6')
             first = media.fullscreen_frame(self.out / 'fullscreen.png')

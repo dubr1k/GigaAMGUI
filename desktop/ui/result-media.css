@@ -39,12 +39,17 @@
 #result-content > .transcript-text, #result-content > .result-output-list { flex: 0 0 auto; }
 #result-content .result-output-list:empty { display: none; }
 #result-content .result-editor-wrap { flex: 1 0 auto; min-height: min(100%, 160px); }
+#result-content:has(.result-editor-wrap) { gap: 6px; }
+#result-content .result-editor-wrap + .result-output-list { flex-shrink: 1; min-height: 2.25em; overflow-y: auto; padding-block: 4px; }
 #result-content .result-editor { min-height: 100px; flex-basis: 110px; overflow-y: auto; resize: none; outline-offset: -2px; }
 .result-workspace[data-video="true"] { grid-template-columns: var(--video-share, 43%) 16px minmax(0, 1fr); }
 #result-video-screen { min-width: 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-items: center; border-radius: 14px; background: var(--surface-input); overflow: hidden; }
 #result-video-screen video { display: block; min-width: 0; min-height: 0; width: 100%; height: auto; max-height: 100%; object-fit: contain; background: #101318; border-radius: 12px; cursor: pointer; }
 #result-video-screen:fullscreen, #result-video-screen:fullscreen video,
 #result-video-screen video:fullscreen { width: 100%; height: 100%; border-radius: 0; background: #000; }
+/* In WebKitGTK the fullscreen panel leaves the grid. Otherwise the transcript
+   collapses into the divider track and its native scrollbar paints over video. */
+#result-video-screen:fullscreen ~ * { display: none; }
 #result-video-grip {
   display: grid;
   place-items: center;
@@ -90,9 +95,12 @@
   .result-workspace[data-video="true"] {
     --stacked: 1;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: clamp(110px, var(--video-share, 43%), calc(100% - 150px)) 16px minmax(134px, 1fr);
+    grid-template-rows: clamp(110px, var(--video-share, 43%), calc(100% - var(--reader-space, 150px))) 16px minmax(134px, 1fr);
     min-height: 260px;
   }
+  /* Leave room for the divider, caret toolbar, editor and one output path.
+     Only the text and additional paths should scroll, never the toolbar. */
+  .result-workspace:has(.result-editor-wrap) { --reader-space: 216px; }
   #result-video-grip { cursor: row-resize; }
   #result-video-grip::after { width: 44px; height: 4px; }
   #result-video-screen { justify-items: center; }

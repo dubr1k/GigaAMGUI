@@ -686,9 +686,13 @@ export function setupTranscript({
     activeElement.setAttribute("data-active", "true");
     activeElement.setAttribute("aria-current", "true");
     moveTabStop(surface, activeElement);
-    if (surface.following && (surface.state === "playing" || surface.state === "paused") && !(surface === resultSurface && find?.hasMatches())) {
-      scrollWordIntoView(surface, activeElement);
-    }
+    followActiveWord(surface, activeElement);
+  }
+
+  function followActiveWord(surface, word) {
+    if (!surface.following || (surface.state !== "playing" && surface.state !== "paused")) return;
+    if (surface === resultSurface && (doc.fullscreenElement || find?.hasMatches())) return;
+    scrollWordIntoView(surface, word);
   }
 
   function updateBar(surface) {
@@ -1504,6 +1508,11 @@ export function setupTranscript({
       clean(dom.content, "keydown", (event) => handleWordKeydown(surface, event));
     }
     if (surface === resultSurface && dom.bar) {
+      // The window can resize after fullscreenchange. Reposition a paused
+      // word too, without overriding manual scroll or an active search.
+      const follow = () => followActiveWord(surface, activeWordElement(surface));
+      clean(doc, "fullscreenchange", follow);
+      clean(win, "resize", follow);
       clean(dom.bar, "mousedown", (event) => {
         if (String(event?.target?.tagName || "").toUpperCase() !== "INPUT") event?.preventDefault?.();
       });
