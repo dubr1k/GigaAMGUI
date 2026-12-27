@@ -6,13 +6,17 @@ name: Rust Liquid packaged UI proof
 on:
   push:
     branches: [feat/rust-liquid-windows-linux]
-    paths: [".github/workflows/rust-liquid-ui-proof.yml", ".github/workflows/rust-liquid.yml", ".github/workflows/rust-liquid-int8-proof.yml", ".github/workflows/build.yml", "desktop/**", "packaging/rust-liquid/**", "packaging/tinyasr/**", "licenses/**", "LICENSE", "tests/fixtures/rust_liquid_long_sources.json", "tests/fixtures/rust_liquid_community_smoke.json"]
+    paths: [".github/workflows/rust-liquid-ui-proof.yml", ".github/workflows/rust-liquid.yml", ".github/workflows/rust-liquid-int8-proof.yml", ".github/workflows/build.yml", ".github/actions/rust-liquid-ui/**", "desktop/**", "packaging/rust-liquid/**", "packaging/tinyasr/**", "licenses/**", "LICENSE", "tests/fixtures/rust_liquid_long_sources.json", "tests/fixtures/rust_liquid_community_smoke.json"]
   workflow_dispatch:
     inputs:
       source_run_id:
         description: Successful Rust Liquid candidate build run ID
         type: string
         required: true
+      player_only:
+        description: Check installed playback and release notes only (not a release attestation)
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["Rust Liquid candidate builds"]
     types: [completed]
@@ -25,7 +29,7 @@ permissions:
 jobs:
   packaged-ui:
     if: >-
-      github.event_name == 'push' || github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.player_only) ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))
@@ -35,7 +39,7 @@ jobs:
     timeout-minutes: 360
     strategy:
       fail-fast: false
-      matrix:
+      matrix: &platforms
         include:
           - os: ubuntu-24.04
             platform: linux-x64
@@ -112,14 +116,16 @@ jobs:
           ref: ${{ steps.source.outputs.sha }}
           path: candidate-source
           persist-credentials: false
-      - name: Download the actual candidate package
+      - &download
+        name: Download the actual candidate package
         uses: actions/download-artifact@v7
         with:
           name: rust-liquid-${{ matrix.platform }}-candidate
           path: candidate-package
           run-id: ${{ steps.source.outputs.run_id }}
           github-token: ${{ github.token }}
-      - name: Hash the downloaded candidate package before installation
+      - &hash
+        name: Hash the downloaded candidate package before installation
         id: package_hash
         uses: actions/github-script@v8
         env:
@@ -135,106 +141,10 @@ jobs:
             const hash = crypto.createHash('sha256');
             for await (const chunk of fs.createReadStream(assetPath)) hash.update(chunk);
             core.setOutput('sha256', hash.digest('hex'));
-      - uses: actions/setup-python@v6
+      - &install
+        uses: ./.github/actions/rust-liquid-ui
         with:
-          python-version: '3.12'
-      - name: Check Windows input desktop
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: python packaging/rust-liquid/ui-proof.py --check-display
-      - name: Install Linux GUI and packaged-app runtime dependencies
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends \
-            webkit2gtk-driver xvfb xauth xdotool x11-utils openbox \
-            python3-pyatspi dbus-x11 scrot libpulse0 libegl1 libgles2 \
-            pulseaudio pulseaudio-utils libasound2-plugins
-          # CPAL needs a clocked output stream even on a runner without hardware.
-          pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=proof rate=48000 channels=2
-          pactl set-default-sink proof
-          printf 'pcm.!default { type pulse }\n' > "$HOME/.asoundrc"
-          pactl get-default-sink | grep -Fx proof
-      - name: Install Windows native dialog automation
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: python -m pip install 'pywinauto==0.6.9'
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install Tauri's WebDriver intermediary
-        shell: bash
-        run: cargo install tauri-driver --version 2.1.0 --locked
-      - name: Extract the Linux AppImage without FUSE
-        if: runner.os == 'Linux'
-        shell: bash
-        env:
-          ASSET: ${{ matrix.asset }}
-        run: |
-          set -euo pipefail
-          image="$GITHUB_WORKSPACE/candidate-package/$ASSET"
-          test -s "$image"
-          chmod +x "$image"
-          mkdir "$RUNNER_TEMP/rust-liquid-package"
-          (cd "$RUNNER_TEMP/rust-liquid-package" && "$image" --appimage-extract > /dev/null)
-          root="$RUNNER_TEMP/rust-liquid-package/squashfs-root"
-          test -x "$root/AppRun"
-          if find "$root" -type f \( -iname 'python' -o -iname 'python[0-9]*' -o -iname 'libpython*.so*' \) -print -quit | grep -q .; then
-            echo 'Unexpected Python runtime in candidate AppImage' >&2
-            exit 1
-          fi
-          echo "PROOF_APP=$root/AppRun" >> "$GITHUB_ENV"
-      - name: Install the Windows NSIS candidate
-        if: runner.os == 'Windows'
-        shell: pwsh
-        env:
-          ASSET: ${{ matrix.asset }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $installer = Join-Path $env:GITHUB_WORKSPACE "candidate-package/$env:ASSET"
-          $install = Join-Path $env:RUNNER_TEMP 'rust-liquid-install'
-          if (!(Test-Path -PathType Leaf $installer)) { throw 'Candidate NSIS installer is missing' }
-          if ($install -match '\s') { throw 'NSIS /D requires a temporary installation path without spaces' }
-          $process = Start-Process -FilePath $installer -ArgumentList "/S /D=$install" -PassThru
-          if (!$process.WaitForExit(300000)) { $process.Kill(); throw 'NSIS installation timed out after 300 seconds' }
-          if ($process.ExitCode -ne 0) { throw "NSIS installer exited with $($process.ExitCode)" }
-          $apps = @(Get-ChildItem $install -Recurse -File -Filter 'gigaam-desktop.exe')
-          if ($apps.Count -ne 1) { throw 'Expected exactly one installed gigaam-desktop.exe' }
-          $python = @(Get-ChildItem $install -Recurse -File | Where-Object {
-            $_.Name -match '^(pythonw?(\d+)?\.(exe|dll)|pyvenv\.cfg)$'
-          })
-          if ($python.Count) { throw 'Unexpected Python runtime in installed candidate' }
-          "PROOF_APP=$($apps[0].FullName)" >> $env:GITHUB_ENV
-      - name: Install the WebDriver matching the installed WebView2 runtime
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $key = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-          $locations = @(
-            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$key",
-            "HKCU:\Software\Microsoft\EdgeUpdate\Clients\$key"
-          )
-          $versions = @($locations | ForEach-Object {
-            if (Test-Path $_) { (Get-ItemProperty $_ -Name pv -ErrorAction SilentlyContinue).pv }
-          } | Where-Object { $_ -and $_ -ne '0.0.0.0' } | Sort-Object -Unique)
-          if ($versions.Count -ne 1 -or $versions[0] -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-            throw "Cannot determine one installed WebView2 runtime version: $($versions -join ', ')"
-          }
-          $version = $versions[0]
-          $archive = Join-Path $env:RUNNER_TEMP 'edgedriver.zip'
-          $driverDir = Join-Path $env:RUNNER_TEMP 'edgedriver'
-          Invoke-WebRequest -UseBasicParsing "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile $archive
-          Expand-Archive -Path $archive -DestinationPath $driverDir
-          $drivers = @(Get-ChildItem $driverDir -Recurse -File -Filter 'msedgedriver.exe')
-          if ($drivers.Count -ne 1) { throw 'Expected one downloaded msedgedriver.exe' }
-          $signature = Get-AuthenticodeSignature $drivers[0].FullName
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
-            throw 'Microsoft Edge WebDriver signature is not valid'
-          }
-          $drivers[0].DirectoryName >> $env:GITHUB_PATH
-          Write-Host "WebView2 and downloaded Edge WebDriver version: $version"
+          asset: ${{ matrix.asset }}
       - name: Exercise Linux UI and save a real transcript
         if: runner.os == 'Linux'
         shell: bash
@@ -769,3 +679,92 @@ jobs:
           name: rust-liquid-ui-attestation-${{ matrix.platform }}
           path: ${{ runner.temp }}/rust-liquid-ui-attestation/${{ matrix.platform }}.json
           if-no-files-found: error
+
+  # No release attestation in this job. A maintainer can iterate on the
+  # controller against an existing binary, never against a PR or fork package.
+  player-ui:
+    if: github.event_name == 'workflow_dispatch' && inputs.player_only
+    name: Installed player and changelog (${{ matrix.platform }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    steps:
+      - name: Require a successful manual build of this branch and desktop tree
+        id: source
+        uses: actions/github-script@v8
+        env:
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        with:
+          script: |
+            const id = process.env.SOURCE_RUN_ID;
+            if (!/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))) throw new Error('Invalid run ID');
+            const {data: run} = await github.rest.actions.getWorkflowRun({...context.repo, run_id: Number(id)});
+            const repository = `${context.repo.owner}/${context.repo.repo}`;
+            if (run.path !== '.github/workflows/rust-liquid.yml' || run.event !== 'workflow_dispatch' ||
+                run.repository.full_name !== repository || run.head_repository?.full_name !== repository ||
+                run.status !== 'completed' || run.conclusion !== 'success' ||
+                !/^(main|feat\/rust-liquid-windows-linux|release\/\d+\.\d+\.\d+)$/.test(run.head_branch) ||
+                context.ref !== `refs/heads/${run.head_branch}`) throw new Error('Not a trusted same-branch build');
+            async function desktop(sha) {
+              const {data} = await github.rest.git.getTree({...context.repo, tree_sha: sha});
+              const tree = data.tree.find(t => t.path === 'desktop' && t.type === 'tree');
+              if (!tree) throw new Error('Missing desktop tree');
+              return tree.sha;
+            }
+            if (await desktop(run.head_sha) !== await desktop(context.sha)) throw new Error('Rebuild changed desktop');
+            core.setOutput('run_id', id);
+            core.setOutput('sha', run.head_sha);
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - *download
+      - *hash
+      - *install
+      - name: Record the exact package under test
+        shell: bash
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+          DIGEST: ${{ steps.package_hash.outputs.sha256 }}
+        run: |
+          echo "Candidate $SOURCE_SHA · ${{ matrix.asset }} · SHA256 $DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Run mounted AppImage, native GTK dialogs and WebKitGTK
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          LC_ALL: C.UTF-8
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends libfuse2t64 ffmpeg
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1200x24' sh -c '
+            openbox > "$RUNNER_TEMP/rust-liquid-openbox.log" 2>&1 &
+            exec /usr/bin/python3 -u packaging/rust-liquid/player-ui-proof.py \
+              --app "$GITHUB_WORKSPACE/candidate-package/${{ matrix.asset }}" --diagnostics player-proof
+          '
+      - name: Run installed NSIS app, native Windows dialogs and WebView2
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Independent fixture encoder and verifier, not in the application's PATH.
+          $archive = Join-Path $env:RUNNER_TEMP 'fixture-ffmpeg.zip'
+          $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-09-30-13-08/ffmpeg-N-127021-ge0c94b2d1c-win64-gpl.zip'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '85c4a4636b93d681a07588ffa6f1d8f5c064d9c3fb0622066662906b6fd718a1') {
+            throw 'Invalid fixture encoder archive'
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'fixture-ffmpeg'
+          Expand-Archive $archive -DestinationPath $dir
+          $bin = (Get-ChildItem $dir -Recurse -Filter ffmpeg.exe).DirectoryName
+          python -u packaging/rust-liquid/player-ui-proof.py --app "$env:PROOF_APP" --diagnostics player-proof --tools "$bin"
+      - name: Keep screenshots, measured intervals and exported clips
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-liquid-player-${{ matrix.platform }}
+          path: player-proof/
+          if-no-files-found: warn
+          retention-days: 7
