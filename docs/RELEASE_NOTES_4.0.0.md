@@ -4,6 +4,8 @@
 
 ## Русский
 
+**GigaAMGUI 4.0 — наш новогодний релиз.** За этот год проект заметно вырос, и сегодня у приложения много пользователей. Спасибо, что рассказываете, как работаете с записями и чего вам не хватает. Именно по вашей просьбе в «Заметках» на Android появилась нумерация абзацев. С Новым годом!
+
 Теперь по фразе в стенограмме можно найти нужный кадр и сохранить отрывок со звуком в MP4. Например, чтобы отправить коллеге объяснение диаграммы, найдите слова «на этом слайде» и выделите нужные предложения. Плеер сам определит начало и конец отрывка.
 
 ### Как найти и сохранить фрагмент
@@ -53,6 +55,8 @@
 | Android 9+ · архитектура неизвестна / unsure which to use | `GigaAM-3.8.4-universal.apk` |
 
 ## English
+
+**GigaAMGUI 4.0 is our New Year’s release.** The project has grown a lot over the past year, and many people now use the app. Thank you for telling us how you work with recordings and what would make that easier. One of your suggestions led us to add paragraph numbering to Notes on Android. Happy New Year!
 
 You can now find a scene by its transcript and save it as an MP4 with sound. To share a chart explanation, for example, find “on this slide” in the transcript and select the explanation. You don’t have to mark the start and end on the timeline.
 
