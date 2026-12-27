@@ -11,7 +11,7 @@ final class ReleaseNotes: NSObject {
     private static func table(columns: Int) -> NSTextTable {
         let table = NSTextTable()
         table.numberOfColumns = columns
-        table.layoutAlgorithm = .fixed
+        table.layoutAlgorithm = .fixedLayoutAlgorithm
         table.setContentWidth(100, type: .percentageValueType)
         return table
     }
