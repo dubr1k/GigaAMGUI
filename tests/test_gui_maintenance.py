@@ -103,12 +103,20 @@ def _click_note(view, text):
     QApplication.processEvents()
 
 
-def test_update_notes_markdown_navigation_and_compact_layout(window, monkeypatch):
+@pytest.mark.parametrize("wide_font", [False, True])
+def test_update_notes_markdown_navigation_and_compact_layout(window, monkeypatch, wide_font):
     monkeypatch.setattr(window._update_task, "start", lambda _: None)
     window.resize(window.minimumSize())
     window.show()
     window._act_check_updates.trigger()
     QApplication.processEvents()
+    if wide_font:
+        # В Windows с запасным шрифтом кириллица занимает полную ширину кегля.
+        for button in (window.update_check_button, window.update_install_button, window.update_skip_button):
+            mean = button.fontMetrics().horizontalAdvance(button.text()) / len(button.text())
+            font = button.font()
+            font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, max(0, window._px(13) - mean))
+            button.setFont(font)
     filename = "package-" + "x" * 140 + ".zip"
     notes = (
         "# Release\n\n[Русский](#русский) · [English](#english)\n\n## Русский\n\n"
@@ -135,7 +143,7 @@ def test_update_notes_markdown_navigation_and_compact_layout(window, monkeypatch
     assert page.horizontalScrollBar().maximum() == 0, (
         page.viewport().size(), page.widget().minimumSizeHint(), window.update_box.minimumSizeHint()
     )
-    for widget in (window.update_install_button, window.update_skip_button, view):
+    for widget in (window.update_check_button, window.update_install_button, window.update_skip_button, view):
         assert widget.isEnabled() and widget.visibleRegion().boundingRect().contains(widget.rect())
 
     _click_note(view, "Русский")
