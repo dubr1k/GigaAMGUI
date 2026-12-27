@@ -576,8 +576,14 @@ def windows_dialog(app, path, folder):
             return next((edit for edit in edits if edit.has_keyboard_focus() and edit.is_enabled()), None)
 
         edit = wait_for("the File name edit in the native Windows dialog", filename_entry, 10)
-        print(f"Windows {dialog.window_text()} file field: {edit.element_info.automation_id}", flush=True)
-        edit.set_edit_text(str(path))
+        print(f"Windows {dialog.window_text()} file field: {edit.element_info.automation_id}, "
+              f"label={edit.window_text()!r}, initial={edit.get_value()!r}", flush=True)
+        # Setting the UIA value alone leaves Save As's suggested filename
+        # unchanged in the shell. Type into the focused edit, including paths
+        # with pywinauto shortcut characters, so the shell sees edit events.
+        literal = "".join("{" + ch + "}" if ch in "+^%~(){}" else ch for ch in str(path))
+        keyboard.send_keys("^a")
+        keyboard.send_keys(literal, with_spaces=True, pause=0.01)
         wait_for("requested Windows file name", lambda: same_path(edit.get_value(), path), 5)
     if not dialog_open():
         raise RuntimeError("Windows file/folder picker closed before confirmation")

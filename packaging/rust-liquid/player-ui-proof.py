@@ -48,10 +48,10 @@ def check_output(label):
         finally:
             recorder.terminate()
             recorder.wait(timeout=5)
-        raw.seek(0)
-        audible = sum(abs(sample) > 40 for sample in array('h', raw.read()))
+            raw.seek(0)
+            audible = sum(abs(sample) > 40 for sample in array('h', raw.read()))
+            print(f'{label}: {audible} non-silent samples on proof.monitor')
         require(audible > 400, f'No sustained signal on the proof sink during {label}: {audible} samples')
-        print(f'PASS: {label}: {audible} non-silent samples on proof.monitor')
 
 
 class Media:
@@ -217,6 +217,7 @@ class Player(UI.WebDriver):
         start = self.observe('+text.querySelectorAll(".transcript-word")[1].dataset.startMs')
         self.click(f'#result-content .transcript-word[data-start-ms="{start}"]')
         self.until(f'!video.paused && video.readyState >= 2 && Math.abs(video.currentTime*1000-{start}) < 650 && text.querySelector(".active") !== null')
+        self.until(f'!video.seeking && video.currentTime*1000 > {start} + 120')
         playing = self.observe('video.currentTime')
         decoded = self.observe('video.webkitAudioDecodedByteCount')
         self.click('#result-mode-audio')
@@ -340,6 +341,23 @@ class Player(UI.WebDriver):
         self.until('video?.readyState >= 1 && video.paused')
         print('PASS: file and page changes released the old player and preserved edits')
 
+    def switch_during_seek(self):
+        # Also switch immediately after the word click, without waiting for
+        # the decoder to finish seeking or paint the first frame.
+        for rate in ('1', '1.25'):
+            TINY['select'](self, '#result-video-speed', rate)
+            self.click('#playback-stop')
+            self.until('video.currentTime === 0 && !video.seeking')
+            start = self.observe('+text.querySelectorAll(".transcript-word")[1].dataset.startMs')
+            self.click(f'#result-content .transcript-word[data-start-ms="{start}"]')
+            self.click('#result-mode-audio')
+            with check_output(f'quick switch at {rate}x'):
+                self.until(f'!video.offsetWidth && !video.paused && video.currentTime*1000 > {start} + 800')
+            self.click('#result-mode-video')
+            self.until('video.offsetWidth && !video.paused')
+            self.click('#playback-stop')
+            print('PASS: immediate video/audio/video switch on word seek at', rate)
+
     def display_modes(self):
         if self.state('#result-video-pip', 'displayed'):
             self.click('#result-video-pip')
@@ -448,6 +466,7 @@ def main():
             driver.save_clip(media, sources[0])
             require(hashlib.sha256(sources[0].read_bytes()).digest() == digest, 'Original media changed')
             driver.other_files(driver.compact())
+            driver.switch_during_seek()
             driver.display_modes()
             driver.updates()
             preview(driver, root / 'preview')
@@ -456,7 +475,9 @@ def main():
                 driver.screenshot(out / 'failure.png')
                 print('Last UI state:', driver.observe('''[innerWidth, innerHeight,q('#progress-status')?.textContent,
                     q('#result-video-note')?.innerText, q('#result-feedback')?.innerText,bar?.dataset.state,
-                    q('#playback-status')?.textContent,seek?.value,video?.readyState,video?.currentTime,video?.paused]'''))
+                    q('#playback-status')?.textContent,seek?.value,video?.readyState,video?.currentTime,video?.paused,
+                    video?.seeking,video?.networkState,video?.playbackRate,video?.muted,video?.offsetWidth,
+                    video?.audioTracks?.[0]?.enabled,video?.played?.length,video?.error?.message]'''))
             raise
         finally:
             driver.close()
