@@ -218,9 +218,15 @@ class Player(UI.WebDriver):
         self.click(f'#result-content .transcript-word[data-start-ms="{start}"]')
         self.until(f'!video.paused && video.readyState >= 2 && Math.abs(video.currentTime*1000-{start}) < 650 && text.querySelector(".active") !== null')
         playing = self.observe('video.currentTime')
+        decoded = self.observe('video.webkitAudioDecodedByteCount')
         self.click('#result-mode-audio')
-        self.until(f'!video.offsetWidth && !video.paused && video.currentTime > {playing} + .15')
-        self.layout('audio-mode')
+        with check_output('audio mode'):
+            self.until(f'!video.offsetWidth && !video.paused && video.currentTime > {playing} + .8')
+            self.layout('audio-mode')
+        if WINDOWS:
+            count = self.observe('video.webkitAudioDecodedByteCount')
+            require(count and count >= decoded, 'WebView2 did not decode sound')
+            print('WebView2 decoded audio bytes before/after hiding video:', decoded, count)
         self.click('#result-mode-video')
         self.until('video.offsetWidth && !video.paused')
         self.click('#playback-toggle')
@@ -334,6 +340,30 @@ class Player(UI.WebDriver):
         self.until('video?.readyState >= 1 && video.paused')
         print('PASS: file and page changes released the old player and preserved edits')
 
+    def display_modes(self):
+        if self.state('#result-video-pip', 'displayed'):
+            self.click('#result-video-pip')
+            self.until('document.pictureInPictureElement === video || q("#result-feedback").classList.contains("visible")')
+            if self.observe('document.pictureInPictureElement === video'):
+                self.click('#result-video-pip')
+                self.until('!document.pictureInPictureElement')
+                print('PASS: Picture in Picture entered and returned')
+            else:
+                print('LIMIT: Picture in Picture refused by WebView:', self.text('#result-feedback'))
+        else:
+            print('Picture in Picture is not advertised by this engine')
+        if self.state('#result-video-fullscreen', 'displayed'):
+            self.click('#result-video-fullscreen')
+            self.until('document.fullscreenElement === video && video.controls')
+            self.shot('fullscreen')
+            if WINDOWS:
+                from pywinauto import keyboard  # type: ignore[import-not-found]
+                keyboard.send_keys('{ESC}')
+            else:
+                UI.xdotool('key', '--clearmodifiers', 'Escape')
+            self.until('!document.fullscreenElement && !video.controls && video.paused')
+            print('PASS: Fullscreen entered and returned without starting playback')
+
     def updates(self):
         self.click('#settings')
         self.click('[data-settings-section="updates"]')
@@ -382,7 +412,11 @@ def preview(driver, folder):
                 driver.until('document.activeElement.textContent === "English" && q("#update-notes").scrollTop > 0')
                 driver.shot(f'preview-{theme}-en')
                 driver.click('#update-notes-title')
-                require(not driver.state('#update-notes', 'displayed'), 'Cannot collapse release notes')
+                # WebKitWebDriver's displayed endpoint can return true for
+                # descendants of a closed details element. Check actual layout.
+                driver.until('!q("#update-details").open && q("#update-details").offsetHeight <= q("summary").offsetHeight + 1')
+                driver.click('#update-notes-title')
+                driver.until('q("#update-details").open && q("#update-notes").offsetHeight > 40')
         finally:
             server.shutdown()
     print('PASS: separate reader preview, real RU/EN Markdown, table, quotes, anchors, light/dark')
@@ -414,6 +448,7 @@ def main():
             driver.save_clip(media, sources[0])
             require(hashlib.sha256(sources[0].read_bytes()).digest() == digest, 'Original media changed')
             driver.other_files(driver.compact())
+            driver.display_modes()
             driver.updates()
             preview(driver, root / 'preview')
         except Exception:

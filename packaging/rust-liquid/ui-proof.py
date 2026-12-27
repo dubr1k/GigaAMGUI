@@ -565,9 +565,20 @@ def windows_dialog(app, path, folder):
                 print(f"Could not inspect Windows picker controls: {error}", file=sys.stderr, flush=True)
             raise
     else:
-        edit = uia.child_window(auto_id="1148", control_type="Edit")
-        edit.wait("ready", timeout=15)
+        # Open and Save As expose different automation IDs for File name.
+        # Use the native mnemonic on the English runner, as for the address bar.
+        uia.child_window(auto_id="1", control_type="Button").wait("visible", timeout=10)
+        dialog.set_focus()
+        keyboard.send_keys("%n")
+
+        def filename_entry():
+            edits = uia.wrapper_object().descendants(control_type="Edit")
+            return next((edit for edit in edits if edit.has_keyboard_focus() and edit.is_enabled()), None)
+
+        edit = wait_for("the File name edit in the native Windows dialog", filename_entry, 10)
+        print(f"Windows {dialog.window_text()} file field: {edit.element_info.automation_id}", flush=True)
         edit.set_edit_text(str(path))
+        wait_for("requested Windows file name", lambda: same_path(edit.get_value(), path), 5)
     if not dialog_open():
         raise RuntimeError("Windows file/folder picker closed before confirmation")
     uia.child_window(auto_id="1", control_type="Button").invoke()
