@@ -131,7 +131,10 @@ def test_update_notes_markdown_navigation_and_compact_layout(window, monkeypatch
     assert doc.find("Linux").currentTable().columns() == 2
     assert doc.find("install").block().layout().lineCount() > 1
     assert view.horizontalScrollBar().maximum() == 0
-    assert window.settings_categories.currentWidget().horizontalScrollBar().maximum() == 0
+    page = window.settings_categories.currentWidget()
+    assert page.horizontalScrollBar().maximum() == 0, (
+        page.viewport().size(), page.widget().minimumSizeHint(), window.update_box.minimumSizeHint()
+    )
     for widget in (window.update_install_button, window.update_skip_button, view):
         assert widget.isEnabled() and widget.visibleRegion().boundingRect().contains(widget.rect())
 

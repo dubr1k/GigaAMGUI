@@ -179,7 +179,7 @@ def test_theme_styles_2_0_page_widgets_from_the_palette():
     qss = Path("src/gui/qss.py").read_text(encoding="utf-8")
     assert 'if self._theme == "dark":' not in theme
     assert '_theme' not in qss
-    for selector in ("QPlainTextEdit#api_code_editor", "QTabWidget#result_tabs::pane", "QLineEdit#settings_path_value"):
+    for selector in ("QPlainTextEdit#api_code_editor", "QTabWidget#result_tabs::pane"):
         assert selector in qss, selector
     sheet = qss.split("def build_stylesheet(", 1)[1]
     assert 'c["input_bg"]' in sheet and 'c["border"]' in sheet

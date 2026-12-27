@@ -5,6 +5,7 @@
 import os
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -34,20 +35,33 @@ def window():
     app.processEvents()
 
 
-def test_settings_long_paths_are_not_vertically_clipped(window, monkeypatch):
-    path = "/Users/example/Documents/" + "long-directory-name/" * 6
+@pytest.mark.parametrize("path", [
+    "/Users/example/Documents/" + "long-directory-name/" * 6,
+    r"D:\Работа\Записи" + r"\Редакторские_материалы" * 7,
+])
+def test_settings_long_paths_fit_and_copy_without_inserted_breaks(window, monkeypatch, path):
     monkeypatch.setenv("GIGAAM_DATA_DIR", path)
+    monkeypatch.setenv("HF_HUB_CACHE", path)
     window.output_dir = path
     window._show_tab("settings")
     window.settings_categories.setCurrentIndex(0)
     window._sync_support_surface_settings()
     window.resize(1100, 800)
     window.show()
-    QApplication.processEvents()
-    for label in (window.settings_data_dir_value, window.settings_output_dir_value):
-        assert label.text() == path
-        assert label.width() > 0
-        assert label.height() >= label.heightForWidth(label.width())
+    for size in (window.size(), window.minimumSize()):
+        window.resize(size)
+        QApplication.processEvents()
+        assert window.settings_categories.currentWidget().horizontalScrollBar().maximum() == 0
+        for field, expected in (
+            (window.settings_data_dir_value, path),
+            (window.settings_output_dir_value, path),
+            (window.settings_hf_cache_value, str(Path(path))),
+        ):
+            assert field.isReadOnly() and field.viewport().width() > 0
+            assert field.document().size().height() <= field.viewport().height()
+            assert field.document().idealWidth() <= field.viewport().width()
+            field.selectAll()
+            assert field.textCursor().selectedText() == expected
 
 
 def test_settings_categories_fit_and_follow_language_at_minimum_size(window):

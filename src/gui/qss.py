@@ -505,7 +505,10 @@ def build_stylesheet(
                 width: {px(14)}px; margin: -{px(4)}px 0; background: {c["accent"]}; border-radius: {px(7)}px;
             }}
             QDialog, QMessageBox {{ background-color: {c["bg"]}; color: {c["text"]}; }}
-            QLineEdit#settings_path_value {{ background-color: {c["input_dis"]}; border: 1px solid {c["border"]}; }}
+            QTextEdit#settings_path_value {{
+                border: none; padding: 0; background: transparent; color: {c["text_sub"]};
+                selection-color: {c["text"]};
+            }}
             QToolTip {{
                 background-color: {c["bg_card"]};
                 color: {c["text"]};

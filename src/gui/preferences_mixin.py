@@ -9,8 +9,11 @@ Mixin: методы работают со `self` главного окна.
 from __future__ import annotations
 
 import os
+from math import ceil
+from typing import cast
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QAbstractTextDocumentLayout, QTextDocument, QTextOption
 from PyQt6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -20,8 +23,10 @@ from PyQt6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -30,17 +35,24 @@ from ..core.asr.models import ASR_MODELS, TINYASR_MODEL
 from ..utils.model_cache import hf_hub_cache_dir
 
 
-class _WrappingPathLabel(QLabel):
-    """Reserve the full wrapped height even inside a form-layout row."""
+class _PathView(QTextEdit):
+    """Переносим даже путь без пробелов, не добавляя символы в буфер обмена."""
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.setMinimumHeight(max(0, self.heightForWidth(event.size().width())))
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("settings_path_value")
+        self.setReadOnly(True)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAnywhere)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        doc = cast(QTextDocument, self.document())
+        doc.setDocumentMargin(0)
+        layout = cast(QAbstractTextDocumentLayout, doc.documentLayout())
+        layout.documentSizeChanged.connect(self._fit_height)
 
-    def setText(self, text):
-        super().setText(text)
-        if self.width() > 0:
-            self.setMinimumHeight(max(0, self.heightForWidth(self.width())))
+    def _fit_height(self, size):
+        self.setFixedHeight(ceil(size.height()) + 2 * self.frameWidth())
 
 
 class PreferencesMixin:
@@ -144,9 +156,7 @@ class PreferencesMixin:
         form.addRow(paths_title)
         data_row = QHBoxLayout()
         data_row.setContentsMargins(0, 0, 0, 0)
-        self.settings_data_dir_value = _WrappingPathLabel(os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default")))
-        self.settings_data_dir_value.setObjectName("settings_path_value")
-        self.settings_data_dir_value.setWordWrap(True)
+        self.settings_data_dir_value = _PathView()
         data_row.addWidget(self.settings_data_dir_value, 1)
         choose_data = QPushButton()
         self._bilingual(choose_data.setText, "Папка данных и моделей…", "Data and models folder…")
@@ -154,18 +164,12 @@ class PreferencesMixin:
         choose_data.clicked.connect(self._select_data_directory)
         data_row.addWidget(choose_data)
         self._form_row(form, ("Данные и модели", "Data and models"), data_row)
-        self.settings_hf_cache_value = _WrappingPathLabel()
-        self.settings_hf_cache_value.setObjectName("settings_path_value")
-        self.settings_hf_cache_value.setTextFormat(Qt.TextFormat.PlainText)
-        self.settings_hf_cache_value.setWordWrap(True)
-        self.settings_hf_cache_value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.settings_hf_cache_value = _PathView()
         self._form_row(form, ("Кэш Hugging Face сейчас", "Current Hugging Face cache"), self.settings_hf_cache_value)
 
         output_row = QHBoxLayout()
         output_row.setContentsMargins(0, 0, 0, 0)
-        self.settings_output_dir_value = _WrappingPathLabel()
-        self.settings_output_dir_value.setObjectName("settings_path_value")
-        self.settings_output_dir_value.setWordWrap(True)
+        self.settings_output_dir_value = _PathView()
         output_row.addWidget(self.settings_output_dir_value, 1)
         choose_output = QPushButton()
         self._bilingual(choose_output.setText, "Папка результатов…", "Results folder…")
@@ -504,15 +508,15 @@ class PreferencesMixin:
                 )
             else:
                 data_dir = os.environ.get("GIGAAM_DATA_DIR", self._t("По умолчанию", "Default"))
-            self.settings_data_dir_value.setText(data_dir)
+            self.settings_data_dir_value.setPlainText(data_dir)
             hub = str(hf_hub_cache_dir())
-            self.settings_hf_cache_value.setText(hub)
+            self.settings_hf_cache_value.setPlainText(hub)
             self.settings_hf_cache_value.setToolTip(self._t(
                 f"{hub}\nПри выборе папки можно заменить пути из HF_HUB_CACHE, HUGGINGFACE_HUB_CACHE и HF_HOME.",
                 f"{hub}\nWhen selecting a folder, you can override HF_HUB_CACHE, HUGGINGFACE_HUB_CACHE and HF_HOME.",
             ))
         if hasattr(self, "settings_output_dir_value"):
-            self.settings_output_dir_value.setText(
+            self.settings_output_dir_value.setPlainText(
                 self.output_dir or self._t("Рядом с исходным файлом", "Next to the source file")
             )
 
