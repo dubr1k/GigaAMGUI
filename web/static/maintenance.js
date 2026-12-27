@@ -1,3 +1,5 @@
+import { setupReleaseNotes } from './release-notes/notes.js?v=20261227';
+
 // Сетевые проверки и загрузка весов независимы. Вход сам по себе ничего не скачивает.
 globalThis.gigaamMaintenance = (() => {
     const node = (id) => document.getElementById(id);
@@ -5,6 +7,7 @@ globalThis.gigaamMaintenance = (() => {
     const auto = node('release-auto');
     const check = node('release-check');
     const link = node('release-link');
+    const showNotes = setupReleaseNotes(node('release-details'), node('release-notes'), { browserLinks: true });
     const select = node('library-model');
     const download = node('library-download');
     const cancel = node('library-cancel');
@@ -24,6 +27,7 @@ globalThis.gigaamMaintenance = (() => {
 
     function renderRelease() {
         link.hidden = !release?.available;
+        showNotes(release?.available && release.notes);
         node('maintenance-tab').classList.toggle('update-available', Boolean(release?.available));
         const status = node('release-status');
         if (!release) {

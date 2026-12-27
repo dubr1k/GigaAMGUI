@@ -46,6 +46,8 @@ pub(crate) enum Action {
     Button(ButtonId),
     ToggleLang,
     Help,
+    CloseNotes,
+    NotesLanguage(crate::i18n::Lang),
     Scroll(AreaId, i32),
     FocusInput,
     /// Highlights a row of the Settings page and performs its action.
@@ -81,6 +83,7 @@ pub(crate) enum AreaId {
     Log,
     Settings,
     Help,
+    Notes,
     Path,
 }
 

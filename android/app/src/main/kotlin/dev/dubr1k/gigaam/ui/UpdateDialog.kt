@@ -13,7 +13,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dubr1k.gigaam.BuildConfig
 import dev.dubr1k.gigaam.R
@@ -44,15 +46,19 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean, resumed: Boolean) 
     var automatic by remember { mutableStateOf(prefs.automatic) }
     var download by remember { mutableStateOf(prefs.download) }
     val release = state.release
+    val notes = release?.notes?.takeIf { !state.running && it.isNotBlank() }?.let { rememberUpdateNotes(it) }
     val close = { if (!state.running) updates.visible.value = false }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(stringResource(R.string.updates_title)) },
+        // Фиксируем доступную ширину: повторные замеры ссылок при wrap_content
+        // могут запустить бесконечную переразметку окна.
+        properties = DialogProperties(usePlatformDefaultWidth = notes == null),
+        modifier = if (notes == null) Modifier else Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth(),
+        title = {
+            if (notes != null) notes.Title() else Text(stringResource(R.string.updates_title))
+        },
         text = {
-            Column(
-                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            UpdateBody(notes) {
                 Text(stringResource(R.string.updates_intro, BuildConfig.VERSION_NAME))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.updates_auto), Modifier.weight(1f))
@@ -66,7 +72,7 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean, resumed: Boolean) 
                 }
                 HorizontalDivider()
                 if (release != null) {
-                    val size = Formatter.formatFileSize(context, release.size)
+                    val size = Formatter.formatFileSize(context, release.size).replace(' ', '\u00a0')
                     Text(stringResource(R.string.updates_found, release.version, size),
                         style = MaterialTheme.typography.titleMedium)
                 }
@@ -82,9 +88,14 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean, resumed: Boolean) 
                 }
                 if (release != null && !state.running) {
                     if (busy && state.message != R.string.updates_busy) Text(stringResource(R.string.updates_busy))
-                    TextButton(onClick = updates::skip) { Text(stringResource(R.string.updates_skip)) }
-                    TextButton(onClick = { updates.checkNow(false) }) { Text(stringResource(R.string.updates_check)) }
-                    if (release.notes.isNotBlank()) Text(release.notes)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = updates::skip, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.updates_skip), textAlign = TextAlign.Center)
+                        }
+                        TextButton(onClick = { updates.checkNow(false) }, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.updates_check), textAlign = TextAlign.Center)
+                        }
+                    }
                 }
             }
         },
@@ -101,4 +112,14 @@ internal fun UpdateDialog(updates: AppUpdates, busy: Boolean, resumed: Boolean) 
             if (!state.running) TextButton(onClick = close) { Text(stringResource(R.string.updates_close)) }
         },
     )
+}
+
+@Composable
+private fun UpdateBody(notes: UpdateNotes?, controls: @Composable ColumnScope.() -> Unit) {
+    val spacing = Arrangement.spacedBy(12.dp)
+    if (notes == null) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), spacing, content = controls)
+    } else {
+        notes.Content { Column(Modifier.fillMaxWidth(), spacing, content = controls) }
+    }
 }

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="updates_title">Обновления приложения</string>
+    <string name="updates_notes_title">Что нового</string>
+    <string name="updates_notes_ru" translatable="false">RU</string>
+    <string name="updates_notes_en" translatable="false">EN</string>
+    <string name="updates_link_error">Не удалось открыть ссылку.</string>
     <string name="updates_check">Проверить обновления</string>
     <string name="updates_checking">Проверяем GitHub…</string>
     <string name="updates_current">Установлена актуальная версия.</string>

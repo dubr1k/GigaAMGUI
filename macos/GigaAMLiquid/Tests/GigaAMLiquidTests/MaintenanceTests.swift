@@ -62,6 +62,85 @@ import Testing
         }
     }
 
+    @MainActor @Test func releaseNotesRenderBlocksAndKeepLinksLocalUnlessHTTPS() throws {
+        _ = NSApplication.shared
+        let owner = AppController()
+        let notes = """
+        # Version **4.0**
+
+        [Русский](#русский) · [Guide](https://example.org/help)
+
+        ## Русский
+
+        1. **Видео** и `clip.mp4`
+        2. *Аудио*
+
+        > Сохраните файл
+
+        | Платформа | Пакет |
+        |---|---|
+        | Mac | `long-name.zip` |
+
+        ```
+        copy --all
+        ```
+
+        [local](file:///tmp/test) [script](javascript:alert) [remote](//example.org)
+        ![alt](https://example.org/pixel) <img src="https://example.org/pixel">
+        """
+        owner.updates.state = UpdateState(["available": true, "version": "4.0.0", "notes": notes])
+        let body = owner.vertical([], spacing: 10)
+        owner.buildUpdates(into: body)
+        let text = try #require(descendants(body).compactMap { $0 as? NSTextView }.first { $0.identifier?.rawValue == "updates.notes" })
+        let storage = try #require(text.textStorage)
+        let value = storage.string as NSString
+        func attribute(_ key: NSAttributedString.Key, _ needle: String) throws -> Any? {
+            let offset = value.range(of: needle).location
+            try #require(offset != NSNotFound)
+            return storage.attribute(key, at: offset, effectiveRange: nil)
+        }
+        #expect(text.isSelectable && !text.isEditable)
+        let normalized = text.string.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        #expect(normalized.contains("1. Видео и clip.mp4 2. Аудио"))
+        #expect(!text.string.contains("**") && !text.string.contains("---"))
+        let heading = try #require(try attribute(.font, "Version") as? NSFont)
+        let regular = try #require(try attribute(.font, " и ") as? NSFont)
+        #expect(heading.pointSize > regular.pointSize)
+        #expect(try (attribute(.font, "clip.mp4") as? NSFont)?.isFixedPitch == true)
+        #expect(try (attribute(.font, "copy --all") as? NSFont)?.isFixedPitch == true)
+        let layout = try #require(text.layoutManager)
+        let container = try #require(text.textContainer)
+        for width in [CGFloat(240), 760] {
+            text.setFrameSize(NSSize(width: width, height: 900))
+            layout.ensureLayout(for: container)
+            for phrase in ["Сохраните файл", "copy --all"] {
+                let characters = value.range(of: phrase)
+                let glyphs = layout.glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+                let rect = layout.boundingRect(forGlyphRange: glyphs, in: container)
+                #expect(rect.height < 30, "Short quotes and code must fit a single line at \(width) pt")
+            }
+        }
+        let cell = try #require(try attribute(.paragraphStyle, "long-name.zip") as? NSParagraphStyle)
+        #expect((cell.textBlocks.first as? NSTextTableBlock)?.startingColumn == 1)
+        #expect(try (attribute(.link, "Guide") as? URL)?.absoluteString == "https://example.org/help")
+        #expect(try (attribute(.link, "Русский") as? URL)?.absoluteString.hasPrefix("#") == true)
+        for label in ["local", "script", "remote", "alt"] { #expect(try attribute(.link, label) == nil) }
+        #expect(try attribute(.attachment, "alt") == nil)
+    }
+
+    @MainActor @Test func updateWithoutNotesDoesNotShowEmptyOrStaleReader() {
+        _ = NSApplication.shared
+        let controller = AppController()
+        for (available, notes) in [(true, "Plain text"), (true, " \n "), (false, "Old")] {
+            controller.updates.state = UpdateState(["version": "4.0.0", "available": available, "notes": notes])
+            let body = controller.vertical([], spacing: 10)
+            controller.buildUpdates(into: body)
+            let readers = descendants(body).compactMap { $0 as? NSTextView }.filter { $0.identifier?.rawValue == "updates.notes" }
+            let visible = readers.map { $0.string.trimmingCharacters(in: .whitespacesAndNewlines) }
+            #expect(visible == (notes == "Plain text" ? ["Plain text"] : []))
+        }
+    }
+
     @MainActor private func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap(descendants)
     }

@@ -179,7 +179,8 @@ body {
 #tab-maintenance select { max-width: 100%; width: 100%; min-width: 0; }
 #tab-maintenance .card { grid-template-columns: minmax(0, 1fr); }
 #tab-maintenance summary { cursor: pointer; }
-#tab-maintenance code { display: block; padding: 8px; overflow-wrap: anywhere; }
+#tab-maintenance details > code { display: block; padding: 8px; overflow-wrap: anywhere; }
+#release-notes-title { font-weight: 600; }
 #tab-maintenance a { color: #8db4ff; }
 
 /* ===== CARD ===== */

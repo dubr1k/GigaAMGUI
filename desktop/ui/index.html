@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="./result-media.css" />
     <link rel="stylesheet" href="./history.css" />
     <link rel="stylesheet" href="./api-docs.css" />
+    <link rel="stylesheet" href="./release-notes/notes.css" />
   </head>
   <body>
     <div class="app-shell">
@@ -408,13 +409,16 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
                       </select>
                     </label>
                     <p class="muted" id="update-status" role="status"></p>
-                    <details hidden id="update-details"><summary>Что изменилось</summary><p id="update-notes"></p></details>
                     <div class="action-row">
                       <button type="button" class="button" id="update-check">Проверить обновления</button>
                       <button type="button" class="button button-dark" id="update-action" hidden>Скачать</button>
                       <button type="button" class="button" id="update-cancel" hidden>Отменить</button>
                       <button type="button" class="button" id="update-skip" hidden>Пропустить</button>
                     </div>
+                    <details hidden open id="update-details">
+                      <summary id="update-notes-title"><span lang="ru">Что изменилось</span><span lang="en">What's new</span></summary>
+                      <div id="update-notes" class="release-notes" tabindex="0" role="region" aria-labelledby="update-notes-title"></div>
+                    </details>
                   </article>
                   <article class="card" data-settings-panel="general interface"><h2>Оформление</h2><label class="field"><span>Тема</span><select data-setting="theme"><option value="system">Системная</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label><label class="field"><span id="settings-scale-label">Размер текста стенограммы</span><select id="settings-transcript-scale" data-setting="transcript_scale_percent"><option value="85">85%</option><option value="100" selected>100%</option><option value="115">115%</option><option value="125">125%</option><option value="150">150%</option><option value="175">175%</option><option value="200">200%</option></select></label><label class="switch-row"><input data-setting="liquidGlass" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Liquid Glass</span></label><label class="switch-row"><input data-setting="animations" type="checkbox" checked /><span class="switch" aria-hidden="true"></span><span>Анимации</span></label></article>
                   <article class="card maintenance-card" data-settings-panel="models paths" hidden>

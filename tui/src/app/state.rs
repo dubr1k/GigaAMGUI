@@ -35,6 +35,7 @@ pub(crate) struct App {
     /// The `?` overlay is drawn over the current page and swallows other keys.
     pub(crate) help_open: bool,
     pub(crate) update_requested: bool,
+    pub(crate) update_notes: Option<crate::updates::Notes>,
     pub(crate) show_path: bool,
     /// The highlighted row of the Settings page.
     pub(crate) settings_cursor: usize,
@@ -139,6 +140,7 @@ impl Default for App {
             scroll: HashMap::new(),
             help_open: false,
             update_requested: false,
+            update_notes: None,
             show_path: false,
             settings_cursor: 0,
             log_follow: true,

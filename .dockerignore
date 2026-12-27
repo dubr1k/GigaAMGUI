@@ -8,6 +8,10 @@
 
 !src
 !web
+!desktop/ui/release-notes/notes.js
+!desktop/ui/release-notes/notes.css
+!desktop/ui/release-notes/marked.esm.js
+!desktop/ui/release-notes/marked.LICENSE
 !api.py
 !cli.py
 !download_models.py

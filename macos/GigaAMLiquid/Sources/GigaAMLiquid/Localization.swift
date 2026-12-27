@@ -70,6 +70,8 @@ enum L10n {
         "Скачать обновление": "Download Update",
         "Пропустить эту версию": "Skip This Version",
         "Выпуски на GitHub": "GitHub Releases",
+        "Что изменилось": "What’s New",
+        "Развернуть описание выпуска": "Expand release notes",
         "Проверка ещё не выполнялась.": "No checks yet.",
         "Новых версий нет.": "You're up to date.",
         "Версия %@ пропущена.": "Version %@ skipped.",

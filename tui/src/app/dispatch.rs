@@ -512,6 +512,12 @@ pub(crate) fn dispatch(app: &mut App, action: Action) -> Vec<Value> {
         Action::Button(ButtonId::ClearLog) => app.logs.clear(),
         Action::ToggleLang => Setting::Language(app.lang.toggle()).apply(app),
         Action::Help => app.help_open = !app.help_open,
+        Action::CloseNotes => app.update_notes = None,
+        Action::NotesLanguage(lang) => {
+            if let Some(offset) = app.update_notes.as_ref().and_then(|n| n.offset(lang)) {
+                app.scroll.insert(AreaId::Notes, offset);
+            }
+        }
         // The Settings list is a cursor list: the wheel moves the cursor and the list
         // slides to keep it visible, so wheel and arrows can never fight each other.
         // One tick (any magnitude: the wheel sends ±3 lines) moves exactly one row.

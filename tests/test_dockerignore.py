@@ -80,6 +80,8 @@ SECRETS_AND_LOCAL_STATE = [
     "web/web_app.sync-conflict-20260906-162524-3LI4UIX.py",
     "tests/test_dockerignore.py",
     "tui/Cargo.toml",
+    "desktop/ui/app.js",
+    "desktop/ui/release-notes/local-backup.js",
     "macos/GigaAMLiquid/Package.swift",
 ]
 
@@ -92,6 +94,10 @@ RUNTIME_FILES = [
     "web/web_app.py",
     "web/static/app.js",
     "web/static/index.html",
+    "desktop/ui/release-notes/notes.js",
+    "desktop/ui/release-notes/notes.css",
+    "desktop/ui/release-notes/marked.esm.js",
+    "desktop/ui/release-notes/marked.LICENSE",
     "api.py",
     "cli.py",
     "docker-entrypoint.sh",

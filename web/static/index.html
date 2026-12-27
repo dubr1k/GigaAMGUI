@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GigaAM Transcriber</title>
-    <link rel="stylesheet" href="/static/style.css?v=4.0.0">
+    <link rel="stylesheet" href="/static/style.css?v=20261227">
+    <link rel="stylesheet" href="/static/release-notes/notes.css?v=20261227">
     <link rel="stylesheet" href="/static/player.css?v=4.0.0">
     <link rel="icon" type="image/svg+xml" href="/static/icon.svg">
 </head>
@@ -319,6 +320,10 @@
             </div>
             <p id="release-status" role="status"></p>
             <a hidden id="release-link" data-i18n="releaseLink" target="_blank" rel="noopener noreferrer">Открыть релиз на GitHub</a>
+            <details hidden open id="release-details">
+                <summary id="release-notes-title" data-i18n="releaseNotes">Что изменилось</summary>
+                <div id="release-notes" class="release-notes" tabindex="0" role="region" aria-labelledby="release-notes-title"></div>
+            </details>
             <details><summary class="label-muted" data-i18n="releaseHint">Установку выполняет администратор на хосте. Команда для Docker Compose</summary>
                 <code>python3 scripts/update_web.py --apply</code>
             </details>
@@ -449,9 +454,9 @@
 
 </div>
 
-<script src="/static/maintenance.js?v=20261216"></script>
+<script type="module" src="/static/maintenance.js?v=20261227"></script>
 <script src="/static/timeline.js?v=4.0.0"></script>
 <script src="/static/player.js?v=4.0.0"></script>
-<script src="/static/app.js?v=4.0.0"></script>
+<script defer src="/static/app.js?v=20261227"></script>
 </body>
 </html>

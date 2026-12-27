@@ -96,6 +96,7 @@ pub(crate) fn paste_input(app: &mut App, text: &str) {
         || app.rerun_confirmation.is_some()
         || app.stop_confirmation
         || app.help_open
+        || app.update_notes.is_some()
         || app.show_path
         || app.results_open
     {
@@ -122,6 +123,7 @@ pub(crate) fn queue_complete_input(app: &mut App) {
         || app.rerun_confirmation.is_some()
         || app.stop_confirmation
         || app.help_open
+        || app.update_notes.is_some()
         || app.show_path
         || app.results_open
         || app.page != Page::Processing

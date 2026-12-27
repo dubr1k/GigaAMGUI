@@ -37,6 +37,8 @@
 
 4.0.0 — версия приложения. Для работы плеера не нужно переходить на модель GigaAM v4. На Mac с Apple Silicon выберите **Liquid Offline**, если хотите распознавать речь без сети уже при первом запуске.
 
+**Что изменится при следующем обновлении.** В новой версии список изменений можно прочитать прямо в приложении. Заголовки, списки, цитаты и таблицы отображаются без служебных символов Markdown. В Liquid на Mac нажмите стрелки рядом с «Что изменилось», чтобы развернуть текст. Если вы ещё на старой версии, она покажет это описание в прежнем виде.
+
 На Android установите один APK поверх прежней стабильной версии. **Не удаляйте приложение при ошибке установки:** вместе с ним можно потерять записи и заметки.
 
 ## Какой файл выбрать · Which file to choose
@@ -84,5 +86,7 @@ Example prompt:
 ### Updating
 
 4.0.0 is the app version. The player does not require the GigaAM v4 model. On Apple Silicon, choose **Liquid Offline** to transcribe without a network connection from the first launch.
+
+**The next time you check for updates**, you can read formatted release notes in the app. Headings, lists, quotes and tables replace raw Markdown. In Liquid on Mac, use the arrows next to **What’s New** to expand the notes. If you’re still on an older version, it will display these notes as before.
 
 On Android, install one APK over the previous stable version. **Do not uninstall the app if the update fails:** you could lose recordings and notes.

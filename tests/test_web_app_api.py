@@ -1034,24 +1034,41 @@ def test_maintenance_has_no_anonymous_access(anon_client, route):
     assert anon_client.get("/api/maintenance/" + route).status_code == 401
 
 
-def test_maintenance_checks_only_signed_source_release(client, monkeypatch):
+def test_release_notes_assets_are_local_and_do_not_expose_desktop_files(anon_client):
+    for asset, kind in (("notes.css", "css"), ("notes.js", "javascript"), ("marked.esm.js", "javascript")):
+        response = anon_client.get("/static/release-notes/" + asset)
+        assert response.status_code == 200 and kind in response.headers["content-type"]
+    assert anon_client.get("/static/release-notes/app.js").status_code == 404
+    assert anon_client.get("/static/release-notes/%2e%2e%2fapp.js").status_code == 404
+
+
+@pytest.mark.parametrize(("available", "notes", "include_notes"), [
+    (True, "\n# Release\n\n**Notes**\n", True),
+    (True, "  ", False),
+    (False, "old notes", False),
+])
+def test_maintenance_checks_only_signed_source_release(client, monkeypatch, available, notes, include_notes):
     from src import __version__
     from src.services.updates import github
-    from src.services.updates.catalog import Target
+    from src.services.updates.catalog import Asset, Target
     from web.routes import maintenance
 
     calls = []
 
     def check(target, current):
         calls.append((target, current))
-        return github.Offer("5.1.0", asset=object(), commit="a" * 40, signed=b"private metadata")
+        asset = Asset(target, "v5.1.0", "5.1.0", "source.tar.gz", 7, "f" * 64, 1) if available else None
+        return github.Offer("5.1.0", asset=asset, notes=notes, commit="a" * 40, signed=b"private metadata")
 
     monkeypatch.setattr(maintenance, "releases", maintenance.ReleaseCache())
     monkeypatch.setattr(github, "check", check)
+    expected = {"current": __version__, "latest": "5.1.0", "available": available}
+    if include_notes:
+        expected["notes"] = notes
     for _ in range(2):
         response = client.get("/api/maintenance/release?url=https://invalid.example")
         assert response.status_code == 200
-        assert response.json() == {"current": __version__, "latest": "5.1.0", "available": True}
+        assert response.json() == expected
     assert calls == [(Target("source", "any", "any"), __version__)]
     assert client.post("/api/maintenance/release").status_code == 405
     assert client.post("/api/maintenance/install").status_code == 404

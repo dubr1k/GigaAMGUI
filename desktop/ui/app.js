@@ -865,7 +865,7 @@ setupApi();
 setupApiDocumentation(showToast);
 setupSettings();
 const updates = setupUpdates({
-  document, settings, showToast, saveSettings,
+  document, settings, showToast, saveSettings, copyText,
   invoke: window.__TAURI__?.core.invoke,
   listen: window.__TAURI__?.event.listen,
 });

@@ -6,6 +6,7 @@ description = "Terminal UI for GigaAM Transcriber"
 
 [dependencies]
 crossterm = "0.29"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
 # `unstable-rendered-line-info` gives `Paragraph::line_count`, which the LLM answer,
 # the log and the help use to clamp their scroll offset to the wrapped text height.
 ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }

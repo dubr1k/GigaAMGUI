@@ -6,6 +6,9 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt  # noqa: E402
+from PyQt6.QtGui import QDesktopServices, QFont, QTextFormat, QTextListFormat  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from src.gui.app_qt import GigaTranscriberQtApp  # noqa: E402
@@ -90,6 +93,109 @@ def test_update_menu_selection_skip_and_language(window, monkeypatch):
     assert "3.5.0" in window.update_status_label.text()
     assert "Download" in window.update_download_button.text()
     assert "Update" in window._act_check_updates.text()
+
+
+def _click_note(view, text):
+    cursor = view.document().find(text)
+    assert not cursor.isNull()
+    cursor.setPosition(cursor.selectionStart() + 1)
+    QTest.mouseClick(view.viewport(), Qt.MouseButton.LeftButton, pos=view.cursorRect(cursor).center())
+    QApplication.processEvents()
+
+
+def test_update_notes_markdown_navigation_and_compact_layout(window, monkeypatch):
+    monkeypatch.setattr(window._update_task, "start", lambda _: None)
+    window.resize(window.minimumSize())
+    window.show()
+    window._act_check_updates.trigger()
+    QApplication.processEvents()
+    filename = "package-" + "x" * 140 + ".zip"
+    notes = (
+        "# Release\n\n[Русский](#русский) · [English](#english)\n\n## Русский\n\n"
+        "1. **Очень *важно***\n2. Далее\n\n- Пункт\n\n> Пример\n\n"
+        f"```sh\ninstall {filename}\n```\n\n"
+        f"| OS | Package |\n|---|---|\n| Linux | `{filename}` |\n\n"
+        + "Подробности.\n\n" * 30 + "## English\n\n" + "More details.\n\n" * 30
+    )
+    window._update_result(dict(available=True, version="5.0", ready=True, can_install=True, notes=notes))
+    QApplication.processEvents()
+    QApplication.processEvents()
+    view = window.update_notes
+    doc = view.document()
+    assert doc.begin().blockFormat().headingLevel() == 1
+    emphasis = doc.find("важно").charFormat()
+    assert emphasis.fontWeight() >= QFont.Weight.Bold and emphasis.fontItalic()
+    assert doc.find("Далее").currentList().format().style() == QTextListFormat.Style.ListDecimal
+    assert doc.find("Пункт").currentList().format().style() == QTextListFormat.Style.ListDisc
+    assert doc.find("Пример").blockFormat().intProperty(QTextFormat.Property.BlockQuoteLevel) == 1
+    assert doc.find("Linux").currentTable().columns() == 2
+    assert doc.find("install").block().layout().lineCount() > 1
+    assert view.horizontalScrollBar().maximum() == 0
+    assert window.settings_categories.currentWidget().horizontalScrollBar().maximum() == 0
+    for widget in (window.update_install_button, window.update_skip_button, view):
+        assert widget.isEnabled() and widget.visibleRegion().boundingRect().contains(widget.rect())
+
+    _click_note(view, "Русский")
+    ru = view.verticalScrollBar().value()
+    view.verticalScrollBar().setValue(0)
+    _click_note(view, "English")
+    en = view.verticalScrollBar().value()
+    assert en > ru > 0
+    assert view.viewport().rect().intersects(view.cursorRect(doc.find("More details")))
+    window._toggle_language()
+    assert view.verticalScrollBar().value() == en
+    link = doc.find("English").charFormat().foreground()
+    window._toggle_theme()
+    assert doc.find("English").charFormat().foreground() != link
+    view.selectAll()
+    assert filename in view.textCursor().selectedText()
+
+    window._update_task.command = "update_download"
+    window._render_update()
+    QApplication.processEvents()
+    cancel = window.update_cancel_button
+    assert cancel.isEnabled() and cancel.visibleRegion().boundingRect().contains(cancel.rect())
+    cancel.click()
+    assert not window._update_task.command and window.update_install_button.isVisible()
+
+
+def test_update_notes_no_html_or_resources_and_only_explicit_https(window, monkeypatch):
+    opened, resources = [], []
+    view = window.update_notes
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda url: opened.append(url.toString()))
+    monkeypatch.setattr(type(view), "loadResource", lambda self, kind, url: resources.append(url))
+    window.show()
+    window._go_to_updates()
+    notes = (
+        "[Website](https://example.org/release) [Local](file:///invalid) [Unsafe](javascript:void) "
+        "[Relative](//example.org/page) [HTTP](http://example.org/)\n\n"
+        "<a href='https://example.org/hidden'>raw</a>\n\n"
+        "![local alt](file:///invalid.png) ![remote alt](https://example.org/invalid.png)"
+    )
+    window._update_result(dict(available=True, version="5.0", notes=notes))
+    QApplication.processEvents()
+    view.grab()
+    assert not resources and not opened
+    assert "<a href=" in view.toPlainText()
+    assert "local alt remote alt" in view.toPlainText()
+    for label in ("Local", "Unsafe", "Relative", "HTTP", "raw"):
+        assert not view.document().find(label).charFormat().isAnchor()
+        _click_note(view, label)
+    assert not opened
+    _click_note(view, "Website")
+    assert opened == ["https://example.org/release"]
+
+
+def test_update_notes_clear_stale_content_and_preserve_plain_text(window):
+    view = window.update_notes
+    state = dict(available=True, version="5.0", notes="First fix\nSecond fix")
+    window._update_result(state)
+    assert not view.isHidden() and view.toPlainText() == state["notes"]
+    window._update_result({**state, "notes": " \n\t"})
+    assert view.isHidden() and view.document().isEmpty()
+    window._update_result(state)
+    window._update_result({**state, "available": False})
+    assert view.isHidden() and view.document().isEmpty()
 
 
 def test_no_auto_install_while_busy_or_after_skip(window, monkeypatch):

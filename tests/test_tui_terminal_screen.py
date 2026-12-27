@@ -55,6 +55,47 @@ def _commands(directory, kind):
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="requires a Unix PTY")
+def test_pty_manual_release_notes_navigation(tmp_path):
+    binary = os.environ.get("GIGAAM_TUI_TEST_BINARY")
+    if not binary:
+        pytest.skip("set GIGAAM_TUI_TEST_BINARY to the built TUI")
+
+    # Только фикстуры: настоящий обмен с воркером, без обращения к GitHub.
+    python = tmp_path / "python"
+    python.write_text(
+        '#!/bin/sh\n'
+        'case "$2:$3" in\n'
+        '  tests.fixtures.tui_worker_stub:*) exec "$TEST_PYTHON" "$@" ;;\n'
+        '  src.services.updates.source:--check-update) printf "%s\\n" "$TEST_OFFER" ;;\n'
+        '  src.services.updates.source:--startup) exit 0 ;;\n'
+        '  *) exit 1 ;;\n'
+        'esac\n'
+    )
+    python.chmod(0o755)
+    notes = ("## Русский\n\n1. **Запись**\n\n" + "Подробнее. " * 120
+             + "\n\n## English\n\n> Preview\n\n" + "More. " * 200 + "\n\nLast paragraph")
+    offer = json.dumps({"current": "1.0.0", "latest": "2.0.0", "available": True, "notes": notes})
+    session = TerminalSession(binary, tmp_path, width=80, height=24, GIGAAM_PYTHON=str(python),
+                              TEST_PYTHON=sys.executable, TEST_OFFER=offer, GIGAAM_SOURCE_MANAGER="shell")
+    try:
+        session.wait(lambda t: "● Готово" in t.text)
+        session.command("/update")
+        session.wait(lambda t: "1. Запись" in t.text and "gigaam --update" in t.text)
+        session.click("2 EN")
+        session.wait(lambda t: "Preview" in t.text and "Запись" not in t.text)
+        session.resize(43, 15)
+        session.wait(lambda t: "Preview" in t.text and "Esc" in t.text)
+        session.send("\x1b[F")
+        session.wait(lambda t: "Last paragraph" in t.text)
+        session.send("1")
+        session.wait(lambda t: "1. Запись" in t.text)
+        session.send("\x1b")
+        session.wait(lambda t: "GigaAM TUI" in t.text and "Запись" not in t.text)
+    finally:
+        session.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="requires a Unix PTY")
 def test_pty_reader_open_next_word_play_950_pause_and_80x24(tmp_path):
     binary = os.environ.get("GIGAAM_TUI_TEST_BINARY")
     if not binary:

@@ -2,6 +2,7 @@ import AppKit
 
 final class UpdatesPanel {
     var state = UpdateState()
+    var notes: ReleaseNotes?
     var job: MaintenanceJob?
     var timer: Timer?
     var message = ""
@@ -14,6 +15,19 @@ final class UpdatesPanel {
         ("manual", "Только вручную"), ("notify", "Проверять и уведомлять"),
         ("download", "Скачивать и спрашивать об установке"), ("install", "Скачивать и устанавливать при выходе")
     ]
+}
+
+/// В компактном окне две кнопки установки не помещаются рядом с меню настроек.
+private final class UpdateActions: NSStackView {
+    override func layout() {
+        let natural = arrangedSubviews.reduce(-spacing) { $0 + $1.intrinsicContentSize.width + spacing }
+        let compact = natural > bounds.width
+        if compact != (orientation == .vertical) {
+            orientation = compact ? .vertical : .horizontal
+            alignment = compact ? .leading : .centerY
+        }
+        super.layout()
+    }
 }
 
 extension AppController {
@@ -55,6 +69,7 @@ extension AppController {
         let stack = vertical([], spacing: 16)
         body.addArrangedSubview(stack)
         updates.body = stack
+        updates.notes = nil
         renderUpdates()
     }
 
@@ -78,7 +93,7 @@ extension AppController {
         stack.addArrangedSubview(settingsField("Режим обновлений", control: mode))
         if state.checked > 0 {
             let time = DateFormatter.localizedString(from: Date(timeIntervalSince1970: state.checked), dateStyle: .medium, timeStyle: .short)
-            stack.addArrangedSubview(label(L10n.format("Последняя проверка · %@", time), size: 12, color: Palette.muted))
+            stack.addArrangedSubview(wrappedLabel(L10n.format("Последняя проверка · %@", time), size: 12, color: Palette.muted))
         }
         let summary = wrappedLabel(updates.message.isEmpty ? updateSummary : updates.message, size: 14, color: Palette.body)
         summary.identifier = .init("updates.status")
@@ -99,20 +114,54 @@ extension AppController {
                 actions.append(button("Скачать обновление", primary: true, action: #selector(downloadUpdate(_:))))
             }
         }
-        stack.addArrangedSubview(horizontal(actions + [flexibleSpace()], spacing: 12))
-        if state.available && !busy {
-            if !state.skipped {
-                stack.addArrangedSubview(horizontal([button("Пропустить эту версию", action: #selector(skipUpdate(_:))),
-                                                     flexibleSpace()], spacing: 12))
-            }
-            if !state.notes.isEmpty {
-                let notes = wrappedLabel(state.notes, size: 13, color: Palette.body)
-                notes.isSelectable = true
-                stack.addArrangedSubview(notes)
-            }
+        var secondary = [button("Выпуски на GitHub", action: #selector(openReleases(_:)), height: 32)]
+        if state.available && !busy && !state.skipped {
+            secondary.append(button("Пропустить эту версию", action: #selector(skipUpdate(_:)), height: 32))
         }
-        stack.addArrangedSubview(horizontal([button("Выпуски на GitHub", action: #selector(openReleases(_:))),
-                                             flexibleSpace()], spacing: 12))
+        for buttons in [actions, secondary] {
+            let row = UpdateActions(views: buttons)
+            row.spacing = 10
+            row.detachesHiddenViews = false
+            stack.addArrangedSubview(row)
+        }
+        if !state.available || state.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            updates.notes = nil
+        } else if updates.notes?.source != state.notes {
+            updates.notes = ReleaseNotes(markdown: state.notes, preview: textEditor("", key: nil, height: 320))
+        }
+        if let notes = updates.notes {
+            let expand = compactIconButton("arrow.up.left.and.arrow.down.right", hint: "Развернуть описание выпуска",
+                                           identifier: "updates.expand", action: #selector(expandReleaseNotes(_:)))
+            let title = label("Что изменилось", size: 16, weight: .semibold, color: Palette.ink)
+            let header = horizontal([title, flexibleSpace(), expand], spacing: 8)
+            header.alignment = .centerY
+            stack.addArrangedSubview(vertical([header, notes.preview], spacing: 6))
+        }
+    }
+
+    @objc private func expandReleaseNotes(_ sender: NSButton) {
+        guard let notes = updates.notes, window.attachedSheet == nil else { return }
+        let size = window.contentLayoutRect.size
+        let rect = NSRect(x: 0, y: 0, width: min(840, size.width - 44), height: min(740, size.height - 80))
+        let panel = ApplicationWindow(contentRect: rect, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.title = L10n.text("Что изменилось") + " · " + updates.state.version
+        panel.appearance = window.appearance
+        panel.contentMinSize = NSSize(width: 380, height: 240)
+        let done = button("Готово", primary: true, action: #selector(closeReleaseNotes(_:)), height: 32)
+        done.keyEquivalent = "\u{1b}"
+        done.keyEquivalentModifierMask = []
+        let reader = textEditor("", key: nil, height: nil)
+        notes.configure(reader)
+        let body = vertical([stretchy(reader), horizontal([flexibleSpace(), done], spacing: 0)], spacing: 12)
+        embed(stretchy(body), in: panel.contentView!, inset: 16, fillHeight: true)
+        window.beginSheet(panel) { _ in notes.resume(from: reader, in: notes.preview) }
+        panel.makeFirstResponder(reader.documentView)
+        panel.contentView?.layoutSubtreeIfNeeded()
+        notes.resume(from: notes.preview, in: reader)
+    }
+
+    @objc private func closeReleaseNotes(_ sender: NSButton) {
+        if let panel = sender.window { panel.sheetParent?.endSheet(panel) }
     }
 
     private var updateSummary: String {

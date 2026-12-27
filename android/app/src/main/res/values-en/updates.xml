@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="updates_title">App updates</string>
+    <string name="updates_notes_title">What’s new</string>
+    <string name="updates_link_error">Could not open the link.</string>
     <string name="updates_check">Check for updates</string>
     <string name="updates_checking">Checking GitHub…</string>
     <string name="updates_current">The app is up to date.</string>

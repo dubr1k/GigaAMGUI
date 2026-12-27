@@ -85,6 +85,8 @@ dependencies {
     implementation(project(":core:diarization"))
     implementation(project(":core:tinyasr"))
     implementation(libs.onnxruntime.android)
+    implementation(libs.commonmark.core)
+    implementation(libs.commonmark.tables)
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

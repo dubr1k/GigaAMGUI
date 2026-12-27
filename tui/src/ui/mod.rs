@@ -4,6 +4,7 @@ pub(crate) mod help;
 pub(crate) mod llm;
 pub(crate) mod log;
 pub(crate) mod menu;
+mod notes;
 pub(crate) mod processing;
 pub(crate) mod progress;
 pub(crate) mod results;
@@ -32,6 +33,9 @@ pub(crate) fn draw(frame: &mut ratatui::Frame, app: &mut App) {
     let p = *app.palette();
     app.hits.clear();
     let area = frame.area();
+    if app.update_notes.is_some() {
+        return notes::draw(frame, area, app);
+    }
     let rows = menu::MenuRows::of(app);
     // Rows above the input line, capped so that the main area keeps its 11 lines
     // (queue and panel 6, progress 5) and the input line is always visible.

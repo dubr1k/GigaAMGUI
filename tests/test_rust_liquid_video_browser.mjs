@@ -38,9 +38,9 @@ async function run() {
   await page.exposeFunction("invokeResult", invoke);
   const types = { html: "text/html; charset=utf-8", js: "application/javascript", css: "text/css", ttf: "font/ttf", svg: "image/svg+xml" };
   const server = createServer(async (req, res) => {
-    const path = req.url.slice(1) || "index.html";
+    const path = req.url.slice(1).split("?")[0] || "index.html";
     if (path === "favicon.ico") return res.writeHead(204).end();
-    if (!/^(?:fonts\/)?[\w.-]+\.(?:html|css|js|ttf|svg)$/.test(path)) return res.writeHead(404).end();
+    if (!/^(?:(?:fonts|release-notes)\/)?[\w.-]+\.(?:html|css|js|ttf|svg)$/.test(path)) return res.writeHead(404).end();
     const file = await readFile(join(root, path)).catch(() => null);
     if (!file) return res.writeHead(404).end();
     res.setHeader("Content-Type", types[path.split(".").at(-1)]);

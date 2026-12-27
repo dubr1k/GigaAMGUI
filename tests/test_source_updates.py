@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import io
+import json
+import re
 import subprocess
 import sys
 
@@ -97,8 +100,99 @@ def test_daily_check_opt_in_and_release_selection(tmp_path, monkeypatch, capsys)
     assert len(calls) == 2
 
 
+@pytest.fixture
+def available_update(tmp_path, monkeypatch):
+    from src.services.updates import source
+
+    asset = Asset(source.TARGET, "v9.1.0", "9.1.0", "source.tar.gz", 7, "f" * 64, 1)
+    notes = ("## Запись\n\n1. Выберите **MP4** и `file_name.zip`.\n"
+             "2. [Помощь](https://example.org/help) [локально](file:///hidden)\n\n"
+             "![alt](https://example.org/image)\n\n"
+             "\x1b]52;c;secret\x07\x1b[2J\x9b31mГотово\u202e")
+    offer = Offer("9.1.0", asset, notes)
+    monkeypatch.setenv("GIGAAM_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(source.github, "check", lambda *args: offer)
+    return source, offer
+
+
+def test_manual_release_notes_pipe_and_json(available_update, capsys, monkeypatch):
+    source, offer = available_update
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    assert source.main(["--check-update"]) == 0
+    text = capsys.readouterr().out
+    assert "python cli.py --download-update" in text
+    assert "1. Выберите MP4 и file_name.zip." in text
+    assert "Помощь (https://example.org/help) локально" in text
+    assert "Готово" in text
+    for unsafe in ("\x1b", "\x07", "\x9b", "\u202e", "secret", "file://", "example.org/image"):
+        assert unsafe not in text
+    assert source.main(["--check-update", "--json"]) == 0
+    raw = capsys.readouterr().out
+    assert "\x1b" not in raw
+    assert json.loads(raw)["notes"] == offer.notes
+
+
+def test_release_notes_do_not_change_startup_or_download_output(available_update, tmp_path, capsys, monkeypatch):
+    source, _ = available_update
+    assert source.main(["--update-mode", "notify"]) == 0
+    capsys.readouterr()
+    assert source.main(["--startup", "--json"]) == 0
+    assert "notes" not in json.loads(capsys.readouterr().out)
+    path = tmp_path / "source.tar.gz"
+    monkeypatch.setattr(source.github, "download", lambda *_: path)
+    for command in ("--download-update", "--update"):
+        assert source.main([command]) == 0
+        assert capsys.readouterr().out == f"{path}\n"
+
+
+@pytest.mark.parametrize("available, notes", [(False, "Unreleased"), (True, "  \n ")])
+def test_release_notes_absent_if_current_or_empty(available_update, monkeypatch, capsys, available, notes):
+    source, offer = available_update
+    current = Offer(offer.latest, offer.asset if available else None, notes)
+    monkeypatch.setattr(source.github, "check", lambda *_: current)
+    assert source.main(["--check-update", "--json"]) == 0
+    assert "notes" not in json.loads(capsys.readouterr().out)
+    assert source.main(["--check-update"]) == 0
+    assert len(capsys.readouterr().out.splitlines()) == 1
+
+
+def test_release_notes_without_rich_keep_code_and_table_content(available_update, monkeypatch):
+    source, offer = available_update
+    notes = "> Quote\n\n| OS | File |\n|---|---|\n| Linux | `pkg.zip` |\n\n```\n# **literal**\n```"
+    monkeypatch.setattr(source.github, "check", lambda *_: Offer(offer.latest, offer.asset, notes))
+    terminal = io.StringIO()
+    monkeypatch.setattr(terminal, "isatty", lambda: True)
+    monkeypatch.setattr(sys, "stdout", terminal)
+    monkeypatch.setitem(sys.modules, "rich.markdown", None)
+    assert source.main(["--check-update"]) == 0
+    text = terminal.getvalue()
+    assert "│ Quote" in text and "Linux  │  pkg.zip" in text
+    assert "# **literal**" in text and "---" not in text and "\x1b" not in text
+
+
+def test_release_notes_rich_folds_tables_without_truncating_or_linking(available_update, monkeypatch):
+    pytest.importorskip("rich.markdown")
+    source, offer = available_update
+    name = "desktop-with-a-very-long-offline-package-name.zip"
+    table = f"| OS | File |\n|---|---|\n| Linux | `{name}` |\n"
+    release = Offer(offer.latest, offer.asset, offer.notes + "\n\n" + table)
+    monkeypatch.setattr(source.github, "check", lambda *_: release)
+    terminal = io.StringIO()
+    monkeypatch.setattr(terminal, "isatty", lambda: True)
+    monkeypatch.setattr(sys, "stdout", terminal)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    monkeypatch.setenv("COLUMNS", "44")
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    assert source.main(["--check-update"]) == 0
+    raw = terminal.getvalue()
+    assert "\x1b[" in raw
+    text = re.sub(r"\x1b\[[\d;]*m", "", raw)
+    assert name in "".join(text.split())
+    assert "MP4" in text and "**" not in text and "https://example.org/help" in text
+    assert "\x1b" not in text and "secret" not in text and "file:///" not in text
+
+
 def test_source_cli_lists_models_without_loading_asr(monkeypatch, tmp_path):
-    import json
     import os
 
     result = subprocess.run([sys.executable, "cli.py", "--models", "--json"], capture_output=True, text=True,

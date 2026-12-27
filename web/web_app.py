@@ -140,6 +140,9 @@ if state.trusted_origins:
     )
 
 if STATIC_DIR.exists():
+    # Только общий рендерер заметок, не весь каталог Tauri.
+    notes_dir = STATIC_DIR.parents[1] / "desktop" / "ui" / "release-notes"
+    app.mount("/static/release-notes", StaticFiles(directory=notes_dir), name="release-notes")
     app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 # Маршруты — до mount_mcp: он оборачивает итоговый lifespan приложения, а

@@ -354,6 +354,24 @@ fn modal_key(app: &mut App, raw: KeyCode, code: KeyCode, ctrl: bool) -> Option<V
             _ => Vec::new(),
         });
     }
+    if let Some(notes) = &app.update_notes {
+        if ctrl && code == KeyCode::Char('c') {
+            return None;
+        }
+        let action = match code {
+            KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') => Action::CloseNotes,
+            KeyCode::Up => Action::Scroll(AreaId::Notes, -1),
+            KeyCode::Down => Action::Scroll(AreaId::Notes, 1),
+            KeyCode::PageUp => Action::Scroll(AreaId::Notes, -notes.page),
+            KeyCode::PageDown => Action::Scroll(AreaId::Notes, notes.page),
+            KeyCode::Home => Action::Scroll(AreaId::Notes, i32::MIN),
+            KeyCode::End => Action::Scroll(AreaId::Notes, i32::MAX),
+            KeyCode::Char('1') => Action::NotesLanguage(crate::i18n::Lang::Ru),
+            KeyCode::Char('2') => Action::NotesLanguage(crate::i18n::Lang::En),
+            _ => return Some(Vec::new()),
+        };
+        return Some(dispatch(app, action));
+    }
     // The help overlay is modal: it scrolls, closes, and swallows everything else
     // except Ctrl+C, which must always reach the quit path.
     if app.help_open && !(ctrl && code == KeyCode::Char('c')) {

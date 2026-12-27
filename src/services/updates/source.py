@@ -154,6 +154,8 @@ def main(argv=None, *, manager="source") -> int:
             # Никогда не заменяем рабочую копию разработчика или запущенный сервер.
             info["archive"] = str(github.download(release.asset, folder))
         if args.json:
+            if args.check_update and release.notes.strip():
+                info["notes"] = release.notes
             print(json.dumps(info))
         elif "archive" in info:
             print(info["archive"])
@@ -164,6 +166,10 @@ def main(argv=None, *, manager="source") -> int:
             if manager == "source":
                 hint = "python cli.py --download-update"
             print(f"GigaAM {__version__} → {release.latest} · {hint}")
+            if args.check_update and release.notes.strip():
+                from .terminal_notes import print_notes
+
+                print_notes(release.notes)
         return 0
     except (UpdateError, ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)

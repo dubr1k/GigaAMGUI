@@ -250,6 +250,7 @@ jobs:
           tests/test_data_paths.py
           tests/test_portable_data_interfaces.py
           tests/test_gui_data_directory.py
+          tests/test_gui_maintenance.py
           tests/test_app_boot.py
           tests/test_gui_processing_runs.py
           tests/test_download_models.py
@@ -831,6 +832,9 @@ jobs:
 
       - name: Build native Swift client
         run: swift build -c release --package-path macos/GigaAMLiquid
+
+      - name: Check the native update panel and release notes
+        run: swift test --package-path macos/GigaAMLiquid --filter MaintenanceTests
 
       - name: Assemble and verify app bundle
         id: archive

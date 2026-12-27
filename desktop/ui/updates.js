@@ -1,6 +1,8 @@
+import { setupReleaseNotes } from "./release-notes/notes.js";
+
 const day = 24 * 60 * 60 * 1000;
 
-export function setupUpdates({ document, invoke, settings, saveSettings, showToast, listen }) {
+export function setupUpdates({ document, invoke, settings, saveSettings, showToast, listen, copyText }) {
   const field = (name) => document.querySelector("#update-" + name);
   const mode = field("mode");
   const check = field("check");
@@ -8,7 +10,9 @@ export function setupUpdates({ document, invoke, settings, saveSettings, showToa
   const cancel = field("cancel");
   const skip = field("skip");
   const status = field("status");
-  const notes = field("notes");
+  const showNotes = setupReleaseNotes(field("details"), field("notes"), {
+    copyLink: (url) => copyText(url, document.documentElement.lang === "en" ? "Link copied" : "Ссылка скопирована"),
+  });
   let offer = {};
   let working = false;
   mode.value = settings.updateMode || (settings.autoUpdates === false ? "manual" : "notify");
@@ -23,8 +27,7 @@ export function setupUpdates({ document, invoke, settings, saveSettings, showToa
     status.textContent = message || (!supported ? "Обновление доступно в сборках для Windows и Linux AppImage."
       : version ? summary + " " + version + " · " + details
       : settings.updateCheck ? "Новых версий нет." : "Обновления загружаются с GitHub Releases.");
-    notes.textContent = offer.notes || "";
-    field("details").hidden = !version || !offer.notes;
+    showNotes(version && offer.notes);
     action.textContent = ready ? "Установить сейчас" : "Скачать";
     skip.textContent = skipped ? "Вернуть версию" : "Пропустить";
     action.hidden = !available;

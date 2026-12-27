@@ -46,7 +46,10 @@ pub(crate) const COMMANDS: [(&str, &str); 42] = [
     ),
     ("/settings", "open the Settings tab"),
     ("/help", "show the keys and commands"),
-    ("/update", "check GitHub for updates"),
+    (
+        "/update",
+        "check GitHub for updates and read the release notes",
+    ),
     ("/pets", "toggle the animated unicorn companion"),
     ("/llm-mode", "summary, tasks, terms, or custom"),
     ("/llm-prompt", "set a custom LLM prompt"),

@@ -161,8 +161,10 @@ jobs:
           echo 'LINUXDEPLOY_EXCLUDED_LIBRARIES=libpulse.so.0;libpulsecommon-*.so' >> "$GITHUB_ENV"
       - name: Install locked frontend dependencies
         run: npm ci
-      - name: Check JavaScript syntax
-        run: node --check ui/app.js
+      - name: Check JavaScript syntax and update UI
+        run: |
+          node --check ui/app.js
+          node --test ../tests/test_desktop_updates.mjs
       - name: Generate Liquid icons outside the Tauri source directory
         run: npx --no-install tauri icon ../assets/icon-liquid.png --output ../packaging/rust-liquid/generated/icons
       - name: Prepare corresponding TinyASR and TinyLID source resources
@@ -308,6 +310,7 @@ jobs:
           diff -r "$media/source" ../packaging/rust-liquid/generated/ffmpeg/source
           notices="$root/usr/lib/$product_name/licenses"
           cmp "$notices/GigaAMGUI-MIT.txt" ../LICENSE
+          cmp "$notices/Marked-MIT.txt" ../desktop/ui/release-notes/marked.LICENSE
           cmp "$notices/TinyASR-GPL-3.0.txt" ../licenses/TinyASR-GPL-3.0.txt
           cmp "$notices/Silero-VAD-MIT.txt" ../licenses/Silero-VAD-MIT.txt
           cmp "$notices/Whisper-MIT.txt" ../licenses/Whisper-MIT.txt
@@ -427,6 +430,7 @@ jobs:
           $notices = Join-Path $app.DirectoryName 'licenses'
           $checks = @{
             'GigaAMGUI-MIT.txt' = 'LICENSE'
+            'Marked-MIT.txt' = 'desktop/ui/release-notes/marked.LICENSE'
             'TinyASR-GPL-3.0.txt' = 'licenses/TinyASR-GPL-3.0.txt'
             'Silero-VAD-MIT.txt' = 'licenses/Silero-VAD-MIT.txt'
             'Whisper-MIT.txt' = 'licenses/Whisper-MIT.txt'
@@ -438,7 +442,7 @@ jobs:
             $bundled = Join-Path $notices $name
             $expected = Join-Path $env:GITHUB_WORKSPACE $checks[$name]
             if (!(Test-Path -PathType Leaf $bundled) -or (Get-FileHash $bundled).Hash -ne (Get-FileHash $expected).Hash) {
-              throw "Missing or changed TinyASR corresponding-source resource: $name"
+              throw "Missing or changed bundled notice or source: $name"
             }
           }
           $ffHeaders = & $dumpbin.FullName /headers $ffmpeg | Out-String

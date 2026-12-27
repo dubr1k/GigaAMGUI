@@ -510,7 +510,7 @@ fn bounded_line(reader: &mut impl BufRead, limit: usize) -> io::Result<Option<(V
 }
 
 /// Strip CSI, OSC/DCS strings and C0/C1 controls; preserve readable Unicode.
-fn sanitize(text: &str) -> String {
+pub(crate) fn sanitize(text: &str) -> String {
     enum Escape {
         Text,
         Start,

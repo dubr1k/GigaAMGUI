@@ -31,6 +31,8 @@ class ReleaseCache:
                     self._value = None
                 else:
                     self._value = {"current": __version__, "latest": offer.latest, "available": bool(offer.asset)}
+                    if offer.asset and offer.notes.strip():
+                        self._value["notes"] = offer.notes
                 self._until = time.monotonic() + 60
             if self._value is None:
                 raise HTTPException(503, "Release check failed")

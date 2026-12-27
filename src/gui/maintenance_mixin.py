@@ -22,6 +22,7 @@ from src.core.asr.models import ASR_MODELS, TINYASR_MODEL
 from src.services.updates.catalog import RELEASES
 
 from .maintenance_task import MaintenanceTask
+from .update_notes import UpdateNotes
 
 
 def _plain_label():
@@ -69,26 +70,29 @@ class MaintenanceMixin:
         self.update_box = group
         box = QVBoxLayout(group)
         box.setSpacing(self._px(8))
+        version = QHBoxLayout()
         label = _plain_label()
         self._bilingual(label.setText, f"Версия {__version__} · Автопроверка раз в сутки через GitHub Releases",
                         f"Version {__version__} · Automatic checks once a day via GitHub Releases")
-        box.addWidget(label)
+        version.addWidget(label, 1)
+        button = self._maintenance_button
+        button(version, "Выпуски на GitHub", "GitHub Releases", lambda: QDesktopServices.openUrl(QUrl(RELEASES)))
+        box.addLayout(version)
         self.update_mode_combo = QComboBox()
         self.update_mode_combo.activated.connect(self._change_update_mode)
         box.addWidget(self.update_mode_combo)
         self.update_status_label = _plain_label()
         box.addWidget(self.update_status_label)
         row = QHBoxLayout()
-        button = self._maintenance_button
         self.update_check_button = button(row, "Проверить обновления", "Check for Updates", self._check_update)
         self.update_download_button = button(row, "Скачать", "Download", self._download_update)
         self.update_install_button = button(row, "Установить и перезапустить", "Install and Relaunch", self._install_update)
         self.update_skip_button = button(row, "Пропустить версию", "Skip Version", lambda: self._run_update("update_skip"))
         self.update_cancel_button = button(row, "Отмена", "Cancel", self._update_task.cancel)
-        button(row, "Выпуски на GitHub", "GitHub Releases", lambda: QDesktopServices.openUrl(QUrl(RELEASES)))
         row.addStretch()
         box.addLayout(row)
-        self.update_notes = _plain_label()
+        self.update_notes = UpdateNotes(self)
+        self._bilingual(self.update_notes.setAccessibleName, "Что нового", "Release notes")
         box.addWidget(self.update_notes)
         layout.addWidget(group)
 
@@ -166,6 +170,9 @@ class MaintenanceMixin:
             return
         self._update_state = state
         self._render_update()
+        if self._update_command == "update_check" and not self._update_automatic and not self.update_notes.isHidden():
+            # После ручной проверки у блока появилась новая высота.
+            QTimer.singleShot(0, self._reveal_updates)
         if self._update_command in ("update_status", "update_mode"):
             if self._update_command == "update_mode":
                 self._install_failed = False
@@ -195,7 +202,11 @@ class MaintenanceMixin:
     def _go_to_updates(self):
         self._show_tab("settings")
         self.settings_categories.setCurrentIndex(0)
-        self.settings_categories.currentWidget().ensureWidgetVisible(self.update_box)
+        QTimer.singleShot(0, self._reveal_updates)
+
+    def _reveal_updates(self):
+        if self.update_box.isVisible():
+            self.settings_categories.currentWidget().ensureWidgetVisible(self.update_box)
 
     def _update_error(self, message):
         self._update_error_text = message
@@ -236,8 +247,7 @@ class MaintenanceMixin:
         self.update_download_button.setVisible(bool(available and can and not state.get("ready") and not busy))
         self.update_install_button.setVisible(bool(available and can and state.get("ready") and not busy))
         self.update_skip_button.setVisible(bool(available and not state.get("skipped") and not busy))
-        self.update_notes.setText(state.get("notes", ""))
-        self.update_notes.setVisible(bool(available and self.update_notes.text()))
+        self.update_notes.set_notes(state.get("notes") if available else None)
         if busy == "update_install":
             text = self._t("Подготовка перезапуска…", "Preparing to relaunch…")
         elif busy:
