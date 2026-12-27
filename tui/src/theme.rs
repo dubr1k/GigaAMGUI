@@ -92,6 +92,20 @@ impl Palette {
         disabled: Color::Reset,
     };
 
+    /// На заданном фоне панели нельзя наследовать цвет текста терминала:
+    /// светлая тема в тёмном терминале иначе даёт белое на белом.
+    pub(crate) fn on_status_background(mut self) -> Self {
+        if let (Color::Reset, Color::Rgb(r, g, b)) = (self.text, self.status_bg) {
+            let luma = 3 * u16::from(r) + 6 * u16::from(g) + u16::from(b);
+            self.text = if luma > 1280 {
+                Color::Black
+            } else {
+                Color::White
+            };
+        }
+        self
+    }
+
     /// Заголовок блока: основной цвет, жирный.
     pub(crate) fn title(&self) -> Style {
         Style::new().fg(self.text).add_modifier(Modifier::BOLD)

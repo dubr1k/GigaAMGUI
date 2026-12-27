@@ -2,7 +2,7 @@
 use crate::{i18n::Lang, theme::Palette, worker_session::sanitize};
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd};
 use ratatui::{
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
     widgets::{Block, Borders, Padding, Paragraph, Wrap},
 };
@@ -18,17 +18,7 @@ pub(crate) struct Notes {
 
 impl Notes {
     pub(crate) fn new(source: &str, p: &Palette) -> Self {
-        // У некоторых тем задан фон, но текст наследует цвет терминала.
-        // На тёмном терминале это даёт белое на белом в светлой теме и наоборот.
-        let mut p = *p;
-        if let (Color::Reset, Color::Rgb(r, g, b)) = (p.text, p.status_bg) {
-            let luma = 3 * u16::from(r) + 6 * u16::from(g) + u16::from(b);
-            p.text = if luma > 1280 {
-                Color::Black
-            } else {
-                Color::White
-            };
-        }
+        let p = p.on_status_background();
         // ESC и его параметры могут попасть в разные токены Markdown.
         let stripped;
         let escapes = ['\x1b', '\u{90}', '\u{9b}', '\u{9d}', '\u{9e}', '\u{9f}'];
