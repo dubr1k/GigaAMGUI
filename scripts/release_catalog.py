@@ -52,6 +52,8 @@ def build_catalog(directory: Path, tag: str, notes: str, commit: str, android: s
                   *, now: int | None = None, required=False) -> dict:
     version = tag.removeprefix("v")
     major, minor, patch, rebuild = version_key(version)
+    if required and android != version:
+        raise ValueError(f"Android {android} does not match release tag {tag}")
     issued = int(time.time()) if now is None else now
     entries = []
     for name, (product, system, arch, variant) in artifacts(tag, android).items():

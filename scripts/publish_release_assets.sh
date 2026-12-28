@@ -18,7 +18,6 @@ set -euo pipefail
 TAG="${1:?tag, e.g. v2.1.3}"
 ASSETS_DIR="${2:?directory with release assets}"
 NOTES="${3:?release notes file}"
-VERSION="${TAG#v}"
 ATTEMPTS="${PUBLISH_UPLOAD_ATTEMPTS:-5}"
 
 shopt -s nullglob
@@ -31,10 +30,10 @@ test -f "$NOTES" || { echo "Missing release notes: $NOTES" >&2; exit 1; }
 
 if gh release view "$TAG" >/dev/null 2>&1; then
   echo "Release $TAG exists; refreshing title and notes"
-  gh release edit "$TAG" --draft --title "$VERSION" --notes-file "$NOTES" >/dev/null
+  gh release edit "$TAG" --draft --title "$TAG" --notes-file "$NOTES" >/dev/null
 else
   echo "Creating draft release $TAG"
-  gh release create "$TAG" --draft --title "$VERSION" --notes-file "$NOTES" >/dev/null
+  gh release create "$TAG" --draft --title "$TAG" --notes-file "$NOTES" >/dev/null
 fi
 
 for file in "${FILES[@]}"; do

@@ -13,7 +13,7 @@
 
 [🇷🇺 Русская версия](README.md) · **🇺🇸 English**
 
-**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.0](docs/RELEASE_NOTES_4.0.0.md#english)
+**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.1](docs/RELEASE_NOTES_4.0.1.md#english)
 
 GigaAMGUI turns a recording of an interview, meeting or lecture into text. Open
 an audio or video file, enable speaker separation and get a transcript with
@@ -52,6 +52,7 @@ for the available builds.
 - [Live: recording and real-time transcription](#live-recording-and-real-time-transcription)
 - [LLM: summaries, action items and custom prompts](#llm-summaries-action-items-and-custom-prompts)
 - [Subtitles](#subtitles)
+- [Podcast or interview from separate tracks](#podcast-or-interview-from-separate-tracks)
 - [Diarization — who speaks](#diarization--who-speaks)
 - [Audio preprocessing and noise reduction](#audio-preprocessing-and-noise-reduction)
 - [ASR backend](#asr-backend)
@@ -129,9 +130,9 @@ Dark mode: [LLM](assets/screenshots/liquid-llm-dark.png) · [LLM settings](asset
 
 ## Android
 
-[GigaAM GUI](android/README.md) **4.0.0** recognizes speech right on the device.
+[GigaAM GUI](android/README.md) **4.0.1** recognizes speech right on the device.
 The app (`dev.dubr1k.gigaam`) requires Android 9 or newer.
-For most phones use `GigaAM-4.0.0-arm64-v8a.apk`; the separate `armeabi-v7a`,
+For most phones use `GigaAM-4.0.1-arm64-v8a.apk`; the separate `armeabi-v7a`,
 `x86_64`, `x86` and universal APKs are listed in
 [how to choose an APK and keep your data](android/RELEASE.md).
 
@@ -291,7 +292,7 @@ network nor a Hugging Face token — see [Offline builds](#offline-builds).
 | Linux x64 — Rust Liquid | `GigaAMGUI-Rust-Liquid-linux-x64.AppImage` |
 | Windows x64 — PyQt | `GigaAMTranscriber-windows-x64.exe` or `GigaAMTranscriber-windows-x64-offline.zip` |
 | Linux x64 — PyQt | `GigaAMTranscriber-linux-x64` or `GigaAMTranscriber-linux-x64-offline.zip` |
-| Android 9 and newer | `GigaAM-4.0.0-arm64-v8a.apk` for most phones, `GigaAM-4.0.0-universal.apk` if the architecture is unknown |
+| Android 9 and newer | `GigaAM-4.0.1-arm64-v8a.apk` for most phones, `GigaAM-4.0.1-universal.apk` if the architecture is unknown |
 
 **Android.** Install one APK. The separate `armeabi-v7a`, `x86` and `x86_64`
 variants take less space than the universal one. Download the models you need
@@ -490,7 +491,7 @@ TUI is open are not rolled back, and values this TUI build cannot use (such as
 MLX on Linux) are not overwritten. The TUI picks up outside changes on its next
 start.
 
-**TUI 2.2.2.** The interface is Russian by default; `/lang ru|en` (the
+**TUI 4.0.1.** The interface is Russian by default; `/lang ru|en` (the
 «Language» row in Settings, or `--lang en` at start-up) switches it and stores
 the choice in the `language` setting shared with the desktop app. Four tabs —
 **Processing**, **LLM**, **Settings**, **Log** — are reached with F1–F4,
@@ -724,6 +725,18 @@ time is distributed inside the original recognition segment. With diarization,
 SRT labels a speaker only when the speaker changes (`Спикер №1:`), while VTT
 adds a standard `<v Спикер №1>` to every cue — invisible in players but needed
 for attribution and styling.
+
+## Podcast or interview from separate tracks
+
+In the classic PyQt app, add one file per participant and select **Podcast /
+interview: one file per speaker** under diarization. Queue order determines speaker
+numbers. Choose the output formats and start processing. By default the combined
+transcript is saved next to the first track.
+
+Export all tracks from the same starting point, including leading silence. The app
+transcribes each track without diarization and orders turns by time, producing one
+file per format such as `podcast_diarize.txt` or `podcast.srt`. It does not mix audio.
+For the CLI, use `--podcast` with multiple `-f` arguments, without `--diarize` or `--speakers`.
 
 ## Diarization — who speaks
 

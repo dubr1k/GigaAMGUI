@@ -101,6 +101,13 @@ def test_refuses_bad_metadata_even_if_signed(release, key, changes):
         verify(sign(doc, key), now=2000, public_key=public(key))
 
 
+def test_release_catalog_refuses_a_different_android_version(tmp_path):
+    from scripts.release_catalog import build_catalog
+
+    with pytest.raises(ValueError, match="Android"):
+        build_catalog(tmp_path, "v4.0.1", "Notes", "a" * 40, "4.0.0", 4000000, required=True)
+
+
 def test_rebuild_order_and_format():
     from src.services.updates.catalog import UpdateError, version_key
 

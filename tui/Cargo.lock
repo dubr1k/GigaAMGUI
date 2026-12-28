@@ -750,7 +750,7 @@ dependencies = [
 
 [[package]]
 name = "gigaam-tui"
-version = "2.2.2"
+version = "4.0.1"
 dependencies = [
  "crossterm",
  "image",

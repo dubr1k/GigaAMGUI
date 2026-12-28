@@ -45,9 +45,10 @@ def test_api_examples_use_openai_contract() -> None:
         assert "Authorization: Bearer" in text or "Bearer " in text, rel
 
 
-def test_all_desktop_version_sources_match_release():
+def test_all_app_version_sources_match_release():
     import ast
     import json
+    import re
 
     try:
         import tomllib
@@ -69,7 +70,13 @@ def test_all_desktop_version_sources_match_release():
     cargo = tomllib.loads((ROOT / "desktop/src-tauri/Cargo.toml").read_text(encoding="utf-8"))
     cargo_lock = tomllib.loads((ROOT / "desktop/src-tauri/Cargo.lock").read_text(encoding="utf-8"))
     locked_app = next(package for package in cargo_lock["package"] if package["name"] == "gigaam-desktop")
+    gradle = (ROOT / "android/app/build.gradle.kts").read_text(encoding="utf-8")
+    android, = re.findall(r'^\s*versionName\s*=\s*"([^"]+)"\s*$', gradle, re.M)
+    tui = tomllib.loads((ROOT / "tui/Cargo.toml").read_text(encoding="utf-8"))
+    tui_lock = tomllib.loads((ROOT / "tui/Cargo.lock").read_text(encoding="utf-8"))
+    locked_tui = next(package for package in tui_lock["package"] if package["name"] == "gigaam-tui")
     assert {
+        android, tui["package"]["version"], locked_tui["version"],
         bundle_version, package["version"], npm_lock["version"], npm_lock["packages"][""]["version"],
         tauri["version"], cargo["package"]["version"], locked_app["version"],
     } == {__version__}

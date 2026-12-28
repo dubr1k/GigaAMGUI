@@ -536,7 +536,7 @@ def preview(driver, folder):
                  'release-notes/notes.css', 'release-notes/marked.esm.js'):
         (folder / name).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(frontend / name, folder / name)
-    shutil.copyfile(ROOT / 'docs/RELEASE_NOTES_4.0.0.md', folder / 'notes.md')
+    shutil.copyfile(ROOT / 'docs/RELEASE_NOTES_4.0.1.md', folder / 'notes.md')
     html = (frontend / 'index.html').read_text(encoding='utf-8')
     start = html.index('<details hidden open id="update-details">')
     panel = html[start:html.index('</details>', start) + len('</details>')]

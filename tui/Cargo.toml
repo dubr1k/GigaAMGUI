@@ -1,6 +1,6 @@
 [package]
 name = "gigaam-tui"
-version = "2.2.2"
+version = "4.0.1"
 edition = "2021"
 description = "Terminal UI for GigaAM Transcriber"
 
