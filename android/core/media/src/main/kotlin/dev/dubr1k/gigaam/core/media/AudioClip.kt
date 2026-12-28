@@ -1,5 +1,13 @@
 package dev.dubr1k.gigaam.core.media
 
+/** Моно PCM. Один потребитель, диапазоны [from, to), владелец закрывает после всех проходов. */
+interface PcmSource : java.io.Closeable {
+    val sampleRate: Int
+    val sampleCount: Int
+    val durationSeconds: Double get() = sampleCount.toDouble() / sampleRate
+    fun read(from: Int, to: Int): FloatArray
+}
+
 /**
  * Монофонический фрагмент аудио в диапазоне −1…1.
  *
@@ -8,9 +16,11 @@ package dev.dubr1k.gigaam.core.media
  */
 data class AudioClip(
     val samples: FloatArray,
-    val sampleRate: Int,
-) {
-    val durationSeconds: Double get() = samples.size.toDouble() / sampleRate
+    override val sampleRate: Int,
+) : PcmSource {
+    override val sampleCount: Int get() = samples.size
+    override fun read(from: Int, to: Int) = samples.copyOfRange(from, to)
+    override fun close() = Unit
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

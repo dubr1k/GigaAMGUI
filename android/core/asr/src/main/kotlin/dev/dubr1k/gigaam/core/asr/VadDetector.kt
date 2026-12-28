@@ -1,5 +1,7 @@
 package dev.dubr1k.gigaam.core.asr
 
+import dev.dubr1k.gigaam.core.media.PcmSource
+
 /**
  * Детектор речи: по моно-сигналу отдаёт вероятность речи на кадр.
  *
@@ -11,5 +13,5 @@ interface VadDetector {
     /** Время в секундах на кадр (шаг кадрирования). */
     val frameDurationSeconds: Double
 
-    fun speechProbabilities(samples: FloatArray, sampleRate: Int): FloatArray
+    fun speechProbabilities(clip: PcmSource): FloatArray
 }

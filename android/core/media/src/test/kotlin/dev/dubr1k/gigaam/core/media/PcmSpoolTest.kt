@@ -23,6 +23,37 @@ class PcmSpoolTest {
         }
     }
 
+    @Test fun interruptedReadClosesAnAlreadyUnlinkedFile() {
+        val clip = PcmSpool.decode(folder.root, converter, 16000) {
+            it.append(FloatArray(32768) { index -> index.toFloat() }, 1, 16000)
+        }
+        assertTrue(folder.root.listFiles()!!.isEmpty())
+        try {
+            clip.use {
+                assertArrayEquals(floatArrayOf(16383f, 16384f), it.read(16383, 16385), 0f)
+                Thread.currentThread().interrupt()
+                it.read(0, 100)
+                fail("ignored cancellation")
+            }
+        } catch (_: InterruptedException) {
+            assertThrows(java.io.IOException::class.java) { clip.read(0, 1) }
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    @Test fun recorderWavUsesOneResamplerAcrossBlocksAndKeepsTheTail() {
+        val wav = folder.newFile("rec.wav")
+        WavFileWriter(wav, 44100, 2).use { writer ->
+            writer.append(ShortArray(41002) { (it * 127).toShort() })
+        }
+        val reference = converter.resample(WavDecoder().decode(wav.readBytes()).samples, 44100, 16000)
+        PcmSpool.decode(folder.root, converter, 16000) { WavDecoder().appendRecording(wav, it) }.use {
+            assertArrayEquals(reference.samples, it.read(0, it.sampleCount), 0f)
+        }
+        assertTrue(wav.isFile)
+    }
+
     @Test fun matchesWholeTrackAcrossIrregularBuffers() {
         for (rate in listOf(8000, 16000, 44100, 48000, 96000)) {
             for (length in listOf(0, 1, 23, 49, 100003)) {
@@ -36,7 +67,7 @@ class PcmSpoolTest {
                         pos += count
                     }
                 }
-                assertArrayEquals("$rate/$length", expected.samples, actual.samples, 0f)
+                actual.use { assertArrayEquals("$rate/$length", expected.samples, it.read(0, it.sampleCount), 0f) }
             }
         }
         assertEquals(0, folder.root.listFiles()!!.size)
@@ -48,8 +79,11 @@ class PcmSpoolTest {
         val clip = PcmSpool.decode(folder.root, converter, 16000, 16000L * 16 * 60) { out ->
             repeat(frames / 1024) { out.append(block, 2, 48000) }
         }
-        assertEquals(16000 * 16 * 60, clip.samples.size)
-        assertEquals(0.5f, clip.samples[clip.samples.size / 2], 0.00001f)
+        clip.use {
+            assertEquals(16000 * 16 * 60, it.sampleCount)
+            val middle = it.sampleCount / 2
+            assertEquals(0.5f, it.read(middle, middle + 1).single(), 0.00001f)
+        }
         assertEquals(0, folder.root.listFiles()!!.size)
     }
 
@@ -67,8 +101,10 @@ class PcmSpoolTest {
             it.append(floatArrayOf(1f, -1f), 2, 16000)
             it.append(FloatArray(480) { 1f }, 1, 48000)
         }
-        assertEquals(161, clip.samples.size)
-        assertEquals(0f, clip.samples.first(), 0f)
-        assertTrue(clip.samples.last() > 0.5f)
+        clip.use {
+            assertEquals(161, it.sampleCount)
+            assertTrue(it.read(160, 161).single() > 0.5f)
+            assertEquals(0f, it.read(0, 1).single(), 0f)
+        }
     }
 }

@@ -185,7 +185,7 @@ JNIEXPORT jint JNICALL Java_dev_dubr1k_gigaam_audio_FfAudio_decodeWithTrack(
     (void)self;
     jint chosen = 0;
     int status = decode_internal(env, descriptor, track, sink, &chosen);
-    if (selectedTrackOut && (*env)->GetArrayLength(env, selectedTrackOut) > 0) {
+    if (!(*env)->ExceptionCheck(env) && selectedTrackOut && (*env)->GetArrayLength(env, selectedTrackOut) > 0) {
         (*env)->SetIntArrayRegion(env, selectedTrackOut, 0, 1, &chosen);
     }
     return status;

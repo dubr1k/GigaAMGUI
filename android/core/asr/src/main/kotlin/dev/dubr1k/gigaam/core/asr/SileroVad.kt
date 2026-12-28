@@ -3,6 +3,8 @@ package dev.dubr1k.gigaam.core.asr
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
@@ -30,44 +32,19 @@ class SileroVad(
 
     override val frameDurationSeconds: Double = VadSegmentation.FRAME_DURATION_SECONDS
 
-    override fun speechProbabilities(samples: FloatArray, sampleRate: Int): FloatArray {
-        require(sampleRate == VadSegmentation.SAMPLE_RATE) {
-            "Silero VAD в этой сборке рассчитан на 16 кГц, получено $sampleRate"
+    fun speechProbabilities(samples: FloatArray, sampleRate: Int): FloatArray =
+        speechProbabilities(AudioClip(samples, sampleRate))
+
+    override fun speechProbabilities(clip: PcmSource): FloatArray {
+        require(clip.sampleRate == VadSegmentation.SAMPLE_RATE) {
+            "Silero VAD в этой сборке рассчитан на 16 кГц, получено ${clip.sampleRate}"
         }
-        if (samples.isEmpty()) return FloatArray(0)
-
-        val hop = VadSegmentation.HOP_SIZE
-        val context = VadSegmentation.CONTEXT_SIZE
-        val frameLength = context + hop
-        val probabilities = ArrayList<Float>()
-
         var state = FloatArray(2 * 128)
-
-        // Первый кадр: 64 нуля контекста перед началом записи.
-        val first = FloatArray(frameLength)
-        samples.copyInto(first, destinationOffset = context, startIndex = 0, endIndex = minOf(hop, samples.size))
-        val firstInference = infer(first, state)
-        probabilities.add(firstInference.first)
-        state = firstInference.second
-
-        var offset = hop - context
-        while (offset + frameLength <= samples.size) {
-            val frame = samples.copyOfRange(offset, offset + frameLength)
-            val inference = infer(frame, state)
-            probabilities.add(inference.first)
-            state = inference.second
-            offset += hop
+        return frameProbabilities(clip) { frame ->
+            val (probability, next) = infer(frame, state)
+            state = next
+            probability
         }
-
-        val tail = samples.size % hop
-        if (tail != 0 && samples.size > hop) {
-            val chunkStart = samples.size - tail - context
-            val frame = FloatArray(frameLength)
-            samples.copyInto(frame, destinationOffset = 0, startIndex = chunkStart, endIndex = samples.size)
-            probabilities.add(infer(frame, state).first)
-        }
-
-        return probabilities.toFloatArray()
     }
 
     private fun infer(frame: FloatArray, state: FloatArray): Pair<Float, FloatArray> {
@@ -103,4 +80,26 @@ class SileroVad(
     override fun close() {
         session.close()
     }
+}
+
+/** Граница чтения не сбрасывает ни контекст Silero, ни состояние модели. */
+internal fun frameProbabilities(clip: PcmSource, infer: (FloatArray) -> Float): FloatArray {
+    val hop = VadSegmentation.HOP_SIZE
+    val context = VadSegmentation.CONTEXT_SIZE
+    val frame = FloatArray(context + hop)
+    val count = (clip.sampleCount.toLong() + hop - 1) / hop
+    val probabilities = FloatArray(count.toInt())
+    var index = 0
+    for (start in 0 until clip.sampleCount step 32 * hop) {
+        val block = clip.read(start, start + minOf(32 * hop, clip.sampleCount - start))
+        for (offset in block.indices step hop) {
+            if (Thread.interrupted()) throw InterruptedException()
+            val available = minOf(hop, block.size - offset)
+            block.copyInto(frame, context, offset, offset + available)
+            if (available < hop) frame.fill(0f, context + available)
+            probabilities[index++] = infer(frame)
+            frame.copyInto(frame, 0, hop, hop + context)
+        }
+    }
+    return probabilities
 }

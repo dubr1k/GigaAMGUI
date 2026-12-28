@@ -3,7 +3,7 @@ package dev.dubr1k.gigaam.audio
 import android.content.Context
 import android.net.Uri
 import dev.dubr1k.gigaam.R
-import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
 import dev.dubr1k.gigaam.core.media.PcmSpool
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.models.AsrModelPreferences
@@ -17,7 +17,7 @@ import java.util.concurrent.CancellationException
 
 /** Результат декодирования с фактическим 1-индексом выбранной аудиодорожки. */
 data class DecodedAudio(
-    val clip: AudioClip,
+    val clip: PcmSource,
     /** Фактический 1-индекс аудиопотока в контейнере (даже при автовыборе FFmpeg). */
     val audioTrackIndex: Int = 1,
     val decoderKind: String = PlatformAudioDecoder.DECODER_PLATFORM,
@@ -26,9 +26,9 @@ data class DecodedAudio(
 /** -1: Android с резервным декодером; 0: лучшая дорожка FFmpeg; 1…: номер среди аудиодорожек. */
 internal fun importAudio(
     mode: Int,
-    platform: () -> AudioClip,
-    native: (Int) -> AudioClip,
-): AudioClip = importAudioWithTrack(
+    platform: () -> PcmSource,
+    native: (Int) -> PcmSource,
+): PcmSource = importAudioWithTrack(
     mode = mode,
     platform = { DecodedAudio(platform(), audioTrackIndex = 1, decoderKind = PlatformAudioDecoder.DECODER_PLATFORM) },
     native = { track -> DecodedAudio(native(track), audioTrackIndex = if (track > 0) track else 1, decoderKind = DECODER_FFMPEG) },
@@ -42,7 +42,8 @@ internal fun importAudioWithTrack(
     if (mode >= 0) return native(mode)
     try {
         val audio = platform()
-        if (audio.clip.samples.isNotEmpty()) return audio
+        if (audio.clip.sampleCount > 0) return audio
+        audio.clip.close()
     } catch (error: LocalizedError) {
         if (error.messageRes == R.string.error_audio_too_long || error.messageRes == R.string.error_open_file ||
             error.cause is CancellationException || error.cause is SecurityException
@@ -57,16 +58,13 @@ internal class AudioImport(private val context: Context) {
     private val platform = PlatformAudioDecoder(context)
     private val settings = AsrModelPreferences(context)
 
-    fun decode(uri: Uri): AudioClip = decodeWithTrack(uri).clip
-
     fun decodeWithTrack(uri: Uri, forcedTrack: Int? = null): DecodedAudio {
         val mode = forcedTrack ?: settings.audioMode
         return importAudioWithTrack(mode, { platform.decodeWithTrack(uri) }) { track ->
             if (!FfAudio.available) throw LocalizedError(R.string.ff_unavailable)
             var chosenTrack = if (track > 0) track else 1
             try {
-                val maxSamples = minOf(Int.MAX_VALUE.toLong(), Runtime.getRuntime().maxMemory() / 8)
-                val clip = PcmSpool.decode(context.cacheDir, Resampler(), Resampler.TARGET_RATE, maxSamples) { sink ->
+                val clip = PcmSpool.decode(context.cacheDir, Resampler(), Resampler.TARGET_RATE) { sink ->
                     // Не переиспользуем дескриптор, который уже читал MediaExtractor.
                     val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                         ?: throw LocalizedError(R.string.error_open_file)
@@ -113,17 +111,17 @@ internal class AudioImport(private val context: Context) {
             target.setLastModified(System.currentTimeMillis())
             return target
         }
-        val decoded = decodeWithTrack(uri, forcedTrack = audioTrackIndex.coerceAtLeast(1))
-        val samples = decoded.clip.samples
-        val byteCount = samples.size.toLong() * 2L + WAV_HEADER_BYTES
-        if (byteCount > MAX_PLAYBACK_CACHE_BYTES) {
-            throw LocalizedError(R.string.error_audio_too_long)
-        }
         val tmp = File(cacheDir, "${target.name}.tmp")
-        writePcm16MonoWav(tmp, samples, decoded.clip.sampleRate)
-        if (!tmp.renameTo(target)) {
+        try {
+            decodeWithTrack(uri, forcedTrack = audioTrackIndex.coerceAtLeast(1)).clip.use { clip ->
+                if (clip.sampleCount * 2L + WAV_HEADER_BYTES > MAX_PLAYBACK_CACHE_BYTES) {
+                    throw LocalizedError(R.string.error_audio_too_long)
+                }
+                writePcm16MonoWav(tmp, clip)
+            }
+            if (!tmp.renameTo(target)) throw IOException("Не удалось сохранить временный WAV для плеера")
+        } finally {
             tmp.delete()
-            throw IOException("Не удалось сохранить временный WAV для плеера")
         }
         cleanupPlaybackCache(cacheDir)
         return target
@@ -160,8 +158,9 @@ internal class AudioImport(private val context: Context) {
             }
         }
 
-        private fun writePcm16MonoWav(file: File, samples: FloatArray, sampleRate: Int) {
-            val dataBytes = samples.size * 2
+        private fun writePcm16MonoWav(file: File, clip: PcmSource) {
+            val sampleRate = clip.sampleRate
+            val dataBytes = clip.sampleCount * 2
             val header = ByteBuffer.allocate(WAV_HEADER_BYTES).order(ByteOrder.LITTLE_ENDIAN)
             header.put("RIFF".toByteArray(Charsets.US_ASCII))
             header.putInt(36 + dataBytes)
@@ -181,10 +180,11 @@ internal class AudioImport(private val context: Context) {
                 out.write(header.array())
                 val chunk = ByteArray(8192)
                 var pos = 0
-                while (pos < samples.size) {
-                    val count = minOf(chunk.size / 2, samples.size - pos)
+                while (pos < clip.sampleCount) {
+                    val count = minOf(chunk.size / 2, clip.sampleCount - pos)
+                    val samples = clip.read(pos, pos + count)
                     for (i in 0 until count) {
-                        val s = (samples[pos + i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                        val s = (samples[i].coerceIn(-1f, 1f) * 32767f).toInt().toShort()
                         chunk[i * 2] = (s.toInt() and 0xFF).toByte()
                         chunk[i * 2 + 1] = ((s.toInt() ushr 8) and 0xFF).toByte()
                     }

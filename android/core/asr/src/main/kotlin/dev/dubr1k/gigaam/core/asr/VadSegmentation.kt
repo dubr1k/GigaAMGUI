@@ -85,7 +85,9 @@ object VadSegmentation {
         )
         for (segment in tail) {
             var start = segment.startSample
-            val end = segment.endSample
+            // Последний кадр VAD дополнен нулями. Его конец нельзя считать
+            // доступной речью при выборе разреза; служебный infinity не трогаем.
+            val end = if (start < waveformLength) minOf(segment.endSample, waveformLength) else segment.endSample
             if (start - currentEnd < minSilenceDuration && end - currentStart < maxSpeechDuration) {
                 currentEnd = end
                 continue
@@ -99,8 +101,14 @@ object VadSegmentation {
                 )
             }
             while (end - start > maxSpeechDuration) {
-                result += VadSegment(maxOf(start - speechPad, 0), start + maxSpeechDuration + speechPad)
-                start += maxSpeechDuration
+                // Не оставляем в конце непрерывной речи обрывок, который затем
+                // отфильтруется как короткий всплеск или исчезнет в перекрытии.
+                val cut = start + maxSpeechDuration
+                val split = if (end - cut <= minSpeechDuration + 2 * speechPad) {
+                    start + (end - start) / 2
+                } else cut
+                result += VadSegment(maxOf(start - speechPad, 0), split + speechPad)
+                start = split
             }
             currentStart = start
             currentEnd = end

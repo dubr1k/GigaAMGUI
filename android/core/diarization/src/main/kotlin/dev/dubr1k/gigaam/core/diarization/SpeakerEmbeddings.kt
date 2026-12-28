@@ -1,5 +1,8 @@
 package dev.dubr1k.gigaam.core.diarization
 
+import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
+
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -39,7 +42,10 @@ class SpeakerEmbeddings(
     )
     private val features = WespeakerFeatures(sampleRate)
 
-    fun extract(samples: FloatArray, segmentation: SegmentationResult, progress: (Int, Int) -> Unit = { _, _ -> }): EmbeddingResult {
+    fun extract(samples: FloatArray, segmentation: SegmentationResult, progress: (Int, Int) -> Unit = { _, _ -> }): EmbeddingResult =
+        extract(AudioClip(samples, sampleRate), segmentation, progress)
+
+    fun extract(clip: PcmSource, segmentation: SegmentationResult, progress: (Int, Int) -> Unit = { _, _ -> }): EmbeddingResult {
         progress(0, 0)
         val windows = segmentation.windows
         val local = SpeakerSegmentation.LOCAL_SPEAKERS
@@ -63,7 +69,7 @@ class SpeakerEmbeddings(
             for (frame in frames.indices) {
                 if (frames[frame][speaker] >= threshold) {
                     speechFrames++
-                    lengths[row] += (samples.size - start - frame * frameSamples).coerceIn(0, frameSamples)
+                    lengths[row] += (clip.sampleCount - start - frame * frameSamples).coerceIn(0, frameSamples)
                 }
             }
             if (speechFrames * segmentation.frameStep < minSpeechSeconds || lengths[row] < minSamples) continue
@@ -86,10 +92,12 @@ class SpeakerEmbeddings(
                 val speaker = localSpeakers[row]
                 val frames = segmentation.probabilities[window]
                 val start = (segmentation.windowStarts[window] * sampleRate).toInt()
+                val available = minOf(frames.size * frameSamples, clip.sampleCount - start)
+                val samples = clip.read(start, start + available)
                 val picked = FloatArray(lengths[row])
                 var offset = 0
                 for (frame in frames.indices) {
-                    val from = start + frame * frameSamples
+                    val from = frame * frameSamples
                     if (from >= samples.size) break
                     if (frames[frame][speaker] >= threshold) {
                         val end = minOf(samples.size, from + frameSamples)

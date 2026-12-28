@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.core.media
 
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -19,6 +20,27 @@ class WavDecoder {
         val header = parseHeader(bytes)
         val samples = readSamples(bytes, header)
         return AudioClip(samples, header.sampleRate)
+    }
+
+    /** Только собственные файлы [WavFileWriter] с фиксированным заголовком. */
+    fun appendRecording(file: java.io.File, sink: PcmSpool) {
+        RandomAccessFile(file, "r").use { input ->
+            val bytes = ByteArray(WavFileWriter.HEADER_SIZE)
+            if (input.length() < bytes.size) throw MediaFormatException("Файл короче заголовка WAV")
+            input.readFully(bytes)
+            val header = parseHeader(bytes)
+            val declared = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(40).toLong() and 0xffffffffL
+            var remaining = minOf(declared, input.length() - bytes.size) / header.blockAlign
+            val block = ByteArray(8192 * header.blockAlign)
+            while (remaining > 0) {
+                val frames = minOf(remaining, 8192L).toInt()
+                val count = frames * header.blockAlign
+                input.readFully(block, 0, count)
+                val mono = readSamples(block, header.copy(dataOffset = 0, dataSize = count))
+                sink.append(mono, 1, header.sampleRate)
+                remaining -= frames
+            }
+        }
     }
 
     private data class Header(

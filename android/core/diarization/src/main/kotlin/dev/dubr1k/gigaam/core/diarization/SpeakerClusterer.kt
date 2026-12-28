@@ -30,20 +30,38 @@ class SpeakerClusterer(
         val centroids = Array(count) { index -> unit(sums[index]) }
         val windows = IntArray(count) { result.windowIndices[validRows[it]] }
 
-        val distances = Array(count) { left ->
-            checkpoint()
-            FloatArray(count) { right ->
-                if (windows[left] == windows[right]) Float.POSITIVE_INFINITY
-                else cosineDistance(centroids[left], centroids[right])
-            }
-        }
-
         val masks = Array(count) { java.util.BitSet().apply { set(windows[it]) } }
-        val members = Array(count) { listOf(it) }.toMutableList()
+        val members = Array(count) { mutableListOf(it) }
         val active = BooleanArray(count) { true }
 
-        var nearest = IntArray(count) { row -> argMin(distances[row]) }
-        var nearestDistance = FloatArray(count) { row -> distances[row][nearest[row]] }
+        // Для выбора пары достаточно минимума каждой строки. Не храним матрицу
+        // N×N (для 90 минут и трёх голосов это ещё около 40 МБ поверх сегментации).
+        val nearest = IntArray(count) { -1 }
+        val nearestDistance = FloatArray(count) { Float.POSITIVE_INFINITY }
+
+        fun distance(row: Int, other: Int): Float =
+            if (masks[row].intersects(masks[other])) Float.POSITIVE_INFINITY
+            else cosineDistance(centroids[row], centroids[other])
+
+        fun refresh(row: Int) {
+            var best = Float.POSITIVE_INFINITY
+            var index = -1
+            for (other in 0 until count) {
+                if (!active[other] || other == row) continue
+                val candidate = distance(row, other)
+                if (candidate < best) {
+                    best = candidate
+                    index = other
+                }
+            }
+            nearest[row] = index
+            nearestDistance[row] = best
+        }
+
+        for (row in 0 until count) {
+            checkpoint()
+            refresh(row)
+        }
 
         var remaining = count
         while (remaining > 1) {
@@ -75,34 +93,25 @@ class SpeakerClusterer(
             val merged = unit(sums[left])
             centroids[left] = merged
             masks[left].or(masks[right])
-            members[left] = members[left] + members[right]
+            members[left].addAll(members[right])
+            members[right].clear()
             active[right] = false
             remaining--
 
+            // Изменился только центр left, а right больше нет. Пересчитываем
+            // строку целиком, только когда прежний минимум мог ухудшиться.
+            refresh(left)
             for (row in 0 until count) {
-                distances[right][row] = Float.POSITIVE_INFINITY
-                distances[row][right] = Float.POSITIVE_INFINITY
-            }
-
-            val row = FloatArray(count) { other ->
-                val blocked = masks[left].intersects(masks[other]) || !active[other] || other == left
-                if (blocked) Float.POSITIVE_INFINITY else cosineDistance(centroids[left], centroids[other])
-            }
-            for (other in 0 until count) {
-                distances[left][other] = row[other]
-                distances[other][left] = row[other]
-                if (row[other] < nearestDistance[other]) {
-                    nearest[other] = left
-                    nearestDistance[other] = row[other]
+                if (!active[row] || row == left) continue
+                val candidate = distance(row, left)
+                val old = nearest[row]
+                if (candidate < nearestDistance[row]) {
+                    nearest[row] = left
+                    nearestDistance[row] = candidate
+                } else if (old == left || old == right) {
+                    if (candidate == nearestDistance[row] && left <= old) nearest[row] = left
+                    else refresh(row)
                 }
-            }
-
-            val stale = (0 until count).filter {
-                active[it] && (nearest[it] == left || nearest[it] == right)
-            } + left
-            for (index in stale) {
-                nearest[index] = argMin(distances[index])
-                nearestDistance[index] = distances[index][nearest[index]]
             }
         }
 
@@ -141,12 +150,6 @@ class SpeakerClusterer(
         var dot = 0.0
         for (index in left.indices) dot += left[index].toDouble() * right[index]
         return (1.0 - dot).toFloat()
-    }
-
-    private fun argMin(values: FloatArray): Int {
-        var index = 0
-        for (position in values.indices) if (values[position] < values[index]) index = position
-        return index
     }
 
     companion object {

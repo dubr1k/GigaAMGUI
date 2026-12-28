@@ -76,6 +76,15 @@ class VadSegmentationTest {
     }
 
     @Test
+    fun paddedLastFrameDoesNotHideTheEndOfContinuousSpeech() {
+        val length = 20_165L * rate / 1000
+        val frames = ((length + hop - 1) / hop).toInt()
+        val regions = VadSegmentation.speechRegions(FloatArray(frames) { 0.9f }, length)
+        val merged = SpeechRegionMerger.merge(regions, length.toDouble() / rate)
+        assertEquals(20.165, merged.last().endSeconds, 1e-9)
+    }
+
+    @Test
     fun convertsToSecondsRegions() {
         val probs = probabilities(0 to 50, frames = 50)
         val regions = VadSegmentation.speechRegions(probs, waveformLength = 50L * hop)

@@ -23,11 +23,13 @@ import dev.dubr1k.gigaam.core.export.TranscriptExporter
 import dev.dubr1k.gigaam.core.history.HistoryRecord
 import dev.dubr1k.gigaam.core.history.HistoryStore
 import dev.dubr1k.gigaam.core.history.toHistoryRecord
-import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
 import dev.dubr1k.gigaam.text.LocalizedError
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,9 +54,9 @@ data class QueuedFile(val uri: Uri, val name: String, val file: java.io.File? = 
  * поэтому поведение проверяется на хосте без телефона, MediaCodec и весов.
  */
 open class TranscriptionViewModel(
-    private val decode: suspend (QueuedFile) -> AudioClip,
+    private val decode: (QueuedFile) -> DecodedAudio,
     private val jobModel: () -> JobModel,
-    private val transcribe: suspend (JobModel, AudioClip, TranscriptionListener?) -> Transcript,
+    private val transcribe: suspend (JobModel, PcmSource, TranscriptionListener?) -> Transcript,
     private val history: HistoryStore? = null,
     private val writeText: suspend (Uri, String) -> Unit = { _, _ -> },
     private val now: () -> Long = { System.currentTimeMillis() },
@@ -73,10 +75,9 @@ open class TranscriptionViewModel(
     // null — диаризация выключена, 0 — автоматический выбор.
     private val speakerDefault: () -> Int? = { null },
     private val rememberCount: (Int) -> Unit = {},
-    private val assignSpeakers: (JobModel, AudioClip, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
+    private val assignSpeakers: (JobModel, PcmSource, Transcript, Int?, (SpeakerProgress) -> Unit) -> Transcript =
         { _, _, _, _, _ -> error("Нет движка диаризации") },
     private val realignSegment: (suspend (HistoryRecord, Int, String) -> List<TimedWord>)? = null,
-    private val decodeWithTrack: (suspend (QueuedFile) -> DecodedAudio)? = null,
     internal val playbackSources: PlaybackSourceStore? = null,
 ) : ViewModel() {
     data class SetupRequest(val files: List<QueuedFile>, val model: JobModel, val selected: Int?, val initialCount: Int = selected ?: 0,
@@ -350,14 +351,17 @@ open class TranscriptionViewModel(
                     partial = "",
                 )
 
+                // При отмене на возврате из диспетчера результат может не дойти до вызывающего.
+                // Берём дескриптор под защиту finally ещё в потоке декодера.
+                var opened: PcmSource? = null
                 try {
-                    val decodedAudio = withContext(background) {
-                        decodeWithTrack?.invoke(file) ?: DecodedAudio(decode(file))
+                    val decodedAudio = runInterruptible(background) {
+                        decode(file).also { opened = it.clip }
                     }
                     val clip = decodedAudio.clip
-                    if (clip.samples.isEmpty()) throw LocalizedError(R.string.error_no_sound)
+                    if (clip.sampleCount == 0) throw LocalizedError(R.string.error_no_sound)
 
-                    val duration = clip.samples.size.toDouble() / clip.sampleRate
+                    val duration = clip.durationSeconds
                     var progress = TranscriptionState.Transcribing(
                         fileName = file.name,
                         modelLabel = model.label,
@@ -451,7 +455,7 @@ open class TranscriptionViewModel(
                     if (separate && raw.segments.none { it.speaker != null }) {
                         stage(SpeakerProgress(SpeakerStage.LOADING))
                         try {
-                            val labelled = withContext(background) {
+                            val labelled = runInterruptible(background) {
                                 assignSpeakers(model, clip, raw, speakers.takeIf { it > 0 }, ::stage)
                             }
                             stage(null)
@@ -489,6 +493,8 @@ open class TranscriptionViewModel(
                         total = files.size,
                         failed = failures.toList(),
                     )
+                } finally {
+                    opened?.let { withContext(NonCancellable + io) { it.close() } }
                 }
             }
 
@@ -558,11 +564,10 @@ open class TranscriptionViewModel(
             if (runDiarization && transcript.segments.isNotEmpty()) {
                 val speakersCount = speakerDefault()?.takeIf { it > 0 }
                 runCatching {
-                    val clip = withContext(background) {
-                        decode(QueuedFile(Uri.fromFile(wavFile), wavFile.name, wavFile))
-                    }
-                    val labelled = withContext(background) {
-                        assignSpeakers(model, clip, transcript, speakersCount) {}
+                    val labelled = runInterruptible(background) {
+                        decode(QueuedFile(Uri.fromFile(wavFile), wavFile.name, wavFile)).clip.use { clip ->
+                            assignSpeakers(model, clip, transcript, speakersCount) { ensureActive() }
+                        }
                     }
                     if (labelled.segments.any { !it.speaker.isNullOrBlank() }) {
                         val updated = withContext(io) {

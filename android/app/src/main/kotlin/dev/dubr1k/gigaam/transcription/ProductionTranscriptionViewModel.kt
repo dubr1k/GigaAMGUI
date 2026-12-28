@@ -23,11 +23,12 @@ class ProductionTranscriptionViewModel(
     errorText: (Throwable, Int) -> String,
     playbackSources: PlaybackSourceStore? = null,
 ) : TranscriptionViewModel(
-    decode = { file -> kotlinx.coroutines.runInterruptible { engine.decode(file) } },
-    decodeWithTrack = { file -> kotlinx.coroutines.runInterruptible { engine.decodeWithTrack(file) } },
+    decode = engine::decodeWithTrack,
     playbackSources = playbackSources,
     jobModel = jobModel,
-    transcribe = engine::transcribe,
+    transcribe = { model, clip, listener ->
+        kotlinx.coroutines.runInterruptible { engine.transcribe(model, clip, listener) }
+    },
     speakerDefault = { if (diarization.enabled) diarization.speakerCount else null },
     rememberCount = { diarization.speakerCount = it },
     assignSpeakers = engine::assignSpeakers,

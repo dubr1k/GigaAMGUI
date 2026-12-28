@@ -1,6 +1,7 @@
 package dev.dubr1k.gigaam.core.asr
 
 import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,7 +28,7 @@ class TranscriptionPipelineTest {
 
     private class FixedVad(private val probabilities: FloatArray) : VadDetector {
         override val frameDurationSeconds: Double = VadSegmentation.FRAME_DURATION_SECONDS
-        override fun speechProbabilities(samples: FloatArray, sampleRate: Int): FloatArray = probabilities
+        override fun speechProbabilities(clip: PcmSource): FloatArray = probabilities
     }
 
     private fun clip(seconds: Double, rate: Int = 16_000): AudioClip {
@@ -81,6 +82,19 @@ class TranscriptionPipelineTest {
         assertEquals(3, transcript.segments.size)
         assertEquals(10.0, transcript.segments[0].endSeconds, 1e-6)
         assertEquals(25.0, transcript.segments[2].endSeconds, 1e-6)
+    }
+
+    @Test fun continuousSpeechDoesNotLoseTailAfterForcedVadCut() {
+        val result = TranscriptionPipeline(RecordingRecognizer(), vad = FixedVad(FloatArray(626) { 1f }))
+            .transcribe(clip(20.025))
+        assertEquals(20.025, result.segments.last().endSeconds, 0.0)
+        assertTrue(result.segments.zipWithNext().all { (left, right) -> left.endSeconds == right.startSeconds })
+    }
+
+    @Test fun shortTailIsAttachedToTheLastWindow() {
+        val result = TranscriptionPipeline(RecordingRecognizer()).transcribe(clip(40.125))
+        assertEquals(2, result.segments.size)
+        assertEquals(40.125, result.segments.last().endSeconds, 0.0)
     }
 
     @Test

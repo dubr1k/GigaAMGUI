@@ -37,7 +37,7 @@ class RecordingShareTest {
         try {
             TranscriptionEngine(context, File(context.filesDir, "models")).use { engine ->
                 assertThrows(MediaFormatException::class.java) {
-                    engine.decode(QueuedFile(Uri.fromFile(file), file.name, file))
+                    engine.decodeWithTrack(QueuedFile(Uri.fromFile(file), file.name, file))
                 }
             }
             val row = store.list().single { it.file == file }

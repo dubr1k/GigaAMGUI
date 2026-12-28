@@ -6,7 +6,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import dev.dubr1k.gigaam.R
-import dev.dubr1k.gigaam.core.media.AudioClip
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.core.media.PcmSpool
 import dev.dubr1k.gigaam.text.LocalizedError
@@ -30,8 +29,6 @@ class PlatformAudioDecoder(
     private val targetSampleRate: Int = Resampler.TARGET_RATE,
     private val resampler: Resampler = Resampler(),
 ) {
-
-    fun decode(uri: Uri): AudioClip = decodeWithTrack(uri).clip
 
     /** Декодирует первую аудиодорожку контейнера и возвращает её 1-индекс среди аудиодорожек. */
     fun decodeWithTrack(uri: Uri): DecodedAudio {
@@ -59,9 +56,7 @@ class PlatformAudioDecoder(
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw LocalizedError(R.string.error_codec)
 
-            // Оставляем запас для интерфейса, VAD и диаризации.
-            val maxSamples = minOf(Int.MAX_VALUE.toLong(), Runtime.getRuntime().maxMemory() / 8)
-            val clip = PcmSpool.decode(context.cacheDir, resampler, targetSampleRate, maxSamples) { output ->
+            val clip = PcmSpool.decode(context.cacheDir, resampler, targetSampleRate) { output ->
                 decodeTrack(extractor, inputFormat, mime, output)
             }
             return DecodedAudio(clip = clip, audioTrackIndex = audioOrdinal, decoderKind = DECODER_PLATFORM)

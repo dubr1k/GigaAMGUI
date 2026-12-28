@@ -17,6 +17,18 @@ class SpeakerClustererTest {
     private val voices = listOf(SpeakerTurn(0.0, 3.0, 0), SpeakerTurn(3.0, 3.6, 1),
         SpeakerTurn(3.6, 6.0, 0), SpeakerTurn(6.0, 8.0, 1))
 
+    @Test fun ninetyMinutesKeepIdentitiesWhenLocalSpeakerOrderRotates() {
+        // Три активных голоса в каждом 10-секундном окне, шаг 5 секунд.
+        val rows = (90 * 60 / 5 - 1) * 3
+        val voices = List(rows) { (it % 3 + it / 3) % 3 }
+        val data = result(
+            vectors = voices.map { voice -> FloatArray(3) { if (it == voice) 1f else 0f } },
+            windows = List(rows) { it / 3 },
+            local = List(rows) { it % 3 },
+        )
+        assertEquals(voices, SpeakerClusterer().cluster(data).toList())
+    }
+
     @Test fun missingReplyDoesNotProduceFalseSplit() {
         val result = mixed.alignSpeakers(voices) { listOf("Вы готовы", "", "Тогда начинаем")[voices.indexOf(it)] }
         assertEquals(mixed.text, result.text)

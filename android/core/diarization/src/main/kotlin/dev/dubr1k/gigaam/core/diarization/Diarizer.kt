@@ -1,5 +1,8 @@
 package dev.dubr1k.gigaam.core.diarization
 
+import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
+
 enum class SpeakerStage { LOADING, SEGMENTATION, EMBEDDINGS, CLUSTERING, ASSIGNMENT }
 
 data class SpeakerProgress(val stage: SpeakerStage, val completed: Int = 0, val total: Int = 0)
@@ -36,13 +39,20 @@ class Diarizer(
         sampleRate: Int = 16_000,
         speakerCount: Int? = numSpeakers,
         progress: (SpeakerProgress) -> Unit = {},
-    ): List<SpeakerTurn> {
-        if (samples.isEmpty()) return emptyList()
+    ): List<SpeakerTurn> = diarize(AudioClip(samples, sampleRate), speakerCount, progress)
 
-        val segmentationResult = segmentation.segment(samples, sampleRate) { done, total ->
+    /** Одна кластеризация на весь файл, независимо от границ чтения PCM. */
+    fun diarize(
+        clip: PcmSource,
+        speakerCount: Int? = numSpeakers,
+        progress: (SpeakerProgress) -> Unit = {},
+    ): List<SpeakerTurn> {
+        if (clip.sampleCount == 0) return emptyList()
+
+        val segmentationResult = segmentation.segment(clip) { done, total ->
             progress(SpeakerProgress(SpeakerStage.SEGMENTATION, done, total))
         }
-        val embeddingResult = embeddings.extract(samples, segmentationResult) { done, total ->
+        val embeddingResult = embeddings.extract(clip, segmentationResult) { done, total ->
             progress(SpeakerProgress(SpeakerStage.EMBEDDINGS, done, total))
         }
         val grouping = SpeakerProgress(SpeakerStage.CLUSTERING)
@@ -68,9 +78,9 @@ class Diarizer(
                     if (active && runStart < 0) runStart = frame
                     if (!active && runStart >= 0) {
                         val start = windowStart + runStart * segmentationResult.frameStep
-                        val end = windowStart + frame * segmentationResult.frameStep
+                        val end = minOf(windowStart + frame * segmentationResult.frameStep, clip.durationSeconds)
                         if (end - start >= MIN_TURN_SECONDS) {
-                            turns.add(SpeakerTurn(start.coerceAtMost(segmentationResult.audioDuration), end, label))
+                            turns.add(SpeakerTurn(start, end, label))
                         }
                         runStart = -1
                     }

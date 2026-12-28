@@ -5,7 +5,7 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Сохраняет только целевое моно. Полный FloatArray нужен один раз, на входе ASR. */
+/** Записывает целевое моно на диск; VAD, ASR и диаризация читают свои окна независимо. */
 class PcmSpool private constructor(
     private val file: RandomAccessFile,
     private val resampler: Resampler,
@@ -46,42 +46,63 @@ class PcmSpool private constructor(
         buffer.clear()
     }
 
-    private fun finish(): AudioClip {
+    private fun finish(): PcmSource {
         stream?.finish()
         flush()
-        file.seek(0)
-        val samples = FloatArray(size.toInt())
-        var offset = 0
-        while (offset < samples.size) {
+        return DiskPcm(file, targetRate, size.toInt(), buffer)
+    }
+
+    private class DiskPcm(
+        private val file: RandomAccessFile,
+        override val sampleRate: Int,
+        override val sampleCount: Int,
+        private val buffer: ByteBuffer,
+    ) : PcmSource {
+        override fun read(from: Int, to: Int): FloatArray {
+            require(from in 0..to && to <= sampleCount)
             if (Thread.interrupted()) throw InterruptedException()
-            val count = minOf(buffer.capacity() / 4, samples.size - offset)
-            file.readFully(buffer.array(), 0, count * 4)
-            buffer.asFloatBuffer().get(samples, offset, count)
-            offset += count
+            file.seek(from * 4L)
+            val samples = FloatArray(to - from)
+            var offset = 0
+            while (offset < samples.size) {
+                if (Thread.interrupted()) throw InterruptedException()
+                val count = minOf(buffer.capacity() / 4, samples.size - offset)
+                file.readFully(buffer.array(), 0, count * 4)
+                buffer.asFloatBuffer().get(samples, offset, count)
+                offset += count
+            }
+            return samples
         }
-        return AudioClip(samples, targetRate)
+
+        override fun close() = file.close()
     }
 
     companion object {
+        /** Дескриптор переходит к вызывающему только после успешного сброса хвоста. */
         fun decode(
             directory: File,
             resampler: Resampler,
             targetRate: Int,
-            maxSamples: Long,
+            maxSamples: Long = Int.MAX_VALUE.toLong(),
             feed: (PcmSpool) -> Unit,
-        ): AudioClip {
+        ): PcmSource {
             require(maxSamples in 1..Int.MAX_VALUE.toLong())
             val tmp = File.createTempFile("pcm-", ".raw", directory)
+            val file = try {
+                RandomAccessFile(tmp, "rw")
+            } catch (error: Throwable) {
+                tmp.delete()
+                throw error
+            }
             try {
-                return RandomAccessFile(tmp, "rw").use { file ->
-                    // Android/Linux: после unlink даже аварийный выход не оставит запись на диске.
-                    check(tmp.delete())
-                    val spool = PcmSpool(file, resampler, targetRate, maxSamples)
-                    feed(spool)
-                    spool.finish()
-                }
-            } finally {
-                if (tmp.exists()) tmp.delete()
+                // Android/Linux: после unlink даже аварийный выход не оставит запись на диске.
+                check(tmp.delete())
+                val spool = PcmSpool(file, resampler, targetRate, maxSamples)
+                feed(spool)
+                return spool.finish()
+            } catch (error: Throwable) {
+                file.close()
+                throw error
             }
         }
     }

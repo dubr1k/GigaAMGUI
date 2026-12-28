@@ -1,5 +1,8 @@
 package dev.dubr1k.gigaam.core.diarization
 
+import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
+
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -43,18 +46,22 @@ class SpeakerSegmentation(
         },
     )
 
-    fun segment(samples: FloatArray, sampleRate: Int = SAMPLE_RATE, progress: (Int, Int) -> Unit = { _, _ -> }): SegmentationResult {
+    fun segment(samples: FloatArray, sampleRate: Int = SAMPLE_RATE, progress: (Int, Int) -> Unit = { _, _ -> }): SegmentationResult =
+        segment(AudioClip(samples, sampleRate), progress)
+
+    fun segment(clip: PcmSource, progress: (Int, Int) -> Unit = { _, _ -> }): SegmentationResult {
+        val sampleRate = clip.sampleRate
         val windowSize = (WINDOW_SECONDS * sampleRate).toInt()
         val stepSize = ((WINDOW_SECONDS - OVERLAP_SECONDS) * sampleRate).toInt()
-        val stop = maxOf(1, samples.size - (OVERLAP_SECONDS * sampleRate).toInt())
+        val stop = maxOf(1, clip.sampleCount - (OVERLAP_SECONDS * sampleRate).toInt())
         val starts = (0 until stop step stepSize).toList().ifEmpty { listOf(0) }
 
         val windows = ArrayList<Array<FloatArray>>(starts.size)
         progress(0, starts.size)
         for (start in starts) {
-            val input = FloatArray(windowSize)
-            val available = minOf(windowSize, samples.size - start)
-            if (available > 0) samples.copyInto(input, 0, start, start + available)
+            val available = minOf(windowSize, clip.sampleCount - start)
+            val window = clip.read(start, start + available)
+            val input = if (available == windowSize) window else window.copyOf(windowSize)
 
             OnnxTensor.createTensor(
                 environment,
@@ -73,7 +80,7 @@ class SpeakerSegmentation(
             probabilities = windows.toTypedArray(),
             windowStarts = DoubleArray(starts.size) { starts[it].toDouble() / sampleRate },
             frameStep = FRAME_STRIDE_SAMPLES.toDouble() / sampleRate,
-            audioDuration = samples.size.toDouble() / sampleRate,
+            audioDuration = clip.durationSeconds,
         )
     }
 

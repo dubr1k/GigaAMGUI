@@ -23,6 +23,8 @@ import dev.dubr1k.gigaam.core.models.AsrModelSpec
 import dev.dubr1k.gigaam.core.tinyasr.TinyAsrEngine
 import dev.dubr1k.gigaam.core.features.LogMelFeatures
 import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
+import dev.dubr1k.gigaam.core.media.PcmSpool
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.core.media.WavDecoder
 import dev.dubr1k.gigaam.models.ModelStore
@@ -50,6 +52,7 @@ class TranscriptionEngine(
     private val currentRoot: () -> java.io.File = { root },
 ) : AutoCloseable {
 
+    private val cacheDir = context.cacheDir
     private val decoder = AudioImport(context)
     private var recognizer: Recognizer? = null
     private var vad: SileroVad? = null
@@ -57,25 +60,16 @@ class TranscriptionEngine(
     private var pipeline: TranscriptionPipeline? = null
 
     @Synchronized
-    /**
-     * Запись диктофона — это уже WAV 16 кГц моно, её не нужно прогонять через
-     * MediaExtractor: читаем заголовок и берём образцы как есть.
-     */
-    fun decode(source: QueuedFile): AudioClip = decodeWithTrack(source).clip
-
-    @Synchronized
     fun decodeWithTrack(source: QueuedFile): DecodedAudio {
-        val recorded = source.file
-        if (recorded == null) return decoder.decodeWithTrack(source.uri)
-
-        val clip = WavDecoder().decode(recorded.readBytes())
-        val normalized = if (clip.sampleRate == Resampler.TARGET_RATE) clip
-        else Resampler().resample(clip.samples, clip.sampleRate, Resampler.TARGET_RATE)
-        return DecodedAudio(clip = normalized, audioTrackIndex = 1, decoderKind = "wav")
+        val recorded = source.file ?: return decoder.decodeWithTrack(source.uri)
+        val clip = PcmSpool.decode(cacheDir, Resampler(), Resampler.TARGET_RATE) {
+            WavDecoder().appendRecording(recorded, it)
+        }
+        return DecodedAudio(clip = clip, audioTrackIndex = 1, decoderKind = "wav")
     }
 
     @Synchronized
-    fun transcribe(model: JobModel, clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
+    fun transcribe(model: JobModel, clip: PcmSource, listener: TranscriptionListener? = null): Transcript {
         if (builtFor != model) reset()
 
         return if (model.spec.kind == AsrModelKind.TINY_ASR) {
@@ -83,7 +77,7 @@ class TranscriptionEngine(
                 tinyAsr = it
                 builtFor = model
             }
-            engine.transcribe(clip.samples, clip.samples.size.toDouble() / clip.sampleRate, listener)
+            transcribeTinyWindows(clip, listener) { samples, progress, chunk -> engine.words(samples, progress, chunk) }
         } else {
             val engine = pipeline ?: buildPipeline(model.spec).also {
                 pipeline = it
@@ -130,7 +124,7 @@ class TranscriptionEngine(
 
     /**
      * TinyASR идёт мимо общего пайплайна: он работает по звуку и сам режет
-     * файл по тишине и концам реплик, поэтому признаки ему не нужны.
+     * окно по тишине и концам реплик, поэтому признаки ему не нужны.
      */
     private fun buildTiny(model: JobModel): TinyAsrEngine {
         val models = ModelStore(currentRoot(), model.spec)
@@ -153,7 +147,7 @@ class TranscriptionEngine(
     @Synchronized
     fun assignSpeakers(
         model: JobModel,
-        clip: AudioClip,
+        clip: PcmSource,
         transcript: Transcript,
         count: Int?,
         progress: (SpeakerProgress) -> Unit,
@@ -164,7 +158,7 @@ class TranscriptionEngine(
             embeddingPath = paths.second,
         ).also { diarizer = it }
 
-        val turns = speakerEngine.diarize(clip.samples, clip.sampleRate, count, progress)
+        val turns = speakerEngine.diarize(clip, count, progress)
         if (turns.isEmpty()) return transcript
         return transcript.alignSpeakers(turns, prefixes = { segment, fractions ->
             progress(SpeakerProgress(dev.dubr1k.gigaam.core.diarization.SpeakerStage.ASSIGNMENT))
@@ -175,9 +169,9 @@ class TranscriptionEngine(
             }
         }) { span ->
             progress(SpeakerProgress(dev.dubr1k.gigaam.core.diarization.SpeakerStage.ASSIGNMENT))
-            val from = (span.startSeconds * clip.sampleRate).toInt().coerceIn(0, clip.samples.size)
-            val to = (span.endSeconds * clip.sampleRate).toInt().coerceIn(from, clip.samples.size)
-            if (from == to) "" else transcribe(model, AudioClip(clip.samples.copyOfRange(from, to), clip.sampleRate)).text
+            val from = (span.startSeconds * clip.sampleRate).toInt().coerceIn(0, clip.sampleCount)
+            val to = (span.endSeconds * clip.sampleRate).toInt().coerceIn(from, clip.sampleCount)
+            if (from == to) "" else transcribe(model, AudioClip(clip.read(from, to), clip.sampleRate)).text
         }
     }
 

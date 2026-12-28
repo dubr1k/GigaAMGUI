@@ -1,7 +1,8 @@
 package dev.dubr1k.gigaam.core.asr
 
 import dev.dubr1k.gigaam.core.features.LogMelFeatures
-import dev.dubr1k.gigaam.core.media.AudioClip
+import dev.dubr1k.gigaam.core.media.PcmSource
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
@@ -31,12 +32,13 @@ class TranscriptionPipeline(
      * [listener] получает прогресс и каждую готовую реплику — по ним экран
      * показывает текст по мере распознавания.
      */
-    fun transcribe(clip: AudioClip, listener: TranscriptionListener? = null): Transcript {
-        val duration = clip.samples.size.toDouble() / clip.sampleRate
-        if (clip.samples.isEmpty()) return Transcript(emptyList(), 0.0)
+    fun transcribe(clip: PcmSource, listener: TranscriptionListener? = null): Transcript {
+        val duration = clip.durationSeconds
+        if (clip.sampleCount == 0) return Transcript(emptyList(), 0.0)
 
         val regions = speechRegions(clip)
         val segments = regions.mapNotNull { region ->
+            if (Thread.interrupted()) throw InterruptedException()
             val window = slice(clip, region)
             if (window.isEmpty()) return@mapNotNull null
             val windowFeatures = features.extract(window)
@@ -80,44 +82,46 @@ class TranscriptionPipeline(
         return Transcript(segments, duration)
     }
 
-    fun prefixTexts(clip: AudioClip, segment: TranscriptSegment, fractions: List<Double>): List<String>? {
+    fun prefixTexts(clip: PcmSource, segment: TranscriptSegment, fractions: List<Double>): List<String>? {
         val rnnt = recognizer as? GigaAmRnntRecognizer ?: return null
         val window = slice(clip, SpeechRegion(segment.startSeconds, segment.endSeconds))
         if (window.isEmpty()) return null
         return rnnt.prefixTexts(features.extract(window), fractions)
     }
 
-    private fun speechRegions(clip: AudioClip): List<SpeechRegion> {
+    private fun speechRegions(clip: PcmSource): List<SpeechRegion> {
         val source = vad ?: return fixedWindows(clip)
-        val probabilities = source.speechProbabilities(clip.samples, clip.sampleRate)
+        val probabilities = source.speechProbabilities(clip)
         if (probabilities.isEmpty()) return fixedWindows(clip)
 
         val regions = SpeechRegionMerger.merge(
-            VadSegmentation.speechRegions(probabilities, waveformLength = clip.samples.size.toLong()),
-            audioDuration = clip.samples.size.toDouble() / sampleRate,
+            VadSegmentation.speechRegions(probabilities, waveformLength = clip.sampleCount.toLong()),
+            audioDuration = clip.sampleCount.toDouble() / sampleRate,
         )
         return regions.ifEmpty { fixedWindows(clip) }
     }
 
-    private fun fixedWindows(clip: AudioClip): List<SpeechRegion> {
-        val duration = clip.samples.size.toDouble() / clip.sampleRate
+    private fun fixedWindows(clip: PcmSource): List<SpeechRegion> {
+        val duration = clip.durationSeconds
         if (duration <= fallbackWindowSeconds) return listOf(SpeechRegion(0.0, duration))
 
         val windows = ArrayList<SpeechRegion>()
         var start = 0.0
         while (start < duration) {
-            val end = minOf(start + fallbackWindowSeconds, duration)
-            if (end - start > 0.2) windows += SpeechRegion(start, end)
+            val next = start + fallbackWindowSeconds
+            // Короткий хвост сам не даёт достаточно кадров — читаем его с предыдущим окном.
+            val end = if (duration - next <= 0.2) duration else next
+            windows += SpeechRegion(start, end)
             start = end
         }
         return windows
     }
 
-    /** Сэмплы региона; если частота не та, что ждёт модель, окно приводится грубо — ресемплер живёт в `core/media`. */
-    private fun slice(clip: AudioClip, region: SpeechRegion): FloatArray {
-        val from = (region.startSeconds * clip.sampleRate).toInt().coerceIn(0, clip.samples.size)
-        val to = (region.endSeconds * clip.sampleRate).toInt().coerceIn(from, clip.samples.size)
-        return clip.samples.copyOfRange(from, to)
+    /** Обратный перевод секунд VAD в сэмплы без потери последнего сэмпла из-за округления. */
+    private fun slice(clip: PcmSource, region: SpeechRegion): FloatArray {
+        val from = (region.startSeconds * clip.sampleRate).roundToInt().coerceIn(0, clip.sampleCount)
+        val to = (region.endSeconds * clip.sampleRate).roundToInt().coerceIn(from, clip.sampleCount)
+        return clip.read(from, to)
     }
 
     companion object {
