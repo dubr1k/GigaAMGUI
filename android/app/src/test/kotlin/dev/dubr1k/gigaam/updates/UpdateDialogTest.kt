@@ -60,7 +60,7 @@ class UpdateDialogTest {
     private fun show(candidateKey: String, notes: String = "") {
         val data = byteArrayOf(1, 2, 3)
         val hash = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
-        val release = ApkRelease("4.0.0", 4000000, "https://github.com/", data.size.toLong(), hash, notes, Long.MAX_VALUE)
+        val release = nextApkRelease(data.size.toLong(), hash, notes)
         val apk = ApkClient(app).target(release)
         apk.parentFile!!.mkdirs()
         apk.writeBytes(data)
@@ -117,7 +117,7 @@ class UpdateDialogTest {
     }
 
     private fun showRelease(notes: String) {
-        val release = ApkRelease("4.0.0", 4000000, "https://github.com/", 71_813_355, "a".repeat(64), notes, Long.MAX_VALUE)
+        val release = nextApkRelease(size = 71_813_355, notes = notes)
         updates.state.value = UpdateState(release)
         updates.visible.value = true
         compose.setContent {

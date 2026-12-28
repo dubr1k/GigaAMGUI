@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import dev.dubr1k.gigaam.BuildConfig
 import dev.dubr1k.gigaam.GigaApplication
 import dev.dubr1k.gigaam.R
 import kotlinx.coroutines.runBlocking
@@ -19,13 +20,22 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.security.MessageDigest
 
+// При старте приложение удаляет из кеша APK не новее установленного.
+internal fun nextApkRelease(size: Long = 3, sha256: String = "a".repeat(64), notes: String = ""): ApkRelease {
+    val (major, minor, patch) = BuildConfig.VERSION_NAME.split('.')
+    return ApkRelease(
+        "$major.$minor.${patch.toInt() + 1}", BuildConfig.VERSION_CODE + 100L,
+        "https://github.com/", size, sha256, notes, Long.MAX_VALUE,
+    )
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class InstallTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     private val updates get() = (context as GigaApplication).updates
-    private val release = ApkRelease("4.0.0", 4000000, "https://github.com/", 3, "a".repeat(64), "", Long.MAX_VALUE)
+    private val release = nextApkRelease()
 
     @Test fun denialDoesNotLoopAndGrantContinuesOnlyTheRequestedUpdate() {
         val manager = shadowOf(context.packageManager)
@@ -186,7 +196,7 @@ class InstallTest {
     // Исключаем параллельную очистку кеша из GigaApplication.onCreate.
     @Config(application = android.app.Application::class)
     @Test fun nextRunCleansOnlyPreviousInstallerAndPartialDownloads() {
-        val installed = dev.dubr1k.gigaam.BuildConfig.VERSION_CODE.toLong()
+        val installed = BuildConfig.VERSION_CODE.toLong()
         val directory = File(context.cacheDir, "updates").apply { mkdirs() }
         val previous = File(directory, "${installed - 1}-${"a".repeat(64)}.apk").apply { writeText("old") }
         val current = File(directory, "$installed-${"c".repeat(64)}.apk").apply { writeText("installed") }
