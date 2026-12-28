@@ -60,6 +60,14 @@ class ProcessingOptionsUiMixin:
         self.cb_diarization.setToolTip("Определять, кто из спикеров говорит")
         self.cb_diarization.stateChanged.connect(self._toggle_diarization)
         token_row.addWidget(self.cb_diarization)
+        self.cb_podcast = QCheckBox()
+        self._bilingual(self.cb_podcast.setText, "Подкаст / интервью: один файл на спикера",
+                        "Podcast / interview: one file per speaker")
+        self._bilingual(self.cb_podcast.setToolTip,
+                        "Дорожки должны начинаться одновременно. Номер спикера — позиция файла в очереди.",
+                        "Tracks must start together. Speaker numbers follow the queue order.")
+        self.cb_podcast.toggled.connect(self._toggle_podcast)
+        token_row.addWidget(self.cb_podcast)
         token_row.addStretch()
         self.btn_hf_token = QPushButton("Указать / изменить HF-токен")
         self.btn_hf_token.setToolTip("Открыть настройку токена HuggingFace для диаризации")

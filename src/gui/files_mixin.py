@@ -110,6 +110,12 @@ class FilesMixin:
             return
         super().keyPressEvent(event)
 
+    def _toggle_podcast(self, checked: bool):
+        if checked:
+            self.cb_diarization.setChecked(False)
+        self._update_diarization_backend_controls()
+        self._sync_diarization_format_controls(controls_enabled=not self.is_processing)
+
     def _toggle_diarization(self, state):
         enabling = (state == Qt.CheckState.Checked.value)
         backend = self.combo_diarization_backend.currentData() or "pyannote-community"
@@ -133,10 +139,20 @@ class FilesMixin:
         is_sortformer = self.diarization_backend == "sortformer"
         is_pyannote = self.diarization_backend in ("pyannote-community", "pyannote-3.1")
         is_onnx = self.diarization_backend == "onnx"
-        self.btn_hf_token.setEnabled(is_pyannote and not self.is_processing)
+        podcast = self.cb_podcast.isChecked()
+        available = self.cb_podcast.isEnabled() and not self.is_processing and not podcast
+        self.cb_diarization.setEnabled(available)
+        self.combo_diarization_backend.setEnabled(available)
+        self.btn_hf_token.setEnabled(is_pyannote and available)
         self.entry_num_speakers.setEnabled(
-            self.enable_diarization and not is_sortformer and not self.is_processing
+            self.enable_diarization and not is_sortformer and available
         )
+        if podcast:
+            self.lbl_diarization_info.setText(self._t(
+                "Общее начало дорожек. Спикеры пронумерованы по очереди файлов.",
+                "Tracks share a start time. Speaker numbers follow the queue order.",
+            ))
+            return
         self.lbl_diarization_info.setText(
             self._t(
                 "NVIDIA Sortformer: автоопределение, максимум 4 спикера; нужен NeMo",
@@ -161,12 +177,13 @@ class FilesMixin:
 
     def _sync_diarization_format_controls(self, *, controls_enabled: bool):
         """Синхронизировать доступность и выбор форматов диаризации."""
-        formats_enabled = controls_enabled and self.enable_diarization
+        speakers = self.enable_diarization or self.cb_podcast.isChecked()
+        formats_enabled = controls_enabled and speakers
         for fmt in ("txt_diarize", "txt_diarize_timecodes"):
             cb = self.format_checkboxes.get(fmt)
             if cb is None:
                 continue
-            if not self.enable_diarization:
+            if not speakers:
                 signals_were_blocked = cb.blockSignals(True)
                 cb.setChecked(False)
                 cb.blockSignals(signals_were_blocked)

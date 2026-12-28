@@ -31,7 +31,7 @@ from .processing_support import (  # DiarizationSetupError — для стары
     _TempFiles,
 )
 from .progress import ProgressEvent, ProgressPlan
-from .subtitles import SubtitleOptions
+from .subtitles import SubtitleOptions, track_turns
 
 _module_logger = logging.getLogger(__name__)
 
@@ -125,6 +125,71 @@ class TranscriptionProcessor(DiarizationStageMixin):
             )
 
         return report
+
+    def process_podcast(
+        self, files: list[str], output_dir: str, *, output_formats: list[str] | None = None,
+        audio_preprocessing_mode: str = "off", subtitle_options: SubtitleOptions | None = None,
+        cancel_check: CancelCheck | None = None, on_track: Callable[[int, str], None] | None = None,
+    ) -> dict:
+        """Синхронные дорожки одного разговора. До последней дорожки ничего не пишем."""
+        if len(files) < 2:
+            raise ValueError("Для подкаста нужны хотя бы две дорожки")
+        output_dir = output_dir or os.path.dirname(os.path.abspath(files[0]))
+        started = time.monotonic()
+        utterances = []
+        languages = {}
+        totals = dict.fromkeys(("file_size", "conversion_time", "transcription_time", "preprocessing_time"), 0)
+        duration = 0.0
+        for index, path in enumerate(files):
+            if on_track:
+                on_track(index, path)
+            speaker = f"Спикер №{index + 1}"
+            self.logger(f"{speaker}: {os.path.basename(path)}")
+            track = self.process_file(
+                path, output_dir, index, len(files), enable_diarization=False, output_formats=[],
+                audio_preprocessing_mode=audio_preprocessing_mode, cancel_check=cancel_check,
+            )
+            if not track["success"]:
+                track["error"] = f"{os.path.basename(path)}: {track['error']}"
+                return track
+            for key in totals:
+                totals[key] += track[key]
+            duration = max(duration, track["media_duration"])
+            languages.update(dict.fromkeys(track.get("languages", [])))
+            for item in track["utterances"]:
+                utterances.extend(track_turns(item, speaker))
+
+        # Стабильная сортировка сохраняет обе одновременные реплики в порядке очереди.
+        utterances.sort(key=lambda u: u["boundaries"][0])
+        result = {
+            **totals, "file_path": os.path.join(output_dir, "podcast"), "media_duration": duration,
+            "success": False, "cancelled": False, "saved_files": [], "error": None,
+            "total_time": time.monotonic() - started, "utterances": utterances,
+            "diarization": {"requested": False, "applied": False, "backend": None, "error": None},
+            "tracks": list(files), "languages": list(languages),
+        }
+        if "asr_language" in track:
+            result["asr_language"] = track["asr_language"]
+        if cancel_check and cancel_check():
+            result.update(cancelled=True, error="Обработка отменена")
+            return result
+        if not any(u.get("transcription", "").strip() for u in utterances):
+            result["error"] = "На дорожках не найдено речи"
+            return result
+        # В режиме подкаста обычный TXT уже содержит подписи. Не дублируем
+        # его, если пользователь отметил ещё и TXT со спикерами.
+        aliases = {"txt": "txt_diarize", "txt_timecodes": "txt_diarize_timecodes"}
+        formats = list(dict.fromkeys(aliases.get(fmt, fmt) for fmt in (output_formats or ["txt"])))
+        outcome = self._export(
+            utterances, output_dir=output_dir, stem="podcast", filename="podcast",
+            full_text="", output_formats=formats, diarization=DiarizationOutcome(utterances),
+            subtitle_options=subtitle_options, track_speakers=True,
+        )
+        result.update(saved_files=outcome.saved_files, export_errors=outcome.errors,
+                      total_time=time.monotonic() - started, success=bool(outcome.saved_files))
+        if outcome.errors:
+            result["error"] = "; ".join(f"{fmt}: {reason}" for fmt, reason in outcome.errors.items())
+        return result
 
     def process_file(self,
                      filepath: str,
@@ -535,6 +600,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
         output_formats: list | None,
         diarization: DiarizationOutcome,
         subtitle_options: SubtitleOptions | None,
+        track_speakers: bool = False,
     ) -> export.ExportResult:
         formats = export.resolve_output_formats(
             output_formats,
@@ -550,7 +616,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
                 utterances,
                 filename=filename,
                 full_text=full_text,
-                diarization_applied=diarization.applied,
+                diarization_applied=diarization.applied or track_speakers,
                 diarization_requested=diarization.attempted,
                 subtitle_options=subtitle_options,
             ),

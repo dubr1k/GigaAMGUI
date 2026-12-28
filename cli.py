@@ -125,6 +125,7 @@ def process_files_with_progress(
     diarization_backend: str = DIARIZATION_BACKEND,
     audio_preprocessing_mode: str = AUDIO_PREPROCESSING_MODE,
     subtitle_options: SubtitleOptions | None = None,
+    podcast: bool = False,
 ) -> list[dict]:
     """
     Обрабатывает файлы с отображением прогресса
@@ -143,7 +144,7 @@ def process_files_with_progress(
         список результатов обработки
     """
     output_formats = output_formats or ['txt']
-    collisions = find_output_collisions(files, output_dir or None)
+    collisions = [] if podcast else find_output_collisions(files, output_dir or None)
     if collisions:
         names = ", ".join(sorted(os.path.basename(path) for group in collisions for path in group))
         raise ValueError(f"Input files would overwrite the same output names: {names}")
@@ -172,15 +173,22 @@ def process_files_with_progress(
         )
 
         batch_state = {"completed": 0.0}
-        for filepath in files:
+        for filepath in (files[:1] if podcast else files):
             filename = os.path.basename(filepath)
+            batch_state["track"] = filename
             current_file_progress = 0.0
             progress.update(
                 current_task,
                 description=f"[green]{filename}",
                 completed=0
             )
-            def _normalize_progress_event(event_or_stage, prog=None, *, _filename=filename):
+            def start_track(index, path):
+                nonlocal current_file_progress
+                current_file_progress = 0.0
+                batch_state["track"] = os.path.basename(path)
+                batch_state["completed"] = index
+
+            def _normalize_progress_event(event_or_stage, prog=None):
                 nonlocal current_file_progress
                 snapshot = coerce_progress(event_or_stage, prog)
                 # Без доли файла полоса стоит на месте, а не падает в ноль
@@ -188,7 +196,7 @@ def process_files_with_progress(
                 current_file_progress = max(current_file_progress, file_progress)
                 progress.update(
                     current_task,
-                    description=f"[green]{_filename} — {stage_label(snapshot.stage or 'preparing')}",
+                    description=f"[green]{batch_state['track']} — {stage_label(snapshot.stage or 'preparing')}",
                     completed=int(file_progress * 100),
                     # Неопределённая стадия (диаризация, конвертация без длительности) — спиннер
                     total=None if snapshot.indeterminate else 100,
@@ -220,7 +228,13 @@ def process_files_with_progress(
             }
             if subtitle_options is not None:
                 process_kwargs["subtitle_options"] = subtitle_options
-            result = processor.process_file(**process_kwargs)
+            if podcast:
+                result = processor.process_podcast(
+                    files, output_dir, output_formats=output_formats, on_track=start_track,
+                    audio_preprocessing_mode=audio_preprocessing_mode, subtitle_options=subtitle_options,
+                )
+            else:
+                result = processor.process_file(**process_kwargs)
 
             results.append(result)
             batch_state["completed"] += 1.0 if result['success'] else current_file_progress
@@ -319,6 +333,7 @@ def _interrupt_exit_code(func):
     default=None,
     help='ONNX Runtime execution provider (по умолчанию берется из ONNX_PROVIDER)',
 )
+@click.option('--podcast', is_flag=True, help='Подкаст или интервью: синхронные файлы по одному на спикера')
 @click.option(
     '--diarize/--no-diarize',
     default=False,
@@ -367,7 +382,7 @@ def _interrupt_exit_code(func):
 @_interrupt_exit_code
 def main(
     data_dir, files, directory, output, interactive, verbose, formats, backend, model, onnx_provider, language,
-    diarize, diarization_backend, speakers, audio_preprocessing,
+    diarize, diarization_backend, speakers, audio_preprocessing, podcast,
     subtitle_sentence_split, subtitle_max_lines, subtitle_max_width,
 ):
     """
@@ -457,6 +472,8 @@ def main(
         logger.info("Используйте --help для справки")
         sys.exit(1)
 
+    if podcast and (diarize or speakers is not None or len(file_list) < 2):
+        raise click.UsageError("--podcast: укажите не менее двух файлов без --diarize и --speakers")
     if not file_list:
         logger.warning("Нет файлов для обработки")
         sys.exit(0)
@@ -472,7 +489,7 @@ def main(
 
     logger.info(f"Результаты будут сохранены в: {output_dir}")
 
-    collisions = find_output_collisions(file_list, output_dir or None)
+    collisions = [] if podcast else find_output_collisions(file_list, output_dir or None)
     if collisions:
         names = ", ".join(sorted(os.path.basename(path) for group in collisions for path in group))
         logger.error(f"Файлы перезапишут одинаковые результаты: {names}")
@@ -541,6 +558,7 @@ def main(
         stats_manager=stats_manager,
         logger=logger,
         output_formats=list(formats) if formats else ['txt'],
+        podcast=podcast,
         enable_diarization=diarize,
         diarization_backend=diarization_backend,
         audio_preprocessing_mode=audio_preprocessing,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 _MAX_JOIN_GAP_SECONDS = 1.0
 _PREFERRED_MIN_TEXT_WIDTH_WITH_SPEAKER = 16
@@ -96,6 +96,30 @@ def _normalized_words(utterance: dict) -> list[dict]:
         if source_text != word_text:
             return []
     return normalized
+
+
+def track_turns(utterance: dict, speaker: str) -> list[dict]:
+    """Разделить фразы дорожки по словам, не выдавая расчётные метки за точные."""
+    words = _normalized_words(utterance)
+    if not words:
+        return [{**utterance, "speaker": speaker}]
+    text = utterance["transcription"]
+    turns = []
+    first = start = cursor = 0
+    for i, word in enumerate(words):
+        # _normalized_words сверил текст без пробелов. Берём исходные пробелы
+        # и пунктуацию, даже если модель выдала знаки отдельными токенами.
+        for char in word["text"]:
+            if not char.isspace():
+                while text[cursor].isspace():
+                    cursor += 1
+                cursor += 1
+        if (i + 1 == len(words) or _ends_sentence(word["text"])
+                or words[i + 1]["start"] - word["end"] > _MAX_JOIN_GAP_SECONDS):
+            turns.append({**utterance, "speaker": speaker, "transcription": text[start:cursor].strip(),
+                          "boundaries": (words[first]["start"], word["end"]), "words": words[first:i + 1]})
+            first, start = i + 1, cursor
+    return turns
 
 
 def _fallback_words(utterance: dict) -> list[dict]:
@@ -194,6 +218,22 @@ def build_subtitle_cues(
     """Преобразовать ASR utterances в семантические subtitle cues."""
 
     options = options or SubtitleOptions()
+    cues = _plan_cues(utterances, options, reserve_labels=False)
+    if all(prev.start <= cur.start for prev, cur in zip(cues, cues[1:], strict=False)):
+        return cues
+    # При наложении дорожек ответ может попасть между субтитрами длинной
+    # реплики. Оставляем место для подписи и назначаем её в порядке показа.
+    cues = _plan_cues(utterances, options, reserve_labels=True)
+    cues.sort(key=lambda cue: cue.start)
+    previous = None
+    for i, cue in enumerate(cues):
+        label = _fit_speaker(cue.speaker, options.max_line_width) if cue.speaker != previous else None
+        cues[i] = replace(cue, speaker_label=label)
+        previous = cue.speaker
+    return cues
+
+
+def _plan_cues(utterances: list[dict], options: SubtitleOptions, *, reserve_labels: bool) -> list[SubtitleCue]:
     cues: list[SubtitleCue] = []
     grouped_words: list[dict] = []
     grouped_speaker: str | None = None
@@ -210,7 +250,7 @@ def build_subtitle_cues(
                     sentence,
                     grouped_speaker,
                     grouped_label,
-                    options,
+                    options, reserve_labels,
                 ))
                 grouped_label = None
                 sentence = []
@@ -219,7 +259,7 @@ def build_subtitle_cues(
                 sentence,
                 grouped_speaker,
                 grouped_label,
-                options,
+                options, reserve_labels,
             ))
         grouped_words = []
 
@@ -248,7 +288,8 @@ def build_subtitle_cues(
                 labeled_speaker = speaker
         # Пока метка не напечатана, любое слово группы может попасть в cue
         # с меткой, поэтому делим по суженной ширине всю группу целиком.
-        split_width = _content_line_width(options.max_line_width, grouped_label)
+        reserve = _fit_speaker(speaker, options.max_line_width) if reserve_labels else grouped_label
+        split_width = _content_line_width(options.max_line_width, reserve)
         grouped_words.extend(_split_long_words(words, split_width))
 
     flush_group()
@@ -282,18 +323,21 @@ def _cues_from_words(
     speaker: str | None,
     label: str | None,
     options: SubtitleOptions,
+    reserve_labels: bool,
 ) -> list[SubtitleCue]:
     cues: list[SubtitleCue] = []
     current: list[dict] = []
     pending_label = label
-    line_width = _content_line_width(options.max_line_width, pending_label)
+    reserve = _fit_speaker(speaker, options.max_line_width) if reserve_labels else pending_label
+    line_width = _content_line_width(options.max_line_width, reserve)
     for word in words:
         candidate = [*current, word]
         lines = _wrap_words(candidate, line_width)
         if current and len(lines) > options.max_line_count:
             cues.append(_cue_from_words(current, speaker, pending_label, line_width))
             pending_label = None
-            line_width = _content_line_width(options.max_line_width, pending_label)
+            if not reserve_labels:
+                line_width = options.max_line_width
             current = [word]
         else:
             current = candidate

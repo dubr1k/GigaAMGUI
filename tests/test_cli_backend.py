@@ -48,6 +48,17 @@ def _run_cli_with_fake_loader(tmp_path, monkeypatch, args, results=None):
     return result, capture, sample
 
 
+def test_podcast_option_requires_two_tracks_and_excludes_diarization(tmp_path, monkeypatch):
+    second = tmp_path / 'host.wav'
+    second.touch()
+    for args in (['--podcast'], ['--podcast', '-f', str(second), '--diarize']):
+        result, capture, _ = _run_cli_with_fake_loader(tmp_path, monkeypatch, args)
+        assert result.exit_code == 2 and 'process_kwargs' not in capture
+    result, capture, _ = _run_cli_with_fake_loader(tmp_path, monkeypatch, ['--podcast', '-f', str(second)])
+    assert result.exit_code == 0, result.output
+    assert capture['process_kwargs']['podcast']
+
+
 def test_cli_accepts_backend_option(tmp_path, monkeypatch):
     result, capture, _ = _run_cli_with_fake_loader(
         tmp_path,

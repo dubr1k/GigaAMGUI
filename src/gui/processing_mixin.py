@@ -42,6 +42,7 @@ class ProcessingMixin:
             self._abandon_processing_run()
             self.is_processing = False
             self._set_processing_controls_enabled(True)
+        self.cb_podcast.setChecked(False)
         self.files_to_process = []
         self.output_dir = ""
         self.files_processed = 0
@@ -138,12 +139,22 @@ class ProcessingMixin:
         if not self.files_to_process:
             QMessageBox.warning(self, self._t("Внимание", "Attention"), self._t("Выберите хотя бы один файл для обработки!", "Choose at least one file for processing!"))
             return
+        podcast = self.cb_podcast.isChecked()
+        if podcast and len(self.files_to_process) < 2:
+            QMessageBox.warning(self, self._t("Подкаст", "Podcast"), self._t(
+                "Добавьте хотя бы две синхронные дорожки, по одной на спикера.",
+                "Add at least two synchronized tracks, one per speaker.",
+            ))
+            return
         if not any(self.output_formats.values()):
             QMessageBox.warning(self, self._t("Внимание", "Attention"), self._t("Выберите хотя бы один формат вывода!", "Choose at least one output format!"))
             return
-        if not self.output_dir:
+        if podcast and not self.output_dir:
+            self.log(self._t("Результат сохранится рядом с первой дорожкой.",
+                             "The result will be saved next to the first track."))
+        elif not self.output_dir:
             self.log(self._t("Папка сохранения не выбрана. Результаты будут сохраняться рядом с каждым исходным файлом.", "Output folder not selected. Results will be saved next to each source file."))
-        collisions = find_output_collisions(self.files_to_process, self.output_dir or None)
+        collisions = [] if podcast else find_output_collisions(self.files_to_process, self.output_dir or None)
         if collisions:
             names = ", ".join(sorted(os.path.basename(path) for group in collisions for path in group))
             QMessageBox.warning(
@@ -155,7 +166,7 @@ class ProcessingMixin:
                 ),
             )
             return
-        if self.enable_diarization and self.diarization_backend == "pyannote-3.1":
+        if not podcast and self.enable_diarization and self.diarization_backend == "pyannote-3.1":
             from ..utils import runtime_manager
 
             if not runtime_manager.torch_is_available():
@@ -210,7 +221,8 @@ class ProcessingMixin:
                 num_speakers = value
         snapshot = {
             "num_speakers": num_speakers,
-            "enable_diarization": self.enable_diarization,
+            "podcast": podcast,
+            "enable_diarization": self.enable_diarization and not podcast,
             "diarization_backend": self.diarization_backend,
             "audio_preprocessing_mode": self._selected_audio_preprocessing_mode(),
             "selected_formats": self._get_selected_formats(),
@@ -230,8 +242,7 @@ class ProcessingMixin:
         self._processing_thread.start()
 
     def _set_processing_controls_enabled(self, enabled: bool):
-        self.cb_diarization.setEnabled(enabled)
-        self.combo_diarization_backend.setEnabled(enabled)
+        self.cb_podcast.setEnabled(enabled)
         self.combo_audio_preprocessing.setEnabled(enabled)
         self._update_diarization_backend_controls()
         self.btn_upload.setEnabled(enabled)
@@ -253,6 +264,7 @@ class ProcessingMixin:
         files = snapshot["files"]
         start_time = snapshot["start_time"]
         hf_token = snapshot.get("hf_token")
+        podcast = snapshot.get("podcast", False)
         total_files = len(files)
         cancel_event = snapshot.get("cancel_event")
         if cancel_event is None:
@@ -294,27 +306,33 @@ class ProcessingMixin:
             time_spent = 0.0
             generated_transcript_files = []
             completed_results = []
-            for i, filepath in enumerate(files):
+
+            def start_track(index, path):
+                if run_active():
+                    if podcast:
+                        self.files_processed = index
+                    self.current_file_start_time = time.time()
+                    self.signals.current_file_info.emit(os.path.basename(path))
+
+            for i, filepath in enumerate(files[:1] if podcast else files):
                 if cancel_event.is_set():
                     self.log(self._t("Обработка отменена пользователем", "Processing cancelled by user"))
                     break
                 try:
-                    if run_active():
-                        self.current_file_start_time = time.time()
-                        self.signals.current_file_info.emit(os.path.basename(filepath))
-                    file_output_dir = output_dir if output_dir else os.path.dirname(filepath)
-                    result = processor.process_file(
-                        filepath, file_output_dir, i, total_files,
-                        enable_diarization=enable_diarization,
-                        diarization_backend=diarization_backend,
-                        audio_preprocessing_mode=audio_preprocessing_mode,
-                        num_speakers=num_speakers,
-                        output_formats=selected_formats,
-                        subtitle_options=subtitle_options,
-                        # Токен своего запуска: «Отменить» и «Очистить всё» прерывают
-                        # текущий файл, а не ждут его конца.
-                        cancel_check=cancel_event.is_set,
+                    file_output_dir = output_dir or os.path.dirname(filepath)
+                    options = dict(
+                        audio_preprocessing_mode=audio_preprocessing_mode, output_formats=selected_formats,
+                        subtitle_options=subtitle_options, cancel_check=cancel_event.is_set,
                     )
+                    if podcast:
+                        result = processor.process_podcast(files, file_output_dir, on_track=start_track, **options)
+                    else:
+                        start_track(i, filepath)
+                        result = processor.process_file(
+                            filepath, file_output_dir, i, total_files,
+                            enable_diarization=enable_diarization, diarization_backend=diarization_backend,
+                            num_speakers=num_speakers, **options,
+                        )
                     if result.get('cancelled'):
                         # Прерванный файл — остановка, а не сбой: не в статистику и не
                         # в список «Не удалось». Причину процессор уже записал в журнал.
@@ -329,7 +347,7 @@ class ProcessingMixin:
                         success=result['success']
                     )
                     if result['success']:
-                        files_processed += 1
+                        files_processed += total_files if podcast else 1
                         record = {
                             "file_path": result.get("file_path", filepath),
                             "success": True,
@@ -339,6 +357,8 @@ class ProcessingMixin:
                             "diarization": dict(result.get("diarization", {})),
                             **transcript_formats.language_metadata(result),
                         }
+                        if podcast:
+                            record.update(audio_recorded=False, tracks=files)
                         raw_utterances = result.get("utterances")
                         if isinstance(raw_utterances, list) and raw_utterances:
                             timeline = PlaybackTimeline.from_utterances(raw_utterances)

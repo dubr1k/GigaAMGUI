@@ -55,7 +55,7 @@ def window(monkeypatch, tmp_path):
     _CapturedThread.started = []
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     instance = GigaTranscriberQtApp()
-    monkeypatch.setattr(threading, "Thread", _CapturedThread)
+    monkeypatch.setattr(processing_mixin, "threading", types.SimpleNamespace(Thread=_CapturedThread, Event=threading.Event))
     instance._lang = "ru"
     instance.enable_diarization = False
     processed = []
@@ -96,6 +96,42 @@ def window(monkeypatch, tmp_path):
     instance.is_processing = False
     instance.close()
     app.processEvents()
+
+
+def test_podcast_mode_excludes_diarization_and_is_frozen_during_run(window, monkeypatch):
+    window.files_to_process = window.media
+    window.cb_diarization.setChecked(True)
+    window.cb_podcast.click()
+    assert not window.cb_diarization.isEnabled()
+    assert window.format_checkboxes['txt_diarize'].isEnabled()
+    window._start_processing_thread()
+    snapshot = _CapturedThread.started[-1].kwargs['snapshot']
+    assert snapshot['podcast'] and not snapshot['enable_diarization']
+    assert not window.cb_podcast.isEnabled()
+    window._clear_all()
+    assert window.cb_diarization.isEnabled() and not window.cb_podcast.isChecked()
+
+
+def test_podcast_opens_one_combined_document(window, monkeypatch, tmp_path):
+    from src.core.processor import TranscriptionProcessor
+
+    window.files_to_process = window.media
+    window.output_dir = str(tmp_path)
+    window.cb_podcast.click()
+    processor = TranscriptionProcessor(object(), None, logger=lambda _: None)
+    monkeypatch.setattr(processor.audio_converter, 'convert_to_wav', lambda path, *a, **k: path)
+    monkeypatch.setattr('src.core.processor.AudioConverter.get_media_duration', lambda path: 2)
+    monkeypatch.setattr(processor, '_transcribe', lambda path, *args: [
+        {'transcription': os.path.basename(path), 'boundaries': (0, 2)},
+    ])
+    _, records = _finish_captured_run(window, monkeypatch, processor)
+    assert len(records) == 1 and records[0]['success']
+    assert len(window._last_processing_results) == 1
+    assert window._last_processing_results[0]['tracks'] == window.media
+    assert not window._result_playback_enabled
+    assert 'Спикер №2' in window.result_diarization.toPlainText()
+    assert window.files_processed == 2 and window.cb_podcast.isEnabled()
+    assert not window.cb_diarization.isEnabled()
 
 
 def test_clear_all_cancels_the_running_batch_even_after_a_new_start(window):

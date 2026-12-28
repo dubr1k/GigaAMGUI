@@ -405,7 +405,7 @@ class ResultViewMixin:
         for record in records:
             if not isinstance(record, dict):
                 continue
-            candidates = [record.get("file_path"), *(record.get("saved_files") or [])]
+            candidates = [record.get("file_path"), *(record.get("saved_files") or []), *(record.get("tracks") or [])]
             for candidate in candidates:
                 if candidate:
                     protected.add(os.path.realpath(str(candidate)))
@@ -552,8 +552,9 @@ class ResultViewMixin:
         self.result_title.setText(os.path.basename(source_path))
         self.result_title.setToolTip(source_path)
         self.result_meta.setText(self._processing_result_media_info(record))
-        self.result_source_path.setText(source_path)
-        self.result_source_path.setToolTip(source_path)
+        sources = record.get("tracks") or [source_path]
+        self.result_source_path.setText("; ".join(sources))
+        self.result_source_path.setToolTip("\n".join(sources))
         self._sync_result_title_visibility()
         self.result_timeline.setRange(0, max(0, int(duration * 1000)))
         self.result_timeline.setValue(0)
