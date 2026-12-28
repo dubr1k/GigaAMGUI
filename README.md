@@ -13,7 +13,7 @@
 
 **🇷🇺 Русский** · [🇺🇸 English](README_EN.md)
 
-**[Скачать последнюю версию](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Выбрать сборку](#установка-готовых-сборок) · [Что нового в 4.0.0 и Android 3.8.4](docs/RELEASE_NOTES_4.0.0.md#русский)
+**[Скачать последнюю версию](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Выбрать сборку](#установка-готовых-сборок) · [Что нового в 4.0.0](docs/RELEASE_NOTES_4.0.0.md#русский)
 
 GigaAMGUI превращает запись интервью, встречи или лекции в текст. Откройте аудио или видео, включите разделение говорящих и получите стенограмму с репликами участников. Чтобы проверить имя или цифру, нажмите на слово и прослушайте исходную фразу. Готовый текст можно сохранить в TXT или Markdown, а субтитры — в SRT или VTT.
 
@@ -177,7 +177,7 @@ README описывает ветку `main`. Прослушивание в ре�
 | Linux x64 — Rust Liquid | `GigaAMGUI-Rust-Liquid-linux-x64.AppImage` |
 | Windows x64 — PyQt | `GigaAMTranscriber-windows-x64.exe` или `GigaAMTranscriber-windows-x64-offline.zip` |
 | Linux x64 — PyQt | `GigaAMTranscriber-linux-x64` или `GigaAMTranscriber-linux-x64-offline.zip` |
-| Android 9 и новее | `GigaAM-<версия APK>-arm64-v8a.apk` для большинства телефонов, `GigaAM-<версия APK>-universal.apk`, если архитектура неизвестна |
+| Android 9 и новее | `GigaAM-4.0.0-arm64-v8a.apk` для большинства телефонов, `GigaAM-4.0.0-universal.apk`, если архитектура неизвестна |
 
 **Android.** Установите один APK. Отдельные варианты для `armeabi-v7a`, `x86`
 и `x86_64` занимают меньше места, чем универсальный. Скачайте нужные модели

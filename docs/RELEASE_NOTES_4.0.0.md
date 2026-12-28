@@ -1,4 +1,4 @@
-# GigaAMGUI 4.0.0 · Android 3.8.4
+# GigaAMGUI 4.0.0
 
 [Русский](#русский) · [English](#english)
 
@@ -37,7 +37,7 @@
 
 ### Как обновиться
 
-4.0.0 — версия приложения. Для работы плеера не нужно переходить на модель GigaAM v4. На Mac с Apple Silicon выберите **Liquid Offline**, если хотите распознавать речь без сети уже при первом запуске.
+У приложения на компьютере и на Android теперь один номер версии — **4.0.0**. Для работы плеера не нужно переходить на модель GigaAM v4. На Mac с Apple Silicon выберите **Liquid Offline**, если хотите распознавать речь без сети уже при первом запуске.
 
 **Что изменится при следующем обновлении.** В новой версии список изменений можно прочитать прямо в приложении. Заголовки, списки, цитаты и таблицы отображаются без служебных символов Markdown. В Liquid на Mac нажмите стрелки рядом с «Что изменилось», чтобы развернуть текст. Если вы ещё на старой версии, она покажет это описание в прежнем виде.
 
@@ -51,8 +51,8 @@
 | macOS · Intel | `GigaAMTranscriber-macos-x86_64-app-offline-v4.0.0.zip` (PyQt) |
 | Windows x64 | `GigaAMGUI-Rust-Liquid-windows-x64-setup.exe` · `GigaAMTranscriber-windows-x64.exe` (PyQt) |
 | Linux x64 | `GigaAMGUI-Rust-Liquid-linux-x64.AppImage` · `GigaAMTranscriber-linux-x64` (PyQt) |
-| Android 9+ · большинство телефонов / most phones | `GigaAM-3.8.4-arm64-v8a.apk` |
-| Android 9+ · архитектура неизвестна / unsure which to use | `GigaAM-3.8.4-universal.apk` |
+| Android 9+ · большинство телефонов / most phones | `GigaAM-4.0.0-arm64-v8a.apk` |
+| Android 9+ · архитектура неизвестна / unsure which to use | `GigaAM-4.0.0-universal.apk` |
 
 ## English
 
@@ -89,7 +89,7 @@ Example prompt:
 
 ### Updating
 
-4.0.0 is the app version. The player does not require the GigaAM v4 model. On Apple Silicon, choose **Liquid Offline** to transcribe without a network connection from the first launch.
+The desktop and Android apps now share the same version number: **4.0.0**. The player does not require the GigaAM v4 model. On Apple Silicon, choose **Liquid Offline** to transcribe without a network connection from the first launch.
 
 **The next time you check for updates**, you can read formatted release notes in the app. Headings, lists, quotes and tables replace raw Markdown. In Liquid on Mac, use the arrows next to **What’s New** to expand the notes. If you’re still on an older version, it will display these notes as before.
 

@@ -13,7 +13,7 @@
 
 [🇷🇺 Русская версия](README.md) · **🇺🇸 English**
 
-**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.0 and Android 3.8.4](docs/RELEASE_NOTES_4.0.0.md#english)
+**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.0](docs/RELEASE_NOTES_4.0.0.md#english)
 
 GigaAMGUI turns a recording of an interview, meeting or lecture into text. Open
 an audio or video file, enable speaker separation and get a transcript with
@@ -129,10 +129,9 @@ Dark mode: [LLM](assets/screenshots/liquid-llm-dark.png) · [LLM settings](asset
 
 ## Android
 
-[GigaAM GUI](android/README.md) recognizes speech right on the device. The
-Android version is numbered separately from the desktop release: **3.8.4**
-(`dev.dubr1k.gigaam`, Android 9 or newer) corresponds to desktop release 4.0.0.
-For most phones use `GigaAM-3.8.4-arm64-v8a.apk`; the separate `armeabi-v7a`,
+[GigaAM GUI](android/README.md) **4.0.0** recognizes speech right on the device.
+The app (`dev.dubr1k.gigaam`) requires Android 9 or newer.
+For most phones use `GigaAM-4.0.0-arm64-v8a.apk`; the separate `armeabi-v7a`,
 `x86_64`, `x86` and universal APKs are listed in
 [how to choose an APK and keep your data](android/RELEASE.md).
 
@@ -292,7 +291,7 @@ network nor a Hugging Face token — see [Offline builds](#offline-builds).
 | Linux x64 — Rust Liquid | `GigaAMGUI-Rust-Liquid-linux-x64.AppImage` |
 | Windows x64 — PyQt | `GigaAMTranscriber-windows-x64.exe` or `GigaAMTranscriber-windows-x64-offline.zip` |
 | Linux x64 — PyQt | `GigaAMTranscriber-linux-x64` or `GigaAMTranscriber-linux-x64-offline.zip` |
-| Android 9 and newer | `GigaAM-<APK version>-arm64-v8a.apk` for most phones, `GigaAM-<APK version>-universal.apk` if the architecture is unknown |
+| Android 9 and newer | `GigaAM-4.0.0-arm64-v8a.apk` for most phones, `GigaAM-4.0.0-universal.apk` if the architecture is unknown |
 
 **Android.** Install one APK. The separate `armeabi-v7a`, `x86` and `x86_64`
 variants take less space than the universal one. Download the models you need
