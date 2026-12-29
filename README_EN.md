@@ -728,14 +728,20 @@ for attribution and styling.
 
 ## Podcast or interview from separate tracks
 
-In the classic PyQt app, add one file per participant and select **Podcast /
-interview: one file per speaker** under diarization. Queue order determines speaker
-numbers. Choose the output formats and start processing. By default the combined
-transcript is saved next to the first track.
+For Liquid and Rust Liquid, download the file marked `podcast` from [release 4.0.1](https://github.com/dubr1k/GigaAMGUI/releases/tag/v4.0.1). The original Liquid builds of this version do not include this mode. Install the new build manually: the updater will not offer the same version twice.
+
+Add at least two synchronized recordings to the queue, one per participant.
+Queue order determines speaker numbers.
+
+- **Liquid (macOS)**: select **Podcast / interview** below the language setting on the processing page. For local files, leave the output folder blank to save next to the first track. If the first track came from a URL, select a permanent output folder.
+- **Rust Liquid (Windows and Linux)**: select **Podcast / interview** above the file picker and choose an output folder.
+- **PyQt**: select **Podcast / interview: one file per speaker** under diarization.
+
+Choose the output formats and start processing. Both Liquid clients let you reopen the merged transcript from history without playing an individual track.
 
 Export all tracks from the same starting point, including leading silence. The app
 transcribes each track without diarization and orders turns by time, producing one
-file per format such as `podcast_diarize.txt` or `podcast.srt`. It does not mix audio.
+file per format, e.g. `podcast_diarize.txt` in Liquid or `podcast.gigaam.txt` in Rust Liquid. It does not mix audio.
 For the CLI, use `--podcast` with multiple `-f` arguments, without `--diarize` or `--speakers`.
 
 ## Diarization — who speaks
