@@ -36,11 +36,34 @@ function view(invoke) {
   const retry = new Element("retry-diarization-models");
   const wespeakerHelp = new Element("asr-diarization-wespeaker-help");
   const communityHelp = new Element("asr-diarization-community-help");
-  const elements = [toggle, select, status, retry, wespeakerHelp, communityHelp];
+  const podcast = new Element("asr-podcast");
+  const elements = [podcast, toggle, select, status, retry, wespeakerHelp, communityHelp];
   const document = { querySelector: (selector) => elements.find((element) => `#${element.id}` === selector) };
   const controls = setupDiarizationControls({ document, invoke });
-  return { toggle, select, status, retry, wespeakerHelp, communityHelp, controls };
+  return { podcast, toggle, select, status, retry, wespeakerHelp, communityHelp, controls };
 }
+
+test("podcast rules out diarization even when a pending model check finishes", async () => {
+  let finish;
+  const ui = view(() => new Promise((resolve) => { finish = resolve; }));
+  const loading = ui.controls.refresh();
+  ui.toggle.checked = true;
+  ui.podcast.checked = true;
+  ui.podcast.fire("change");
+  finish(["pyannote-community", "wespeaker_resnet34"]);
+  await loading;
+  assert.equal(ui.toggle.disabled, true);
+  assert.equal(ui.toggle.checked, false);
+  assert.equal(ui.select.disabled, true);
+  assert.equal(ui.communityHelp.hidden, true);
+  assert.equal(ui.wespeakerHelp.hidden, true);
+  ui.podcast.checked = false;
+  ui.podcast.fire("change");
+  assert.equal(ui.toggle.disabled, false);
+  ui.toggle.checked = true;
+  ui.toggle.fire("change");
+  assert.equal(ui.select.disabled, false);
+});
 
 test("available models can be selected independently and show the corresponding help", async () => {
   let finish;

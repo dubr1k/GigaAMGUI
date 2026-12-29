@@ -18,6 +18,33 @@ proof = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(proof)
 
 
+def test_installed_proofs_target_specific_speaker_switches():
+    page = (ROOT / "desktop/ui/index.html").read_text(encoding="utf-8")
+    for mode in ("podcast", "diarization"):
+        assert f'<label class="switch-row" id="asr-{mode}-row"><input id="asr-{mode}"' in page
+    for name in ("ui-proof.py", "long-ui-proof.py"):
+        script = (ROOT / "packaging/rust-liquid" / name).read_text(encoding="utf-8")
+        assert 'driver.click("label.switch-row")' not in script
+        assert 'driver.click("#asr-diarization-row")' in script
+
+
+def test_podcast_proof_requires_both_speakers_and_the_same_visible_text(tmp_path):
+    result = tmp_path / "podcast.gigaam.txt"
+    both = "Спикер №1: А.\n\nСпикер №2: Б. Ещё одна реплика."
+    result.write_text(both, encoding="utf-8")
+    proof.UI.check_podcast_result(result, both)
+    swapped = "Спикер №2: А.\n\nСпикер №1: Б. Ещё одна реплика."
+    result.write_text(swapped, encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        proof.UI.check_podcast_result(result, swapped)
+    result.write_text(both, encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        proof.UI.check_podcast_result(result, "Спикер №2: Ошибка.")
+    result.write_text("Спикер №1: А.", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        proof.UI.check_podcast_result(result, "Спикер №1: А.")
+
+
 def test_wespeaker_proof_uses_verified_shared_model_not_legacy_copy(tmp_path, monkeypatch):
     good = b"verified fixture"
     monkeypatch.setattr(proof.UI, "WESPEAKER_SHA256", hashlib.sha256(good).hexdigest())

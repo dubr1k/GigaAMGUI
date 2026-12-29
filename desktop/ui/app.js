@@ -1,4 +1,4 @@
-import { setupHistory } from "./history.js";
+import { confirmedResult, setupHistory } from "./history.js";
 import { setupApiDocumentation } from "./api-docs.js";
 import { setupUpdates } from "./updates.js";
 import { setupProcessingLog } from "./processing-log.js";
@@ -144,13 +144,15 @@ function renderSelectedFiles() {
   document.querySelector("#open-media-link").disabled = busy;
   document.querySelector("#import-media-link").disabled = busy;
   document.querySelector("#media-link").disabled = busy;
-  document.querySelector("#start-processing").disabled = busy;
+  const podcast = document.querySelector("#asr-podcast");
+  podcast.disabled = busy;
+  document.querySelector("#start-processing").disabled = busy || (podcast.checked && selectedFiles.length < 2);
 
   const keepRow = document.querySelector("#keep-imported-audio-row");
   const keepInput = document.querySelector("#keep-imported-audio");
   if (keepRow) {
     const importedQueued = selectedFiles.some((path) => importedFiles.has(path));
-    keepRow.hidden = !importedQueued;
+    keepRow.hidden = !importedQueued || podcast.checked;
     if (keepInput) {
       keepInput.disabled = busy;
       if (!importedQueued) keepInput.checked = false;
@@ -171,7 +173,8 @@ function renderSelectedFiles() {
     const details = document.createElement("div");
     const name = document.createElement("strong");
     const meta = document.createElement("span");
-    name.textContent = file.split(/[\\/]/).pop();
+    const filename = file.split(/[\\/]/).pop();
+    name.textContent = podcast.checked ? `Спикер №${index + 1}: ${filename}` : filename;
     meta.textContent = file;
     details.append(name, meta);
 
@@ -294,6 +297,7 @@ function setupProcessing() {
     invoke: window.__TAURI__ ? (command) => desktop().core.invoke(command) : null,
   });
   void diarizationControls.refresh();
+  document.querySelector("#asr-podcast").addEventListener("change", renderSelectedFiles);
 
   function renderProgress(value) {
     if (Number.isFinite(value)) {
@@ -444,9 +448,11 @@ function setupProcessing() {
       showToast("Выберите файлы, папку и хотя бы один формат.");
       return;
     }
-    const diarizationEnabled = diarization.checked;
+    const podcast = document.querySelector("#asr-podcast").checked;
+    if (podcast && selectedFiles.length < 2) return;
+    const diarizationEnabled = !podcast && diarization.checked;
     const diarizationModelId = diarizationModel.value;
-    const retainSource = Boolean(document.querySelector("#keep-imported-audio")?.checked);
+    const retainSource = !podcast && Boolean(document.querySelector("#keep-imported-audio")?.checked);
     const kept = new Set();
     const jobId = crypto.randomUUID();
     activeJob = jobId;
@@ -473,13 +479,17 @@ function setupProcessing() {
         const pendingCompletion = payload.stage !== "completed" && Number.isFinite(payload.percent) && payload.percent >= 100;
         renderProgress(pendingCompletion ? null : payload.percent);
       });
-      history.start(jobId, selectedFiles, importedFiles);
+      history.start(jobId, selectedFiles, importedFiles, { podcast, formats });
       const result = await tauri.core.invoke("transcribe", { request: {
         job_id: jobId, inputs: selectedFiles, model: document.querySelector("#asr-model").value,
         output_dir: output.value, formats, diarization: diarizationEnabled,
         ...(document.querySelector("#asr-model").value === "tinyasr-en-ru-uk" ? { language: document.querySelector("#asr-language").value } : {}),
+        ...(podcast ? { podcast } : {}),
         ...(diarizationEnabled ? { diarization_model: diarizationModelId } : {}),
       } });
+      if (podcast && !confirmedResult(result, { inputs: selectedFiles, podcast, formats })) {
+        throw new Error("Не получена полная расшифровка подкаста. Проверьте папку результатов.");
+      }
       processingLog.update({ stage: "completed", percent: 100 });
       // Settle consent before the Result page requests a video stream.
       if (retainSource) {

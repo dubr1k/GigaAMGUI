@@ -27,12 +27,21 @@ function validEntry(entry) {
     && (entry.durationMs === null || (Number.isFinite(entry.durationMs) && entry.durationMs >= 0));
 }
 
-function confirmedResult(result, inputs) {
-  return Array.isArray(result?.files) && result.files.length === inputs.length
-    && result.files.every((file, index) => file && file.input_path === inputs[index]
-      && typeof file.transcript === "string" && Array.isArray(file.outputs) && file.outputs.length > 0
-      && file.outputs.every((output) => output && typeof output.format === "string"
-        && typeof output.path === "string" && output.path.length > 0));
+export function confirmedResult(result, { inputs, podcast, formats }) {
+  const files = result?.files;
+  if (!Array.isArray(files) || files.length !== (podcast ? 1 : inputs.length)) return false;
+  if (podcast) {
+    const file = files[0];
+    if (inputs.length < 2 || file?.file_id || !Array.isArray(file?.tracks)
+        || file.tracks.length !== inputs.length || !inputs.every((path, i) => file.tracks[i] === path)
+        || typeof file.transcript !== "string" || !file.transcript.trim()) return false;
+    if (formats && (file.outputs?.length !== formats.length
+        || !formats.every((format, i) => file.outputs[i]?.format === format))) return false;
+  }
+  return files.every((file, index) => file && (podcast || file.input_path === inputs[index])
+    && typeof file.transcript === "string" && Array.isArray(file.outputs) && file.outputs.length > 0
+    && file.outputs.every((output) => output && typeof output.format === "string"
+      && typeof output.path === "string" && output.path.length > 0));
 }
 
 function durationLabel(milliseconds) {
@@ -130,7 +139,7 @@ export function createHistoryStore(options = {}) {
   }
 
   return {
-    start(id, inputs, importedFiles = new Set()) {
+    start(id, inputs, importedFiles = new Set(), { podcast = false, formats } = {}) {
       if (typeof id !== "string" || !id || !Array.isArray(inputs) || !inputs.length
           || inputs.some((path) => typeof path !== "string" || !path)
           || entries.some((entry) => entry.id === id)) return false;
@@ -144,14 +153,14 @@ export function createHistoryStore(options = {}) {
       }
       const names = inputs.map((path) => filename(path, importedFiles));
       entries.unshift({ id, files: names, status: "processing", startedAt, durationMs: null });
-      active.set(id, { inputs: [...inputs], started });
+      active.set(id, { inputs: [...inputs], podcast, formats, started });
       persist();
       return true;
     },
     complete(id, result) {
       const running = active.get(id);
       if (!running) return false;
-      if (!confirmedResult(result, running.inputs)) return finish(id, "interrupted");
+      if (!confirmedResult(result, running)) return finish(id, "interrupted");
       return finish(id, "completed", result);
     },
     fail(id, error, { cancelRequested = false } = {}) {

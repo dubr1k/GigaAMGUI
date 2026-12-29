@@ -181,6 +181,8 @@ h3 { font-size: 14px; font-weight: 600; line-height: 1.35; }
 .settings-card { gap: 11px; }
 .settings-card > h2 { margin-bottom: 1px; }
 .switch-row { position: relative; display: flex; align-items: center; min-width: 0; gap: 10px; color: var(--muted); line-height: 1.25; }
+.switch-row[hidden] { display: none; }
+.switch-row input:disabled + .switch { opacity: 0.55; }
 .switch-row input { position: absolute; opacity: 0; pointer-events: none; }
 .switch { position: relative; display: block; width: 40px; height: 22px; flex: 0 0 40px; border-radius: 999px; background: #d8dee7; transition: background 160ms ease; }
 .switch::after { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); content: ""; transition: transform 160ms ease; }

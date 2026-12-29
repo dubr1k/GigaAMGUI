@@ -50,6 +50,39 @@ test("completed jobs retain metadata, not paths or transcript, across restarts",
   assert.equal(reopened.result("job-1"), undefined);
 });
 
+test("podcast history confirms one transcript for the entire ordered queue only", () => {
+  const storage = new MemoryStorage();
+  const { history } = clockedStore(storage);
+  const tracks = ["/local/mic.wav", "/secret/import.wav"];
+  const merged = resultFor("Подкаст");
+  merged.files[0].tracks = tracks;
+  const start = (id) => history.start(id, tracks, new Set([tracks[1]]), { podcast: true, formats: ["txt"] });
+  start("all");
+  history.complete("all", merged);
+  assert.equal(history.entries()[0].status, "completed");
+  assert.equal(history.result("all"), merged);
+  assert.doesNotMatch(storage.contents(), /secret|import.wav|private-output|confidential/);
+  for (const [id, file] of Object.entries({
+    partial: { tracks: tracks.slice(0, 1) },
+    reordered: { tracks: [...tracks].reverse() },
+    playable: { file_id: "track-0" },
+    empty: { transcript: "  " },
+    unsaved: { outputs: [] },
+    wrongFormat: { outputs: [{ format: "srt", path: "/local/podcast.srt" }] },
+  })) {
+    start(id);
+    history.complete(id, { files: [{ ...merged.files[0], ...file }] });
+    assert.equal(history.entries()[0].status, "interrupted", id);
+    assert.equal(history.result(id), undefined);
+  }
+  start("batch");
+  history.complete("batch", resultFor(...tracks));
+  assert.equal(history.entries()[0].status, "interrupted");
+  history.start("regular", tracks);
+  history.complete("regular", merged);
+  assert.equal(history.entries()[0].status, "interrupted");
+});
+
 test("missing, mismatched or partial results are not reported as complete", () => {
   const history = clockedStore(new MemoryStorage()).history;
   const first = "/private/one.wav";

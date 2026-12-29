@@ -66,6 +66,8 @@
               <div class="processing-grid">
                 <article class="card file-upload-card">
                   <div class="card-title-row"><h2>Загрузка файлов</h2></div>
+                  <label class="switch-row" id="asr-podcast-row"><input id="asr-podcast" type="checkbox" aria-describedby="asr-podcast-help" /><span class="switch" aria-hidden="true"></span><span id="asr-podcast-label">Подкаст / интервью</span></label>
+                  <p class="muted" id="asr-podcast-help">Добавьте хотя бы две дорожки с общим стартом, по одной на участника. Номера спикеров идут по порядку файлов. Получится одна расшифровка без диаризации.</p>
                   <div class="drop-zone">
                     <span class="drop-icon" aria-hidden="true">⇪</span>
                     <strong>Выберите аудио или видео</strong>
@@ -88,7 +90,7 @@
                   <label class="field"><span>Модель распознавания</span><select id="asr-model" aria-describedby="asr-model-cache-status"><option value="v3_e2e_rnnt">GigaAM v3 E2E RNNT</option><option value="multilingual_ctc">GigaAM Multilingual CTC</option><option value="multilingual_large_ctc">GigaAM Multilingual Large CTC</option></select></label>
                   <label class="field" id="asr-language-field" hidden><span>Язык TinyASR</span><select id="asr-language"><option value="auto">Автоматически (TinyLID, RU / EN / UK)</option><option value="ru">Русский</option><option value="en">Английский</option><option value="uk">Украинский</option></select></label>
                   <p id="asr-model-cache-status" class="muted" role="status" aria-live="polite">Проверка файлов модели распознавания…</p>
-                  <label class="switch-row"><input id="asr-diarization" type="checkbox" disabled /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
+                  <label class="switch-row" id="asr-diarization-row"><input id="asr-diarization" type="checkbox" disabled /><span class="switch" aria-hidden="true"></span><span>Разделять говорящих</span></label>
                   <p id="asr-diarization-status" class="muted" role="status" aria-live="polite">Проверка доступных моделей диаризации…</p>
                   <button id="retry-diarization-models" class="button" type="button" hidden>Повторить проверку</button>
                   <label class="field" for="asr-diarization-model">

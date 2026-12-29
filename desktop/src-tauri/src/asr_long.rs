@@ -21,6 +21,7 @@ pub(super) use models::ensure_speaker_model;
 #[path = "asr_long_pipeline.rs"]
 mod pipeline;
 
+use super::push_subtitle_time;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -232,6 +233,11 @@ pub(super) fn transcribe_community(
     }
 }
 
+fn window_error(cancelled: &AtomicBool, action: &str, error: audio::DecodeError) -> String {
+    super::check_cancelled(cancelled).err()
+        .unwrap_or_else(|| format!("Не удалось {action} аудио: {error}"))
+}
+
 /// The same canonical PCM is used for recognition and speaker alignment.
 pub(super) fn transcribe_zapformer(
     app: &AppHandle,
@@ -255,7 +261,7 @@ pub(super) fn transcribe_zapformer(
                 if start != samples.len() as u64 { return Err("Непоследовательная шкала аудио".into()); }
                 samples.extend_from_slice(chunk);
                 Ok(())
-            }).map_err(|error| format!("Не удалось прочитать аудио: {error}"))?;
+            }).map_err(|error| window_error(cancelled, "прочитать", error))?;
             if samples.len() as u64 != canonical.samples { return Err("Неполное временное аудио".into()); }
             let mut recognizer = crate::asr_zapformer::Zapformer::load(bundle, model, threads, cancelled)?;
             super::emit_progress(app, job_id, "transcribing", Some(0.0), Some(input), Some("Распознавание файла"));
@@ -287,7 +293,7 @@ pub(super) fn transcribe_zapformer(
                     super::emit_progress(app, job_id, "transcribing", Some(percent), Some(input), Some("Распознавание файла"));
                 }
                 Ok(())
-            }).map_err(|error| format!("Не удалось распознать аудио: {error}"))?;
+            }).map_err(|error| window_error(cancelled, "распознать", error))?;
             if received != canonical.samples { return Err("Неполное временное аудио".into()); }
             let update = recognizer.finish(cancelled)?;
             text.push_str(&update.text);
@@ -341,7 +347,7 @@ pub(super) fn transcribe_tinyasr(
                 super::emit_progress(app, job_id, "transcribing", Some(end as f64 / canonical.samples as f64 * 100.0), Some(input), Some("Распознавание TinyASR"));
             }
             Ok(())
-        }).map_err(|error| format!("Не удалось распознать аудио: {error}"))?;
+        }).map_err(|error| window_error(cancelled, "распознать", error))?;
         let (transcription, languages) = recognizer.finish(canonical.samples, cancelled)?;
         super::emit_progress(app, job_id, "transcribing", Some(100.0), Some(input), Some("Распознавание TinyASR завершено"));
         super::check_cancelled(cancelled)?;
@@ -573,12 +579,6 @@ fn tagged_segments(words: &[WordInfo], statuses: &[SpeakerStatus]) -> Vec<Tagged
     result
 }
 
-fn push_subtitle_time(output: &mut String, seconds: f64, separator: char) {
-    let millis = if seconds.is_finite() && seconds > 0.0 { (seconds * 1000.0).round() as u64 } else { 0 };
-    write!(output, "{:02}:{:02}:{:02}{}{:03}", millis / 3_600_000, millis / 60_000 % 60, millis / 1000 % 60, separator, millis % 1000)
-        .expect("writing to a string cannot fail");
-}
-
 fn subtitles(words: &[WordInfo], statuses: &[SpeakerStatus], vtt: bool) -> String {
     let mut output = if vtt { "WEBVTT\n\n".to_owned() } else { String::new() };
     let mut count = 0usize;
@@ -623,6 +623,18 @@ pub(super) fn render(format: ExportFormat, result: &LongResult) -> Result<String
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recognition_window_cancellation_takes_precedence_over_decoder_and_callback_errors() {
+        let cancelled = AtomicBool::new(true);
+        for error in [audio::DecodeError::Cancelled, audio::DecodeError::Callback("stopped".into())] {
+            assert_eq!(window_error(&cancelled, "распознать", error), "Задание отменено");
+        }
+        assert_eq!(
+            window_error(&AtomicBool::new(false), "распознать", audio::DecodeError::Callback("failed".into())),
+            "Не удалось распознать аудио: audio window callback failed: failed"
+        );
+    }
+
     #[test]
     fn scratch_reserves_space_for_system_and_next_window() {
         assert!(require_scratch_space(SCRATCH_RESERVE_BYTES + 16, 4).is_ok());

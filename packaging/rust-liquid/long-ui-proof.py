@@ -347,7 +347,7 @@ def run_proof(app, sources, app_data, diagnostics, timeout):
             if driver.property("#asr-model", "value") != MODEL:
                 raise RuntimeError("Could not select the English-capable multilingual model")
             if not driver.state("#asr-diarization", "selected"):
-                driver.click("label.switch-row")
+                driver.click("#asr-diarization-row")
             if not driver.state("#asr-diarization", "selected"):
                 raise RuntimeError("Diarization was not enabled by the UI")
             for fmt in ("txt", "json", "srt"):

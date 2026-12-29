@@ -800,6 +800,48 @@ def verify_playback(driver, fixture, late_start=None):
     driver.click("#playback-stop")
 
 
+def check_podcast_result(path, shown):
+    saved = path.read_text(encoding="utf-8").strip()
+    # The guest fixture contains several phrases, the first mic just one.
+    lengths = [sum(len(text) for text in re.findall(rf"^Спикер №{i}: (.+)$", saved, re.M)) for i in (1, 2)]
+    if not 0 < lengths[0] < lengths[1]:
+        raise RuntimeError("Missing or swapped podcast speakers")
+    if shown.split() != saved.split():
+        raise RuntimeError("The visible podcast transcript differs from the saved one")
+
+
+def verify_podcast(driver, fixture, output, complete, timeout):
+    # The previous run keeps the local input and destination. The second fixture
+    # is longer so a swap or a second recognition of the same file is observable.
+    driver.click('.nav-item[data-page-target="processing"]')
+    driver.click("#asr-podcast-row")
+    if driver.state("#start-processing", "enabled") or driver.state("#asr-diarization", "enabled"):
+        raise RuntimeError("Podcast mode did not block a single track or diarization")
+    guest = Path(__file__).resolve().parents[2] / "android/core/asr/src/test/resources/asr/two_speakers.wav"
+    if not guest.is_file():
+        raise RuntimeError("Missing second podcast fixture")
+    choose(driver, "#choose-media", guest)
+    wait_for("two podcast tracks", lambda: driver.state("#start-processing", "enabled"), 30)
+    previous = set(output.iterdir())
+    driver.click("#start-processing")
+    wait_for("podcast transcript", complete, timeout, interval=2)
+    result = output / "podcast.gigaam.txt"
+    if set(output.iterdir()) - previous != {result}:
+        raise RuntimeError("Expected one new transcript, not a file per microphone")
+    check_podcast_result(result, driver.text("#result-content pre"))
+    driver.click('.nav-item[data-page-target="history"]')
+    row = driver.text(".history-row")
+    if fixture.name not in row or guest.name not in row or "Готово" not in row:
+        raise RuntimeError("Podcast tracks missing from history")
+    driver.click(".history-open")
+    check_podcast_result(result, driver.text("#result-content pre"))
+    driver.click('.nav-item[data-page-target="processing"]')
+    driver.click("#asr-podcast-row")
+    if driver.state("#asr-podcast", "selected") or not driver.state("#asr-diarization", "enabled"):
+        raise RuntimeError("Podcast mode did not restore ordinary batch controls")
+    print("PASS: installed UI merged two tracks, saved one podcast and reopened it from history", flush=True)
+
+
 def verify_processing_log(driver, fixture):
     driver.click('.nav-item[data-page-target="processing"]')
     driver.click("#processing-log summary")
@@ -888,7 +930,7 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
             if diarization:
                 wait_for("diarization controls", lambda: driver.state("#asr-diarization", "enabled"), 30)
             if diarization and not driver.state("#asr-diarization", "selected"):
-                driver.click("label.switch-row")
+                driver.click("#asr-diarization-row")
             if driver.state("#asr-diarization", "selected") != diarization:
                 raise RuntimeError(f"Diarization selection did not match {diarization}")
             if community_missing or community_bundle is not None or community_download:
@@ -1050,6 +1092,8 @@ def run_proof(app, fixture, diagnostics, timeout, app_data=None, model="v3_e2e_r
                 raise RuntimeError("History did not reopen the saved transcription")
             result_name = result.name
             result_size = result.stat().st_size
+            if model == "v3_e2e_rnnt" and not diarization:
+                verify_podcast(driver, fixture, output, complete, timeout)
         except Exception:
             traceback.print_exc()
             if sys.platform.startswith("linux"):

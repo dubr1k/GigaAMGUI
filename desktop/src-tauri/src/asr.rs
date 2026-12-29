@@ -21,6 +21,9 @@ use crate::{asr_tinyasr::{LanguageSegment, TinyAsr}, asr_tinyasr_assets};
 #[cfg(any(target_os = "linux", target_os = "windows"))]
 use crate::{asr_zapformer_assets, asr_zapformer_stream::ZapformerStream};
 
+#[path = "asr_podcast.rs"]
+mod podcast;
+
 #[path = "model_progress.rs"]
 mod model_progress;
 #[allow(unused_imports)]
@@ -186,6 +189,8 @@ pub struct JobRequest {
     output_dir: String,
     formats: Vec<String>,
     #[serde(default)]
+    podcast: bool,
+    #[serde(default)]
     diarization: bool,
     #[serde(default)]
     diarization_model: Option<String>,
@@ -231,6 +236,7 @@ struct ValidatedRequest {
     language: Language,
     output_dir: PathBuf,
     formats: Vec<ExportFormat>,
+    podcast: bool,
     diarization: bool,
     diarization_model: DiarizationModel,
 }
@@ -243,6 +249,8 @@ pub struct JobResult {
 #[derive(Serialize)]
 struct FileResult {
     input_path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tracks: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file_id: Option<String>,
     transcript: String,
@@ -546,9 +554,16 @@ fn validate_request(request: JobRequest) -> Result<ValidatedRequest, String> {
         None => DiarizationModel::Wespeaker,
         Some(model) => return Err(format!("Неподдерживаемая модель диаризации: {model}")),
     };
+    if request.podcast && request.inputs.len() < 2 {
+        return Err("Для подкаста нужны хотя бы две дорожки".into());
+    }
+    if request.podcast && request.diarization {
+        return Err("В режиме подкаста отключите диаризацию: спикеры определяются по дорожкам".into());
+    }
     if request.inputs.is_empty() {
         return Err("Выберите хотя бы один файл".into());
     }
+    let mut tracks = std::collections::HashSet::new();
     for input in &request.inputs {
         let path = Path::new(input);
         if !path.is_absolute() {
@@ -557,6 +572,16 @@ fn validate_request(request: JobRequest) -> Result<ValidatedRequest, String> {
         let metadata = path.metadata().map_err(|err| format!("Не удалось открыть {input}: {err}"))?;
         if !metadata.is_file() || path.file_stem().is_none() {
             return Err(format!("Необычный или недопустимый файл: {input}"));
+        }
+        if request.podcast {
+            #[cfg(unix)]
+            let id = podcast::file_id(&metadata);
+            #[cfg(windows)]
+            let id = std::fs::File::open(path).and_then(|file| podcast::file_id(&file))
+                .map_err(|err| format!("Не удалось проверить дорожку {input}: {err}"))?;
+            if !tracks.insert(id) {
+                return Err(format!("Дорожка подкаста выбрана повторно: {input}"));
+            }
         }
     }
     let output_dir = PathBuf::from(&request.output_dir);
@@ -593,6 +618,7 @@ fn validate_request(request: JobRequest) -> Result<ValidatedRequest, String> {
         language: _language,
         output_dir,
         formats,
+        podcast: request.podcast,
         diarization: request.diarization,
         diarization_model,
     })
@@ -767,6 +793,7 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
         Some(TinyAsr::load(bundle.ok_or("Не подготовлена модель TinyASR")?, cancelled)?)
     } else { None };
     check_cancelled(cancelled)?;
+    let mut podcast = request.podcast.then(podcast::Podcast::default);
     let mut files = Vec::with_capacity(request.inputs.len());
     let mut pending = Vec::with_capacity(request.inputs.len());
     for (index, input) in request.inputs.iter().enumerate() {
@@ -830,6 +857,7 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
             );
             drop(session);
             drop(watcher);
+            if request.podcast { check_cancelled(cancelled)?; }
             let transcription = match transcription {
                 Ok(transcription) => Some(transcription),
                 Err(error) => {
@@ -884,6 +912,21 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
             }
         }
         let processed = processed.ok_or_else(|| "Не получен результат распознавания".to_string())?;
+        if let Some(session) = podcast.as_mut() {
+            check_cancelled(cancelled)?;
+            match processed {
+                ProcessedFile::Regular { transcription, .. } => session.push(transcription, duration)
+                    .map_err(|error| format!("{input}: {error}"))?,
+                #[cfg(any(target_os = "linux", target_os = "windows"))]
+                ProcessedFile::Long(_) => return Err("Диаризация недоступна в режиме подкаста".into()),
+            }
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
+            if let Some(languages) = language_segments {
+                session.languages.extend(languages);
+            }
+            // No per-track export or playback registration for a shared timeline.
+            continue;
+        }
         let file_id = format!("{}-{index}", request.job_id);
         let duration_ms = timing_duration_ms(&processed, duration);
         #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -946,12 +989,18 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             ProcessedFile::Long(result) => (result.transcript, Some(ResultSegments::Long(result.segments))),
         };
-        files.push(FileResult { input_path: input.clone(), file_id: Some(file_id), transcript, outputs, segments,
+        files.push(FileResult { input_path: input.clone(), tracks: None, file_id: Some(file_id), transcript, outputs, segments,
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             language_segments,
         });
     }
-    crate::transcript::register_batch(pending);
+    if let Some(session) = podcast {
+        check_cancelled(cancelled)?;
+        emit_progress(app, &request.job_id, "saving", None, None, Some("Сохранение подкаста"));
+        files.push(session.finish(&request, cancelled)?);
+    } else {
+        crate::transcript::register_batch(pending);
+    }
     emit_progress(app, &request.job_id, "completed", Some(100.0), None, Some("Распознавание завершено"));
     Ok(JobResult { files })
 }
@@ -1129,18 +1178,34 @@ impl Drop for ProgressWatcher {
     }
 }
 
-fn save_output(directory: &Path, input: &Path, format: ExportFormat, bytes: &[u8]) -> io::Result<PathBuf> {
-    let stem = input.file_stem().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "input filename has no stem"))?;
+fn push_subtitle_time(output: &mut String, seconds: f64, separator: char) {
+    use std::fmt::Write as _;
+    let millis = if seconds.is_finite() && seconds > 0.0 { (seconds * 1000.0).round() as u64 } else { 0 };
+    write!(output, "{:02}:{:02}:{:02}{}{:03}", millis / 3_600_000, millis / 60_000 % 60, millis / 1000 % 60, separator, millis % 1000)
+        .expect("writing to a string cannot fail");
+}
+
+fn stage_output(directory: &Path, bytes: &[u8]) -> io::Result<tempfile::NamedTempFile> {
     let mut staged = tempfile::NamedTempFile::new_in(directory)?;
     staged.write_all(bytes)?;
     staged.as_file().sync_all()?;
+    Ok(staged)
+}
+
+fn output_path(directory: &Path, stem: &std::ffi::OsStr, format: ExportFormat, suffix: u32) -> PathBuf {
+    let mut name = OsString::from(stem);
+    name.push(".gigaam");
+    if suffix != 0 { name.push(format!(" ({suffix})")); }
+    name.push(".");
+    name.push(format.extension());
+    directory.join(name)
+}
+
+fn save_output(directory: &Path, input: &Path, format: ExportFormat, bytes: &[u8]) -> io::Result<PathBuf> {
+    let stem = input.file_stem().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "input filename has no stem"))?;
+    let mut staged = stage_output(directory, bytes)?;
     for suffix in 0..=u32::MAX {
-        let mut name = OsString::from(stem);
-        name.push(".gigaam");
-        if suffix != 0 { name.push(format!(" ({suffix})")); }
-        name.push(".");
-        name.push(format.extension());
-        let destination = directory.join(name);
+        let destination = output_path(directory, stem, format, suffix);
         match staged.persist_noclobber(&destination) {
             Ok(_) => return Ok(destination),
             Err(err) if err.error.kind() == io::ErrorKind::AlreadyExists => staged = err.file,
@@ -1190,6 +1255,7 @@ mod tests {
             language: None,
             output_dir: dir.path().to_string_lossy().into_owned(),
             formats: formats.into_iter().map(str::to_owned).collect(),
+            podcast: false,
             diarization: false,
             diarization_model: None,
         };
@@ -1212,6 +1278,63 @@ mod tests {
             assert_eq!(validate_language(TINYASR_ID, Some("uk")).unwrap(), Language::Uk);
             assert!(validate_language(TINYASR_ID, Some("de")).is_err());
         }
+    }
+
+    #[test]
+    fn podcast_requires_multiple_tracks_and_no_diarization() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.wav");
+        let b = dir.path().join("b.wav");
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        let request = |inputs: &[&Path], diarization: bool| {
+            validate_request(serde_json::from_value(serde_json::json!({
+                "job_id": "job-1", "model": "v3_e2e_rnnt", "inputs": inputs,
+                "output_dir": dir.path(), "formats": ["txt"], "podcast": true,
+                "diarization": diarization,
+            })).unwrap())
+        };
+        assert!(request(&[&a], false).is_err());
+        assert!(request(&[&a, &b], true).is_err());
+        assert!(!request(&[&a, &b], false).unwrap().diarization);
+    }
+
+    #[test]
+    fn podcast_rejects_repeated_tracks_but_not_identical_copies_or_batch_inputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let track = dir.path().join("track.wav");
+        let copy = dir.path().join("copy.wav");
+        let link = dir.path().join("link.wav");
+        std::fs::write(&track, b"audio").unwrap();
+        std::fs::copy(&track, &copy).unwrap();
+        std::fs::hard_link(&track, &link).unwrap();
+        let request = |last: &Path, podcast: bool| {
+            validate_request(serde_json::from_value(serde_json::json!({
+                "job_id": "job-1", "model": "v3_e2e_rnnt", "inputs": [track, last],
+                "output_dir": dir.path(), "formats": ["txt"], "podcast": podcast,
+            })).unwrap())
+        };
+        assert!(request(&copy, true).is_ok());
+        assert!(request(&track, false).is_ok());
+        assert!(request(&track, true).is_err());
+        assert!(request(&link, true).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn podcast_rejects_a_symlink_to_an_earlier_track() {
+        let dir = tempfile::tempdir().unwrap();
+        let track = dir.path().join("track.wav");
+        let other = dir.path().join("other.wav");
+        let link = dir.path().join("link.wav");
+        std::fs::write(&track, b"audio").unwrap();
+        std::fs::write(&other, b"other").unwrap();
+        std::os::unix::fs::symlink(&track, &link).unwrap();
+        let request = serde_json::from_value(serde_json::json!({
+            "job_id": "job-1", "model": "v3_e2e_rnnt", "inputs": [track, other, link],
+            "output_dir": dir.path(), "formats": ["txt"], "podcast": true,
+        })).unwrap();
+        assert!(validate_request(request).is_err());
     }
 
     #[test]

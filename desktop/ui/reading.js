@@ -18,6 +18,9 @@ export const READING_STRINGS = Object.freeze({
     scaleResetLabel: "Сбросить размер текста на 100% (Ctrl+0)",
     scaleResetShort: "100%",
     resultTitle: "Результат",
+    podcastLabel: "Подкаст / интервью",
+    podcastHelp: "Добавьте хотя бы две дорожки с общим стартом, по одной на участника. Номера спикеров идут по порядку файлов. Получится одна расшифровка без диаризации.",
+    podcastStatus: (count) => `Дорожек: ${count}. Общей аудиозаписи нет.`,
     navigation: { processing: "Обработка", result: "Результат", history: "Журнал", settings: "Настройки" },
     sidebar: "Навигация", sections: "Разделы приложения", toolbar: "Панель инструментов",
     subtitle: "Транскрибация аудио и видео", footer: "Локально. Быстро. Точно.",
@@ -70,6 +73,9 @@ export const READING_STRINGS = Object.freeze({
     scaleResetLabel: "Reset text size to 100% (Ctrl+0)",
     scaleResetShort: "100%",
     resultTitle: "Result",
+    podcastLabel: "Podcast / interview",
+    podcastHelp: "Add at least two tracks with the same start time, one per participant. File order sets the speaker numbers. You get one transcript without diarization.",
+    podcastStatus: (count) => `Tracks: ${count}. No mixed recording.`,
     navigation: { processing: "Processing", result: "Result", history: "History", settings: "Settings" },
     sidebar: "Navigation", sections: "App sections", toolbar: "Toolbar",
     subtitle: "Audio and video transcription", footer: "Local. Fast. Accurate.",
@@ -629,7 +635,8 @@ export function setupReading({
     }
 
     const files = result.files;
-    const firstName = basenameOf(files[0].input_path) || strings.resultTitle;
+    const tracks = files[0].tracks;
+    const firstName = tracks ? strings.podcastLabel : basenameOf(files[0].input_path) || strings.resultTitle;
     if (title) {
       title.textContent = files.length === 1 ? firstName : `${firstName} (+${files.length - 1})`;
       title.setAttribute?.("title", title.textContent);
@@ -644,7 +651,7 @@ export function setupReading({
       summaryPill.textContent = parts.join(" · ");
       summaryPill.hidden = false;
     }
-    if (status) status.textContent = strings.resultProcessedStatus(files.length);
+    if (status) status.textContent = tracks ? strings.podcastStatus(tracks.length) : strings.resultProcessedStatus(files.length);
 
     if (!body || typeof doc?.createElement !== "function") return;
     const nodes = [];
@@ -652,7 +659,7 @@ export function setupReading({
       const item = doc.createElement("div");
       item.className = "details-file-item";
       const heading = doc.createElement("strong");
-      heading.textContent = basenameOf(file.input_path) || strings.resultTitle;
+      heading.textContent = file.tracks ? strings.podcastLabel : basenameOf(file.input_path) || strings.resultTitle;
       item.append(heading);
 
       const fileFormats = (file.outputs || []).map((output) => String(output.format || "").toUpperCase()).filter(Boolean);
@@ -719,6 +726,10 @@ export function setupReading({
     if (subtitle) subtitle.textContent = strings.subtitle;
     if (footer) footer.textContent = strings.footer;
 
+    const podcastLabel = query("#asr-podcast-label");
+    const podcastHelp = query("#asr-podcast-help");
+    if (podcastLabel) podcastLabel.textContent = strings.podcastLabel;
+    if (podcastHelp) podcastHelp.textContent = strings.podcastHelp;
     const langPill = query("#language-toggle") || query(".language-pill");
     if (langPill) {
       langPill.textContent = strings.langPill;

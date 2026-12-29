@@ -1,4 +1,5 @@
 export function setupDiarizationControls({ document, invoke }) {
+  const podcast = document.querySelector("#asr-podcast");
   const toggle = document.querySelector("#asr-diarization");
   const select = document.querySelector("#asr-diarization-model");
   const status = document.querySelector("#asr-diarization-status");
@@ -10,15 +11,17 @@ export function setupDiarizationControls({ document, invoke }) {
 
   function updateControls() {
     const community = select.value === "pyannote-community";
-    select.disabled = !ready || !toggle.checked;
-    wespeakerHelp.hidden = !ready || community;
-    communityHelp.hidden = !ready || !community;
+    const byTrack = Boolean(podcast?.checked);
+    if (byTrack) toggle.checked = false;
+    toggle.disabled = !ready || byTrack;
+    select.disabled = toggle.disabled || !toggle.checked;
+    wespeakerHelp.hidden = toggle.disabled || community;
+    communityHelp.hidden = toggle.disabled || !community;
     select.setAttribute("aria-describedby", community ? communityHelp.id : wespeakerHelp.id);
   }
 
   async function refresh() {
     ready = false;
-    toggle.disabled = true;
     retry.hidden = true;
     status.hidden = false;
     status.textContent = invoke
@@ -35,7 +38,6 @@ export function setupDiarizationControls({ document, invoke }) {
       select.replaceChildren(...available.map((id) => options.get(id)));
       select.value = available[0];
       ready = true;
-      toggle.disabled = false;
       status.hidden = true;
       updateControls();
     } catch (error) {
@@ -44,6 +46,7 @@ export function setupDiarizationControls({ document, invoke }) {
     }
   }
 
+  podcast?.addEventListener("change", updateControls);
   toggle.addEventListener("change", updateControls);
   select.addEventListener("change", updateControls);
   retry.addEventListener("click", refresh);
