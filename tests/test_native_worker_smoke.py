@@ -101,6 +101,39 @@ def test_worker_start_message_contains_requested_model(tmp_path, monkeypatch, li
     assert start["model"] == model
 
 
+@pytest.mark.parametrize("second_speaker", [True, False])
+def test_podcast_smoke_checks_both_tracks(tmp_path, monkeypatch, second_speaker):
+    tracks = [tmp_path / name for name in ("guest.wav", "host.wav")]
+    for track in tracks:
+        track.touch()
+    worker = tmp_path / "worker"
+    worker.touch(mode=0o700)
+    output = tmp_path / "out"
+    output.mkdir()
+    result = output / "podcast_diarize.txt"
+    original_popen = subprocess.Popen
+
+    def companion(_args, **kwargs):
+        result.write_text("[Спикер №1]\nДа." + ("\n[Спикер №2]\nНет." if second_speaker else ""), encoding="utf-8")
+        code = (
+            "import json, sys; hello=json.loads(sys.stdin.readline()); "
+            "assert hello['client']=='liquid' and 'compact_completed' in hello['features']; "
+            "cmd=json.loads(sys.stdin.readline()); "
+            "assert cmd['type']=='podcast_start' and not cmd['diarization']; "
+            f"assert cmd['files']=={[str(t.resolve()) for t in tracks]!r}; "
+            f"meta=dict(file_path=cmd['files'][0], success=True, saved_files=[{str(result.resolve())!r}]); "
+            "print(json.dumps(dict(type='file_completed', result=dict(meta, tracks=cmd['files'])))); "
+            "print(json.dumps(dict(type='completed', success=True, results=[meta])))"
+        )
+        return original_popen([sys.executable, "-c", code], **kwargs)
+
+    monkeypatch.setattr(native_worker_smoke.subprocess, "Popen", companion)
+    args = [str(worker), str(tracks[0]), str(output), "--podcast-track", str(tracks[1])]
+    assert native_worker_smoke.main(args) == (0 if second_speaker else 1)
+    if second_speaker:
+        assert native_worker_smoke.main(args) == 1  # Already populated by the first run.
+
+
 def test_worker_utf8_output_is_decoded_under_non_utf8_locale(tmp_path, monkeypatch, capfd):
     output = tmp_path / "output"
     output.mkdir()

@@ -125,6 +125,11 @@ final class MediaDownloadJob {
         return cancelled
     }
 
+    static func cacheRoot() throws -> URL {
+        try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("GigaAMLiquid/Media", isDirectory: true).standardizedFileURL
+    }
+
     private func download() throws -> (files: [URL], directory: URL) {
         guard Self.validatedURL(url.absoluteString) != nil else {
             throw Failure.message(L10n.text("Введите корректную ссылку http:// или https:// с именем сервера."))
@@ -133,8 +138,7 @@ final class MediaDownloadJob {
         let manager = FileManager.default
         let runtime = try PythonRuntime.resolve()
         let python = runtime.executable
-        let cache = try manager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let target = cache.appendingPathComponent("GigaAMLiquid/Media", isDirectory: true)
+        let target = try Self.cacheRoot()
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try manager.createDirectory(at: target, withIntermediateDirectories: true)
         var succeeded = false

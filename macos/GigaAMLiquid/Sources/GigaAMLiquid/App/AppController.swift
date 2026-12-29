@@ -73,6 +73,11 @@ final class AppController: NSObject, NSApplicationDelegate {
     var isDraggingResultSlider = false
     var transcriptionResults: [NativeTranscriptionResult] = []
     var transcriptionJob: NativeTranscriptionJob?
+    var transcriptionRuntime: PythonRuntime.Provider = PythonRuntime.resolveDefault
+    var podcastMode = false
+    weak var historyResultButton: NSButton?
+    var podcastHistory: [PodcastHistoryEntry] = []
+    var reopenedPodcast: NativeTranscriptionResult?
     var liveJob: LiveSessionJob?
     var liveState = "idle"
     var liveFinals: [(id: String, revision: Int, source: LiveSource, sampleStart: Int, sampleEnd: Int, text: String, speaker: String?, words: [BatchUtteranceWord])] = []
@@ -647,6 +652,10 @@ final class AppController: NSObject, NSApplicationDelegate {
         detachResultPlayback()
         resultDetailsPopover?.close()
         resultDetailsPopover = nil
+        if page != .result, reopenedPodcast != nil {
+            reopenedPodcast = nil
+            resultPages.removeAll()
+        }
         currentPage = page
         let compactHeader = page == .result || page == .live
         pageTitle.font = NSFont.systemFont(ofSize: compactHeader ? 20 : 28, weight: .medium)

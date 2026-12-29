@@ -180,11 +180,15 @@ class TranscriptionProcessor(DiarizationStageMixin):
         # его, если пользователь отметил ещё и TXT со спикерами.
         aliases = {"txt": "txt_diarize", "txt_timecodes": "txt_diarize_timecodes"}
         formats = list(dict.fromkeys(aliases.get(fmt, fmt) for fmt in (output_formats or ["txt"])))
-        outcome = self._export(
-            utterances, output_dir=output_dir, stem="podcast", filename="podcast",
-            full_text="", output_formats=formats, diarization=DiarizationOutcome(utterances),
-            subtitle_options=subtitle_options, track_speakers=True,
-        )
+        try:
+            outcome = self._export(
+                utterances, output_dir=output_dir, stem="podcast", filename="podcast",
+                full_text="", output_formats=formats, diarization=DiarizationOutcome(utterances),
+                subtitle_options=subtitle_options, track_speakers=True, cancel_check=cancel_check,
+            )
+        except ProcessingCancelled as exc:
+            result.update(cancelled=True, error=str(exc), total_time=time.monotonic() - started)
+            return result
         result.update(saved_files=outcome.saved_files, export_errors=outcome.errors,
                       total_time=time.monotonic() - started, success=bool(outcome.saved_files))
         if outcome.errors:
@@ -601,6 +605,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
         diarization: DiarizationOutcome,
         subtitle_options: SubtitleOptions | None,
         track_speakers: bool = False,
+        cancel_check: CancelCheck | None = None,
     ) -> export.ExportResult:
         formats = export.resolve_output_formats(
             output_formats,
@@ -608,7 +613,8 @@ class TranscriptionProcessor(DiarizationStageMixin):
         )
         stem = next_available_output_stem(output_dir, stem, formats)
         self._update_progress("export", 0.0)
-        outcome = export.write_outputs(
+        writer = export.write_output_set if track_speakers else export.write_outputs
+        outcome = writer(
             output_dir,
             stem,
             formats,
@@ -621,6 +627,7 @@ class TranscriptionProcessor(DiarizationStageMixin):
                 subtitle_options=subtitle_options,
             ),
             on_format_done=lambda done, total: self._update_progress("export", done / total),
+            **({"cancel_check": cancel_check} if track_speakers else {}),
         )
         for fmt, reason in outcome.errors.items():
             self.logger(f"Не удалось сохранить {output_filename(stem, fmt)}: {reason}")

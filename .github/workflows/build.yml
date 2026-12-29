@@ -834,8 +834,8 @@ jobs:
       - name: Build native Swift client
         run: swift build -c release --package-path macos/GigaAMLiquid
 
-      - name: Check the native update panel and release notes
-        run: swift test --package-path macos/GigaAMLiquid --filter MaintenanceTests
+      - name: Check the native update panel, release notes and podcast workflow
+        run: swift test --package-path macos/GigaAMLiquid --filter 'MaintenanceTests|PodcastTests|BatchErrorPolicyTests'
 
       - name: Assemble and verify app bundle
         id: archive
@@ -1010,6 +1010,12 @@ jobs:
           SMOKE_CLIP="tests/fixtures/liquid_smoke.wav"
           HF_HOME="${RUNNER_TEMP}/liquid-offline-smoke-hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
             python3 scripts/native_worker_smoke.py "$COMPANION" "$SMOKE_CLIP" "${RUNNER_TEMP}/liquid-offline-smoke-out"
+
+          # Две дорожки должны дать один документ с обеими подписями спикеров.
+          HF_HOME="${RUNNER_TEMP}/liquid-offline-smoke-hf" HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+            python3 scripts/native_worker_smoke.py --backend onnx \
+              --podcast-track android/core/asr/src/test/resources/asr/two_speakers.wav \
+              "$COMPANION" "$SMOKE_CLIP" "${RUNNER_TEMP}/liquid-offline-podcast-out"
 
           # Гейт Live: тот же клип через live_start/live_audio/live_stop, как
           # его шлёт страница Live в GigaAMLiquid (16 kHz int16 чанками по

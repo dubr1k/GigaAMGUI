@@ -101,10 +101,15 @@ extension AppController {
             if !readableText.isEmpty { resultPages.append(("transcript", "Транскрипция", readableText)) }
             let subtitle: (String, String) = outputs["srt"] == nil ? ("vtt", "VTT") : ("srt", "SRT")
             let diarization = outputs["txt_diarize"] == nil ? "txt_diarize_timecodes" : "txt_diarize"
-            for (key, title) in [("txt_timecodes", "Таймкоды"), subtitle, (diarization, "Диаризация"), ("md", "Markdown")] {
-                if let url = outputs[key], let text = try? String(contentsOf: url, encoding: .utf8), !text.isEmpty {
-                    resultPages.append((key, title, text))
-                }
+            let tabs = selected.isPodcast
+                ? [("txt_diarize_timecodes", "Таймкоды"), subtitle, ("md", "Markdown")]
+                : [("txt_timecodes", "Таймкоды"), subtitle, (diarization, "Диаризация"), ("md", "Markdown")]
+            for (key, title) in tabs {
+                guard let url = outputs[key] else { continue }
+                let text = selected.isPodcast
+                    ? (try? NativeTranscriptionResult.readPreview(url))
+                    : (try? String(contentsOf: url, encoding: .utf8))
+                if let text, !text.isEmpty { resultPages.append((key, title, text)) }
             }
             if !selected.metadataJSON.isEmpty { resultPages.append(("json", "JSON", selected.metadataJSON)) }
         }
@@ -137,15 +142,17 @@ extension AppController {
         controlRow.identifier = NSUserInterfaceItemIdentifier("result.header")
         controlRow.heightAnchor.constraint(equalToConstant: 30).isActive = true
 
-        if !transcriptionResults.isEmpty {
+        if let reopenedPodcast {
+            controlRow.addArrangedSubview(label(reopenedPodcast.displayName, size: 12, color: Palette.body))
+        } else if !transcriptionResults.isEmpty {
             let files = GlassPopupButton()
             files.cell = GlassPopupCell(textCell: "", pullsDown: false)
             for (index, item) in transcriptionResults.enumerated() {
-                files.addItem(withTitle: "\(index + 1). \(item.inputURL.lastPathComponent)")
-                files.lastItem?.toolTip = item.inputURL.path
+                files.addItem(withTitle: "\(index + 1). \(item.displayName)")
+                files.lastItem?.toolTip = item.sourceURLs.map(\.path).joined(separator: "\n")
             }
             files.selectItem(at: transcriptionResults.firstIndex { $0.inputURL == selected?.inputURL } ?? 0)
-            files.toolTip = selected?.inputURL.lastPathComponent
+            files.toolTip = selected?.displayName
             files.target = self
             files.action = #selector(resultFileChanged(_:))
             files.identifier = NSUserInterfaceItemIdentifier("result.file")
@@ -264,7 +271,7 @@ extension AppController {
             self?.handleResultManualScroll()
         }
         applyTranscriptFont(to: textView, preserveScroll: false)
-        if let player = resultPlayer as? TranscriptPlayer, let selected {
+        if let player = resultPlayer as? TranscriptPlayer, let selected, !selected.isPodcast {
             let media = TranscriptMediaView(owner: self, scroll: editor, player: player)
             media.selectedTime = { [weak self, weak textView] in
                 guard self?.isReadableTabActive == true, let textView else { return nil }
@@ -288,9 +295,11 @@ extension AppController {
         }
 
         // Compact bottom playback bar (never overlaps the last line of the transcript).
-        let playbackBar = buildResultPlaybackBar(for: selected)
-        resultPlaybackBar = playbackBar
-        body.addArrangedSubview(playbackBar)
+        if selected?.isPodcast != true {
+            let playbackBar = buildResultPlaybackBar(for: selected)
+            resultPlaybackBar = playbackBar
+            body.addArrangedSubview(playbackBar)
+        }
 
         let useful = card("Полезное", dense: true)
         useful.identifier = NSUserInterfaceItemIdentifier("result.tools")
@@ -340,7 +349,7 @@ extension AppController {
         resultToolsHeightConstraint = usefulHeight
         content.addArrangedSubview(stretchy(row))
 
-        attachResultPlayback(for: selected)
+        if selected?.isPodcast != true { attachResultPlayback(for: selected) }
 
         let size = window?.contentLayoutRect.size ?? NSSize(width: 1280, height: 720)
         updateResultResponsiveLayout(windowSize: size)
@@ -765,8 +774,10 @@ extension AppController {
         let outputs = existingOutputs
         var lines: [String] = []
         if let selected {
-            lines.append(selected.inputURL.lastPathComponent)
-            lines.append((selected.inputURL.path as NSString).abbreviatingWithTildeInPath)
+            lines.append(selected.displayName)
+            for source in selected.sourceURLs {
+                lines.append((source.path as NSString).abbreviatingWithTildeInPath)
+            }
         }
         let status = selected?.error ?? (selected == nil
             ? L10n.text("Транскрипция появится после обработки файла.")
@@ -818,7 +829,7 @@ extension AppController {
     }
 
     private var currentResult: NativeTranscriptionResult? {
-        transcriptionResults.first { $0.inputURL == selectedResultURL } ?? transcriptionResults.first
+        reopenedPodcast ?? transcriptionResults.first { $0.inputURL == selectedResultURL } ?? transcriptionResults.first
     }
 
     private var existingOutputs: [String: URL] {

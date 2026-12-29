@@ -61,11 +61,15 @@ def run_smoke(
     timeout: float = 600.0,
     language: str | None = None,
     expected_languages: tuple[str, ...] = (),
+    podcast_track: Path | None = None,
 ) -> int:
     output_dir.mkdir(parents=True, exist_ok=True)
+    if podcast_track and any(output_dir.iterdir()):
+        print("native worker smoke: podcast output directory must be empty", flush=True)
+        return 1
     command = {
-        "type": "start",
-        "files": [str(clip)],
+        "type": "podcast_start" if podcast_track else "start",
+        "files": [str(clip), str(podcast_track)] if podcast_track else [str(clip)],
         "output_dir": str(output_dir),
         "formats": ["txt"],
         "backend": backend,
@@ -88,10 +92,15 @@ def run_smoke(
         bufsize=1,
     )
     assert proc.stdin is not None and proc.stdout is not None
+    if podcast_track:
+        proc.stdin.write(json.dumps({
+            "type": "hello", "client": "liquid", "features": ["compact_completed", "timeline_chunks_v1"],
+        }) + "\n")
     proc.stdin.write(json.dumps(command) + "\n")
     proc.stdin.flush()
 
     completed: dict | None = None
+    full_results = []
     worker_errors: list[str] = []
     returncode = 1
     try:
@@ -110,6 +119,9 @@ def run_smoke(
             elif kind == "error":
                 worker_errors.append(str(message.get("message", "")))
                 print(f"[worker] ERROR: {worker_errors[-1]}", flush=True)
+                break
+            elif kind == "file_completed" and podcast_track:
+                full_results.append(message["result"])
             elif kind == "completed":
                 completed = message
                 break
@@ -146,11 +158,22 @@ def run_smoke(
             print(f"native worker smoke: language metadata not confirmed: {results}", flush=True)
             return 1
         print(f"native worker smoke: languages={results[0]['languages']!r}", flush=True)
-    result = output_dir / f"{clip.stem}.txt"
+    result = output_dir / ("podcast_diarize.txt" if podcast_track else f"{clip.stem}.txt")
+    if podcast_track:
+        results = completed.get("results", [])
+        if (len(results) != 1 or len(full_results) != 1 or full_results[0].get("tracks") != command["files"]
+                or completed.get("cancelled") or list(output_dir.iterdir()) != [result]
+                or not all(item.get("success") and item.get("file_path") == str(clip)
+                           and item.get("saved_files") == [str(result)] for item in (results[0], full_results[0]))):
+            print("native worker smoke: expected one result for both tracks", flush=True)
+            return 1
     if not result.is_file():
         print(f"native worker smoke: result file missing: {result}", flush=True)
         return 1
     text = result.read_text(encoding="utf-8", errors="replace").strip()
+    if podcast_track and not all(f"[Спикер №{i}]" in text for i in (1, 2)):
+        print("native worker smoke: missing podcast speaker", flush=True)
+        return 1
     if not text:
         # A silent or truncated clip yields success=true with nothing recognised;
         # that proves nothing about the ASR chain.
@@ -372,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
         "--expect-language", action="append", choices=("ru", "en", "uk"), default=[],
         help="Ожидаемый язык речи (повторить для нескольких языков в порядке появления)",
     )
+    parser.add_argument("--podcast-track", type=Path, help="вторая синхронная дорожка подкаста")
     parser.add_argument("--live", action="store_true", help="прогнать клип через live_start/live_audio/live_stop")
     parser.add_argument(
         "--worker-arg", action="append", default=None,
@@ -387,6 +411,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"companion не исполняемый: {args.companion}")
     if not args.clip.is_file():
         parser.error(f"нет аудиофайла: {args.clip}")
+    if args.podcast_track:
+        if args.live or args.language or not args.podcast_track.is_file():
+            parser.error("--podcast-track requires a second file and batch mode without --language")
+        expected["podcast_track"] = args.podcast_track.resolve()
     if args.live:
         worker_args = ("--native-worker",) if args.worker_arg is None else tuple(a for a in args.worker_arg if a)
         return run_live_smoke(

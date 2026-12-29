@@ -39,8 +39,15 @@ extension AppController {
         settings.addArrangedSubview(compactField("Подготовка аудио", control: popup(SettingsSchema.audioPreprocessing, key: "processing.preprocessing")))
         settings.addArrangedSubview(compactField("Модель", control: popup(SettingsSchema.availableModels, key: "settings.model")))
         settings.addArrangedSubview(compactField("Язык речи (TinyASR)", control: asrLanguagePopup()))
-        settings.addArrangedSubview(toggleRow("Диаризация", key: "settings.diarization", defaultValue: false))
-        settings.addArrangedSubview(compactField("Кол-во спикеров", control: speakerCountPopup()))
+        settings.addArrangedSubview(toggleRow("Подкаст / интервью", key: "processing.podcast", defaultValue: podcastMode))
+        if podcastMode {
+            settings.addArrangedSubview(wrappedLabel(
+                "Добавьте синхронные дорожки одного разговора. Один файл — один спикер. Номера спикеров идут по порядку файлов. Диаризация не нужна.",
+                size: 12, color: Palette.body))
+        } else {
+            settings.addArrangedSubview(toggleRow("Диаризация", key: "settings.diarization", defaultValue: false))
+            settings.addArrangedSubview(compactField("Кол-во спикеров", control: speakerCountPopup()))
+        }
         settings.bottomAnchor.constraint(equalTo: processing.bottomAnchor, constant: -16).isActive = true
 
         let clear = button("Очистить", action: #selector(clearFiles(_:)), height: 30)
@@ -72,12 +79,15 @@ extension AppController {
         selectedStack.bottomAnchor.constraint(equalTo: selected.bottomAnchor, constant: -16).isActive = true
 
         let folder = compactCard("Папка сохранения результатов")
-        let path = editablePath(outputPathText, key: "output.path", placeholder: "Рядом с исходным файлом")
+        let path = editablePath(outputPathText, key: "output.path", placeholder: podcastMode
+            ? "Папка для подкаста" : "Рядом с исходным файлом")
         let change = button("Изменить", action: #selector(chooseOutputFolder(_:)), height: 36)
         change.identifier = NSUserInterfaceItemIdentifier("output.choose")
         change.widthAnchor.constraint(equalToConstant: 92).isActive = true
         contentStack(folder).addArrangedSubview(fillRow([path, change], spacing: 12))
-        let folderHint = wrappedLabel("Пустое поле — результаты сохраняются в папку исходного файла.", size: 12, color: Palette.muted)
+        let folderHint = wrappedLabel(podcastMode
+            ? "Один файл на формат. Если первая дорожка загружена по ссылке, выберите постоянную папку. Иначе можно сохранить рядом с ней."
+            : "Пустое поле — результаты сохраняются в папку исходного файла.", size: 12, color: Palette.muted)
         contentStack(folder).addArrangedSubview(folderHint)
         contentStack(folder).bottomAnchor.constraint(equalTo: folder.bottomAnchor, constant: -16).isActive = true
 
@@ -93,8 +103,10 @@ extension AppController {
             checkbox("SRT (.srt)", key: "output.srt", defaultValue: false)
         ], spacing: 6))
         formats.addArrangedSubview(checkbox("VTT (.vtt)", key: "output.vtt", defaultValue: false))
-        formats.addArrangedSubview(checkbox("Диаризация (.txt)", key: "output.diarize", defaultValue: false))
-        formats.addArrangedSubview(checkbox("Диар. + таймкоды", key: "output.diarizeTimestamps", defaultValue: false))
+        if !podcastMode {
+            formats.addArrangedSubview(checkbox("Диаризация (.txt)", key: "output.diarize", defaultValue: false))
+            formats.addArrangedSubview(checkbox("Диар. + таймкоды", key: "output.diarizeTimestamps", defaultValue: false))
+        }
         formats.addArrangedSubview(divider())
         formats.addArrangedSubview(label("Настройки субтитров", size: 15, weight: .medium, color: Palette.ink))
         formats.addArrangedSubview(equalColumns([
@@ -186,7 +198,7 @@ extension AppController {
     }
 
     private var outputFormats: [String] {
-        let diarization = enabledOption("settings.diarization", defaultValue: false)
+        let diarization = !podcastMode && enabledOption("settings.diarization", defaultValue: false)
         let choices: [(String, String, Bool)] = [
             ("output.txt", "txt", true), ("output.timestamps", "txt_timecodes", true),
             ("output.md", "md", false), ("output.srt", "srt", false), ("output.vtt", "vtt", false)
@@ -204,9 +216,12 @@ extension AppController {
         settings.asrLanguage = option("settings.asrLanguage", values: SettingsSchema.asrLanguages)
         if settings.model == SettingsSchema.tinyASRModel { settings.backend = "auto" }
         settings.onnxProvider = option("settings.onnxProvider", values: SettingsSchema.onnxProviders)
-        settings.diarization = enabledOption("settings.diarization", defaultValue: false)
+        settings.podcast = podcastMode
+        settings.diarization = !podcastMode && enabledOption("settings.diarization", defaultValue: false)
         settings.diarizationBackend = option("settings.diarizationEngine", values: SettingsSchema.availableDiarizationEngines)
-        settings.numSpeakers = manualSpeakerCountAvailable ? Int(option("processing.speakers", values: Self.speakerCountValues)) : nil
+        if !podcastMode {
+            settings.numSpeakers = manualSpeakerCountAvailable ? Int(option("processing.speakers", values: Self.speakerCountValues)) : nil
+        }
         settings.audioPreprocessingMode = option("processing.preprocessing", values: SettingsSchema.audioPreprocessing)
         settings.subtitleSentenceSplit = enabledOption("subtitle.sentences", defaultValue: true)
         settings.subtitleMaxLines = Int(option("subtitle.lines", values: SettingsSchema.subtitleLines)) ?? 2
@@ -261,6 +276,12 @@ extension AppController {
         return directory.boolValue && FileManager.default.isWritableFile(atPath: ancestor.path) ? destination : nil
     }
 
+    private var podcastIssue: String? {
+        guard podcastMode else { return nil }
+        return NativeTranscriptionJob.podcastIssue(files: selectedFileURLs, outputDirectory: outputDirectory,
+                                                    downloadedRoots: downloadedMediaRoots)
+    }
+
     func refreshProcessingControls() {
         let busy = transcriptionJob != nil || mediaDownloadJob != nil || liveJob != nil || isClosing
         func update(_ view: NSView) {
@@ -284,6 +305,7 @@ extension AppController {
         if transcriptionJob != nil { reason = "Настройки зафиксированы до завершения обработки. Навигация доступна." }
         else if mediaDownloadJob != nil { reason = "Дождитесь завершения импорта медиа." }
         else if liveJob != nil { reason = "Дождитесь завершения live-сессии." }
+        else if let podcastIssue { reason = podcastIssue }
         else if selectedFileURLs.isEmpty { reason = "Добавьте аудио или видео для начала обработки." }
         else if outputDestination == nil { reason = "Укажите абсолютный путь к доступной папке результатов или оставьте поле пустым." }
         else if outputFormats.isEmpty { reason = "Выберите хотя бы один формат вывода." }
@@ -293,6 +315,7 @@ extension AppController {
         processingValidationLabel?.stringValue = L10n.text(reason)
         processingValidationLabel?.isHidden = reason.isEmpty
         processingResultButton?.isEnabled = !transcriptionResults.isEmpty && !isClosing
+        historyResultButton?.isEnabled = !transcriptionResults.isEmpty && !isClosing
         cancelProcessingButton?.isEnabled = transcriptionJob != nil && !cancellationRequested && !isClosing
         cancelProcessingButton?.title = L10n.text(cancellationRequested ? "Остановка запрошена" : "Остановить обработку")
         // Live recording is gated on the same jobs (batch, media import); its
@@ -304,7 +327,9 @@ extension AppController {
     private func refreshProgress() {
         progressTrack?.fraction = transcriptionProgress ?? 0
         progressPercentage?.stringValue = transcriptionProgress.map { "\(Int($0 * 100))%" } ?? "—"
-        let status = cancellationRequested && transcriptionJob != nil ? L10n.text("Остановка после текущего файла.") + " " + L10n.text(transcriptionStatus) : L10n.text(transcriptionStatus)
+        let stopping = podcastMode ? "Останавливаем обработку…" : "Остановка после текущего файла."
+        let status = cancellationRequested && transcriptionJob != nil
+            ? L10n.text(stopping) + " " + L10n.text(transcriptionStatus) : L10n.text(transcriptionStatus)
         progressStatus?.stringValue = status
         progressStatus?.toolTip = status
         progressStatus?.invalidateIntrinsicContentSize()
@@ -318,13 +343,19 @@ extension AppController {
             showNotice("Не удалось начать обработку", "Выберите файлы, доступную папку и хотя бы один формат.")
             return
         }
-        do { settings.hfToken = try storedHFToken() } catch {
-            showNotice("Не удалось начать обработку", error.localizedDescription)
+        if let podcastIssue {
+            showNotice("Не удалось начать обработку", podcastIssue)
             return
+        }
+        if !settings.podcast {
+            do { settings.hfToken = try storedHFToken() } catch {
+                showNotice("Не удалось начать обработку", error.localizedDescription)
+                return
+            }
         }
         // The worker's own rule (find_output_collisions): same normalised stem in the
         // same target folder. Beside the source, /a/x.mp3 and /b/x.mp3 do not collide.
-        let collisions = OutputNaming.collisions(selectedFileURLs, outputDirectory: destination.folder)
+        let collisions = settings.podcast ? [] : OutputNaming.collisions(selectedFileURLs, outputDirectory: destination.folder)
         if !collisions.isEmpty {
             let names = collisions.flatMap { $0.map(\.lastPathComponent) }.sorted().joined(separator: ", ")
             showNotice(
@@ -351,7 +382,8 @@ extension AppController {
         transcriptionProgress = nil
         transcriptionStatus = "Запуск распознавания…"
         processingLog.clear()
-        let job = NativeTranscriptionJob(files: transcriptionFiles, outputDirectory: destination.folder, settings: settings) { [weak self] event in
+        let job = NativeTranscriptionJob(files: transcriptionFiles, outputDirectory: destination.folder,
+                                         settings: settings, runtime: transcriptionRuntime) { [weak self] event in
             self?.receiveTranscriptionEvent(event)
         }
         transcriptionJob = job
@@ -387,6 +419,9 @@ extension AppController {
         case .log(let message):
             appendProcessingLog(message)
         case .fileStarted(let file, let index, let total):
+            if podcastMode && index > 0 {
+                fileStates[transcriptionFiles[index - 1]] = "Ждёт объединения"
+            }
             fileStates[file.standardizedFileURL] = "В обработке"
             transcriptionStatus = "\(index + 1)/\(total) · \(file.lastPathComponent)"
             refreshSelectedFiles()
@@ -397,15 +432,24 @@ extension AppController {
             if !message.isEmpty { transcriptionStatus = message }
             refreshProgress()
         case .fileCompleted(let result):
-            fileStates[result.inputURL.standardizedFileURL] = result.error == nil ? "Готово" : "Ошибка"
+            for source in result.sourceURLs {
+                fileStates[source.standardizedFileURL] = result.error == nil ? "Готово" : "Ошибка"
+            }
             if let index = transcriptionResults.firstIndex(where: { $0.inputURL == result.inputURL }) { transcriptionResults[index] = result }
             else { transcriptionResults.append(result) }
             if selectedResultURL == nil, result.error == nil { selectedResultURL = result.inputURL }
-            if let error = result.error { appendLogLine("\(result.inputURL.lastPathComponent): \(error)") }
+            if let error = result.error { appendLogLine("\(result.displayName): \(error)") }
+            if result.isPodcast, result.error == nil {
+                podcastHistory.append(PodcastHistoryEntry(tracks: result.podcastTracks, outputs: result.outputFiles))
+                if !isClosing, currentPage == .history { show(page: .history) }
+            }
             refreshSelectedFiles()
             if !isClosing, currentPage == .result { show(page: .result) }
         case .completed(let success, let cancelled):
-            finishTranscription(status: cancelled ? "Обработка остановлена. Готовые результаты сохранены." : (success ? "Обработка завершена. Результаты доступны в разделе «Результат»." : "Обработка завершена с ошибками. Подробности — в журнале обработки."), pendingState: cancelled ? "Не обработан: остановлено" : "Не обработан")
+            let stopped = podcastMode && transcriptionResults.isEmpty
+                ? "Обработка остановлена. Общая стенограмма не создана."
+                : "Обработка остановлена. Готовые результаты сохранены."
+            finishTranscription(status: cancelled ? stopped : (success ? "Обработка завершена. Результаты доступны в разделе «Результат»." : "Обработка завершена с ошибками. Подробности — в журнале обработки."), pendingState: cancelled ? "Не обработан: остановлено" : "Не обработан")
             if success && !cancelled { transcriptionProgress = 1 }
             refreshProgress()
         case .failed(let message):
@@ -417,7 +461,9 @@ extension AppController {
     private func finishTranscription(status: String, pendingState: String) {
         transcriptionJob = nil
         transcriptionStatus = status
-        for file in transcriptionFiles where fileStates[file] == "В очереди" || fileStates[file] == "В обработке" { fileStates[file] = pendingState }
+        for file in transcriptionFiles where fileStates[file] == "В очереди" || fileStates[file] == "В обработке" || fileStates[file] == "Ждёт объединения" {
+            fileStates[file] = pendingState
+        }
         if isTerminating { replyWhenJobsFinished(); return }
         guard !isClosing else { return }
         refreshSelectedFiles()
@@ -516,7 +562,8 @@ extension AppController {
         let number = label("\(index + 1).", size: 14, color: Palette.muted)
         number.alignment = .right
         number.widthAnchor.constraint(equalToConstant: selectedFileColumns[0].1 ?? 0).isActive = true
-        let name = label(url.lastPathComponent, size: 14, color: Palette.body)
+        let title = podcastMode ? (url.path as NSString).abbreviatingWithTildeInPath : url.lastPathComponent
+        let name = label(title, size: 14, color: Palette.body)
         name.lineBreakMode = .byTruncatingMiddle
         name.toolTip = url.path
         name.setContentHuggingPriority(.defaultLow - 1, for: .horizontal)
@@ -538,7 +585,7 @@ extension AppController {
         remove.heightAnchor.constraint(equalToConstant: 22).isActive = true
         let row = horizontal([number, name, state, remove], spacing: 8)
         row.alignment = .centerY
-        row.setAccessibilityLabel("\(index + 1). \(url.lastPathComponent) — \(L10n.text(stateText))")
+        row.setAccessibilityLabel("\(index + 1). \(title) — \(L10n.text(stateText))")
         return row
     }
 

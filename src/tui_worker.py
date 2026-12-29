@@ -17,6 +17,7 @@ import time
 import traceback
 import warnings
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -283,6 +284,7 @@ class TuiWorker:
                     "timeline_chunks_v1",
                     "playback_v1",
                     "live_local_capture_v1",
+                    "podcast_v1",
                 ],
             )
         elif command_type == "ping":
@@ -291,7 +293,7 @@ class TuiWorker:
             self._inputs.start(command)
         elif command_type == "cancel_inputs":
             self._inputs.cancel(command.get("request_id"))
-        elif command_type == "start":
+        elif command_type in ("start", "podcast_start"):
             self._start(command)
         elif command_type == "cancel":
             self._cancel()
@@ -449,7 +451,23 @@ class TuiWorker:
         if self._busy():
             self.emit("error", message="Processing is already running")
             return
-        files = [str(path) for path in command.get("files", []) if str(path).strip()]
+        podcast = command.get("type") == "podcast_start"
+        if podcast:
+            files = command.get("files")
+            if not isinstance(files, list) or len(files) < 2:
+                self.emit("error", message="A podcast needs at least two tracks")
+                return
+            if not all(isinstance(path, str) and path.strip() for path in files):
+                self.emit("error", message="Invalid podcast track path")
+                return
+            if len({Path(path).resolve() for path in files}) != len(files):
+                self.emit("error", message="Podcast tracks must be distinct")
+                return
+            if command.get("diarization"):
+                self.emit("error", message="Podcast tracks cannot use diarization")
+                return
+        else:
+            files = [str(path) for path in command.get("files", []) if str(path).strip()]
         if not files:
             self.emit("error", message="No input files supplied")
             return
@@ -458,7 +476,7 @@ class TuiWorker:
             self.emit("error", message=f"Input file does not exist: {missing[0]}")
             return
         output_dir = str(command.get("output_dir") or "")
-        collisions = find_output_collisions(files, output_dir or None)
+        collisions = [] if podcast else find_output_collisions(files, output_dir or None)
         if collisions:
             names = ", ".join(sorted(Path(path).name for group in collisions for path in group))
             self.emit("error", message=f"Input files would overwrite the same output names: {names}")
@@ -487,7 +505,7 @@ class TuiWorker:
         self._cancel_requested.clear()
         self._batch_include_timeline = bool(command.get("include_timeline", False))
         self._task = threading.Thread(
-            target=self._run_batch,
+            target=partial(self._run_batch, podcast=True) if podcast else self._run_batch,
             args=(
                 files,
                 output_dir,
@@ -534,7 +552,10 @@ class TuiWorker:
         subtitle_max_lines,
         subtitle_max_width,
         asr_language=None,
+        *,
+        podcast=False,
     ) -> None:
+        command = "podcast_start" if podcast else "start"
         started_at = time.monotonic()
         results: list[dict[str, Any]] = []
         processor = None
@@ -585,30 +606,38 @@ class TuiWorker:
                 self.emit("progress", file=current["file"], file_index=current["index"], total_files=len(files), **payload)
 
             processor = build_processor(loader, stats, logger=self._log, progress_callback=progress)
-            for index, filepath in enumerate(files):
-                if self._cancel_requested.is_set():
-                    break
+
+            def begin_track(index, filepath):
                 current.update(index=index, file=filepath)
                 self.emit("file_started", file=filepath, file_index=index, total_files=len(files))
+
+            options = SubtitleOptions(
+                sentence_split=subtitle_sentence_split,
+                max_line_count=subtitle_max_lines,
+                max_line_width=subtitle_max_width,
+            )
+            # У подкаста N входов, но только один результат. Первая дорожка —
+            # идентификатор в протоколе, а не аудиофайл всей беседы.
+            for index, filepath in enumerate(files[:1] if podcast else files):
+                if self._cancel_requested.is_set():
+                    break
                 file_output_dir = output_dir or os.path.dirname(filepath)
                 try:
-                    result = processor.process_file(
-                        filepath=filepath,
-                        output_dir=file_output_dir,
-                        file_index=index,
-                        total_files=len(files),
-                        enable_diarization=diarization,
-                        diarization_backend=diarization_backend,
-                        audio_preprocessing_mode=audio_preprocessing_mode,
-                        num_speakers=num_speakers if isinstance(num_speakers, int) and num_speakers > 0 else None,
-                        output_formats=formats,
-                        subtitle_options=SubtitleOptions(
-                            sentence_split=subtitle_sentence_split,
-                            max_line_count=subtitle_max_lines,
-                            max_line_width=subtitle_max_width,
-                        ),
-                        cancel_check=self._cancel_requested.is_set,
-                    )
+                    if podcast:
+                        result = processor.process_podcast(
+                            files, file_output_dir, on_track=begin_track, output_formats=formats,
+                            audio_preprocessing_mode=audio_preprocessing_mode, subtitle_options=options,
+                            cancel_check=self._cancel_requested.is_set,
+                        )
+                    else:
+                        begin_track(index, filepath)
+                        result = processor.process_file(
+                            filepath=filepath, output_dir=file_output_dir, file_index=index, total_files=len(files),
+                            enable_diarization=diarization, diarization_backend=diarization_backend,
+                            audio_preprocessing_mode=audio_preprocessing_mode,
+                            num_speakers=num_speakers if isinstance(num_speakers, int) and num_speakers > 0 else None,
+                            output_formats=formats, subtitle_options=options, cancel_check=self._cancel_requested.is_set,
+                        )
                 except Exception as exc:
                     self._log(f"Не удалось обработать {os.path.basename(filepath)}: {exc}")
                     result = {"file_path": filepath, "success": False, "error": str(exc), "saved_files": []}
@@ -621,14 +650,17 @@ class TuiWorker:
                 emitted_result = result
                 utterances = result.get("utterances")
                 saved_files = result.get("saved_files") or []
-                if result.get("success"):
+                if podcast:
+                    emitted_result = self._without_utterances(result)
+                    emitted_result.update(file_path=filepath, tracks=files)
+                elif result.get("success"):
                     self._playback.register_source(
                         index,
                         filepath,
                         duration_ms=int(round((result.get("media_duration") or 0) * 1000)),
                         saved_files=saved_files,
                     )
-                if timeline_chunks_enabled and isinstance(utterances, list):
+                if not podcast and timeline_chunks_enabled and isinstance(utterances, list):
                     from src.core.playback_timeline import PlaybackTimeline
 
                     timeline = PlaybackTimeline.from_utterances(utterances)
@@ -646,7 +678,8 @@ class TuiWorker:
                 if stream_timelines and timeline is not None:
                     self._emit_timeline_chunks(index, timeline)
                 self.emit("file_completed", file=filepath, file_index=index, result=emitted_result)
-            cancelled = self._cancel_requested.is_set()
+            # После публикации единого документа отменять уже нечего.
+            cancelled = self._cancel_requested.is_set() and not (podcast and results)
             success = bool(results) and all(result.get("success") for result in results) and not cancelled
             close_community()
             self.emit("completed", success=success, cancelled=cancelled, results=results, elapsed_seconds=time.monotonic() - started_at)
@@ -660,13 +693,12 @@ class TuiWorker:
                     "or launch TUI with GIGAAM_PYTHON pointing to the configured environment."
                 ),
                 traceback=traceback.format_exc(),
-                # The batch thread answers the `start` that launched it.
-                command="start",
+                command=command,
             )
             close_community()
             self.emit("completed", success=False, cancelled=False, results=results, elapsed_seconds=time.monotonic() - started_at)
         except Exception as exc:  # Keep JSONL valid even for startup failures.
-            self.emit("error", message=str(exc), traceback=traceback.format_exc(), command="start")
+            self.emit("error", message=str(exc), traceback=traceback.format_exc(), command=command)
             close_community()
             self.emit("completed", success=False, cancelled=False, results=results, elapsed_seconds=time.monotonic() - started_at)
 

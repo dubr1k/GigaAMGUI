@@ -13,10 +13,11 @@ public enum BatchErrorDisposition: Equatable {
 public enum BatchErrorPolicy {
     /// `command` is the event's `"command"`, nil from a worker that does not send
     /// it; `helloReply` is whether this is the first event after `hello`.
-    public static func disposition(command: String?, helloReply: Bool) -> BatchErrorDisposition {
+    public static func disposition(command: String?, helloReply: Bool, podcast: Bool = false) -> BatchErrorDisposition {
         switch command {
         // Only the batch's own command can fail it.
         case "start": return .fatal
+        case "podcast_start" where podcast: return .fatal
         case "hello": return .diagnostic
         // "Nothing is being processed" answers a `cancel` that crossed the
         // batch's end; it used to fail a batch whose files were still coming.

@@ -29,7 +29,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
                            height: min(700, max(320, size.height - 96)))
         panel = ApplicationWindow(contentRect: frame, styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         panel.appearance = owner.window.appearance
-        panel.title = result.inputURL.lastPathComponent
+        panel.title = result.displayName
         panel.contentMinSize = NSSize(width: 560, height: 280)
         let scroll = owner.textEditor(saved, key: nil, height: nil)
         text = scroll.documentView as! NSTextView
@@ -73,7 +73,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
         let header = owner.horizontal([title, owner.flexibleSpace(), save, done], spacing: 10)
         let content: NSView
         var transport: [NSView] = [fromCursor, pause, clock]
-        if let concrete = player as? TranscriptPlayer {
+        if !result.isPodcast, let concrete = player as? TranscriptPlayer {
             concrete.volume = (owner.resultPlayer as? TranscriptPlayer)?.volume ?? 1
             let viewer = TranscriptMediaView(owner: owner, scroll: scroll, player: concrete)
             viewer.selectedTime = { [weak self] in self?.selectedTime() }
@@ -89,8 +89,14 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
         }
         let controls = owner.horizontal(transport + [owner.flexibleSpace(), mode], spacing: 10)
         controls.alignment = .centerY
-        let body = owner.vertical([header, owner.stretchy(content), controls], spacing: 12)
+        let rows: [NSView] = [header, owner.stretchy(content)] + (result.isPodcast ? [] : [controls])
+        let body = owner.vertical(rows, spacing: 12)
         owner.embed(owner.stretchy(body), in: panel.contentView!, inset: 18, fillHeight: true)
+        if result.isPodcast {
+            fromCursor.isEnabled = false
+            pause.isEnabled = false
+            return
+        }
         player.onStateChange = { [weak self] _ in self?.refresh() }
         player.onPositionChange = { [weak self] _, _ in self?.updateClock() }
         player.setRate(owner.resultPlayer.rate)
@@ -213,7 +219,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
         player.pause()
         let save = NSSavePanel()
         save.allowedContentTypes = [.plainText]
-        save.nameFieldStringValue = result.inputURL.deletingPathExtension().lastPathComponent + "-edited.txt"
+        save.nameFieldStringValue = result.isPodcast ? "podcast-edited.txt" : result.inputURL.deletingPathExtension().lastPathComponent + "-edited.txt"
         save.beginSheetModal(for: panel) { [weak self] response in
             guard let self, response == .OK, let url = save.url else { return }
             do { try self.writeCopy(to: url) }
@@ -223,7 +229,7 @@ final class ResultEditor: NSObject, NSTextStorageDelegate {
 
     func writeCopy(to url: URL) throws {
         let path = url.resolvingSymlinksInPath()
-        guard !([result.inputURL] + result.outputFiles.values).contains(where: { $0.resolvingSymlinksInPath() == path }) else {
+        guard !(result.sourceURLs + result.outputFiles.values).contains(where: { $0.resolvingSymlinksInPath() == path }) else {
             throw NSError(domain: NSCocoaErrorDomain, code: NSFileWriteFileExistsError,
                           userInfo: [NSLocalizedDescriptionKey: L10n.text("Для копии выберите другое имя файла.")])
         }

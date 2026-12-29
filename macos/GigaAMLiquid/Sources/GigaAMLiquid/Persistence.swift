@@ -41,6 +41,12 @@ extension AppController {
 
     @objc func switchChanged(_ sender: NSButton) {
         guard let key = sender.identifier?.rawValue else { return }
+        // Combining unrelated files by accident on the next launch would lose individual exports.
+        if key == "processing.podcast" {
+            podcastMode = sender.state == .on
+            show(page: .processing)
+            return
+        }
         defaults.set(sender.state == .on, forKey: key)
         if key == "settings.liquidGlass" { rebuildInterface() }
         if key == "settings.diarization" { resetManualSpeakerCountIfUnavailable() }

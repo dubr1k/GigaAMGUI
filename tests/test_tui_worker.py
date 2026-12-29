@@ -42,7 +42,7 @@ worker.close()
 values = [json.loads(line) for line in out.getvalue().splitlines()]
 assert values == [
     {'type': 'ready', 'protocol_version': 1,
-     'capabilities': ['resolve_inputs', 'asr', 'llm', 'compact_completed', 'tinyasr_language', 'timeline_chunks_v1', 'playback_v1', 'live_local_capture_v1']},
+     'capabilities': ['resolve_inputs', 'asr', 'llm', 'compact_completed', 'tinyasr_language', 'timeline_chunks_v1', 'playback_v1', 'live_local_capture_v1', 'podcast_v1']},
     {'type': 'pong'},
 ], values
 assert not {'torch', 'gigaam', 'pyannote.audio', 'mlx'}.intersection(sys.modules)
@@ -94,7 +94,7 @@ def test_hello_negotiates_which_asr_events_are_compact(hello, compact_file, comp
                 "capabilities": [
                     "resolve_inputs", "asr", "llm", "compact_completed",
                     "tinyasr_language", "timeline_chunks_v1",
-                    "playback_v1", "live_local_capture_v1",
+                    "playback_v1", "live_local_capture_v1", "podcast_v1",
                 ],
             }
         result = {"file_path": "/long.wav", "success": True, "saved_files": ["/long.txt"],
@@ -263,6 +263,36 @@ def test_tui_worker_rejects_empty_batch():
     assert _messages(output)[0]["message"] == "No input files supplied"
 
 
+@pytest.mark.parametrize("extra", [" ", None, 123, "duplicate"])
+def test_podcast_rejects_bad_tracks_before_starting(tmp_path, monkeypatch, extra):
+    paths = [tmp_path / f"{i}.wav" for i in range(2)]
+    for path in paths:
+        path.touch()
+    output = io.StringIO()
+    worker = TuiWorker(output)
+    files = [str(paths[0]), str(paths[0]) if extra == "duplicate" else extra, str(paths[1])]
+    monkeypatch.setattr("src.tui_worker.threading.Thread.start", lambda _: pytest.fail("unexpected batch"))
+    worker.handle({"type": "podcast_start", "files": files})
+    error, = _messages(output)
+    assert error["type"] == "error" and error["command"] == "podcast_start"
+    assert "track" in error["message"].lower()
+
+
+@pytest.mark.parametrize("count,diarization", [(1, False), (2, True)])
+def test_podcast_requires_separate_tracks_without_diarization(tmp_path, count, diarization):
+    output = io.StringIO()
+    worker = TuiWorker(output)
+    paths = [tmp_path / f"{i}.wav" for i in range(count)]
+    for path in paths:
+        path.touch()
+    worker.handle({"type": "podcast_start", "files": list(map(str, paths)), "diarization": diarization})
+    error, = _messages(output)
+    assert error["type"] == "error" and error["command"] == "podcast_start"
+    assert ("diarization" if diarization else "at least two") in error["message"]
+    assert worker._task is None
+    worker.close()
+
+
 def test_tui_worker_rejects_colliding_output_stems(tmp_path):
     first = tmp_path / "a" / "same.wav"
     second = tmp_path / "b" / "SAME.mp3"
@@ -318,7 +348,8 @@ def test_command_errors_name_the_command_they_answer(command, answered):
         worker.close()
 
 
-def test_batch_failure_before_started_is_tagged_as_the_start(monkeypatch):
+@pytest.mark.parametrize("podcast,command", [(False, "start"), (True, "podcast_start")])
+def test_batch_failure_before_started_is_tagged_as_the_start(monkeypatch, podcast, command):
     import builtins
 
     real_import = builtins.__import__
@@ -332,9 +363,9 @@ def test_batch_failure_before_started_is_tagged_as_the_start(monkeypatch):
     output = io.StringIO()
     worker = TuiWorker(output=output)
     worker._run_batch(["/a.wav"], "", ["txt"], False, "pyannote", None, "auto",
-                      "v3_e2e_rnnt", "auto", "auto", True, 2, 64)
+                      "v3_e2e_rnnt", "auto", "auto", True, 2, 64, podcast=podcast)
     error, completed = _messages(output)[-2:]
-    assert error["type"] == "error" and error["command"] == "start"
+    assert error["type"] == "error" and error["command"] == command
     assert "torch" in error["message"] and "traceback" in error
     assert completed["type"] == "completed"
 

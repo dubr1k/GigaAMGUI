@@ -109,3 +109,131 @@ def test_podcast_never_writes_incomplete_session(tracks, monkeypatch, stop):
         assert result['cancelled'] and len(calls) == 1
     else:
         assert 'bad track' in result['error'] and len(calls) == 2
+
+
+@pytest.mark.parametrize('stop', ['cancel', 'disk', 'conflict'])
+def test_podcast_export_is_all_or_nothing(tracks, monkeypatch, stop):
+    from src.core import export
+
+    processor, files, out = tracks
+    original = export.write_text_atomic
+    writes = []
+
+    def write(path, content):
+        if writes and stop == 'disk':
+            raise OSError('disk full')
+        original(path, content)
+        writes.append(path)
+        if stop == 'conflict' and len(writes) == 1:
+            (out / 'podcast.srt').write_text('external', encoding='utf-8')
+
+    monkeypatch.setattr(export, 'write_text_atomic', write)
+    result = processor.process_podcast(files, str(out), output_formats=['txt', 'srt'],
+                                       cancel_check=lambda: stop == 'cancel' and bool(writes))
+    assert writes and not result['success'] and not result['saved_files']
+    assert result['cancelled'] == (stop == 'cancel')
+    assert result['error']
+    assert {file.name for file in out.iterdir()} == ({'podcast.srt'} if stop == 'conflict' else set())
+    if stop == 'conflict':
+        assert (out / 'podcast.srt').read_text(encoding='utf-8') == 'external'
+
+
+def test_podcast_export_works_without_hardlinks(tracks, monkeypatch):
+    processor, files, out = tracks
+
+    def no_links(src, dst):
+        raise OSError('links not supported')
+
+    monkeypatch.setattr('src.core.export.os.link', no_links)
+    result = processor.process_podcast(files, str(out), output_formats=['txt', 'srt'])
+    assert result['success'] and len(result['saved_files']) == 2
+    assert {file.name for file in out.iterdir()} == {'podcast_diarize.txt', 'podcast.srt'}
+
+
+def test_podcast_rollback_leaves_replaced_file_intact(tracks, monkeypatch):
+    import os
+
+    processor, files, out = tracks
+    link = os.link
+    first = out / 'podcast_diarize.txt'
+
+    def replace_before_failure(src, dst):
+        if Path(dst) == first:
+            link(src, dst)
+            return
+        replacement = out / 'other'
+        replacement.write_text('external', encoding='utf-8')
+        replacement.replace(first)
+        raise FileExistsError('concurrent export')
+
+    monkeypatch.setattr('src.core.export.os.link', replace_before_failure)
+    result = processor.process_podcast(files, str(out), output_formats=['txt', 'srt'])
+    assert not result['success'] and not result['saved_files']
+    assert list(out.iterdir()) == [first] and first.read_text(encoding='utf-8') == 'external'
+
+
+@pytest.mark.parametrize('outcome', ['success', 'failure', 'cancel', 'late_cancel'])
+def test_liquid_podcast_protocol(tracks, monkeypatch, outcome):
+    import io
+    import json
+
+    from src.tui_worker import TuiWorker
+
+    processor, files, out = tracks
+    output = io.StringIO()
+    worker = TuiWorker(output)
+    monkeypatch.setattr('src.core.model_loader.ModelLoader.load_model', lambda *args, **kw: True)
+    monkeypatch.setattr('src.services.transcription_service.build_processor', lambda *args, **kw: processor)
+    sources = []
+    monkeypatch.setattr(worker._playback, 'register_source', lambda *a, **k: sources.append(a))
+    original = processor._transcribe
+
+    def recognize(path, *args):
+        if path == files[1]:
+            if outcome == 'failure':
+                raise ValueError('bad track')
+            if outcome == 'cancel':
+                worker.handle({'type': 'cancel'})
+        return original(path, *args)
+
+    monkeypatch.setattr(processor, '_transcribe', recognize)
+    if outcome == 'late_cancel':
+        original_emit = worker.emit
+
+        def emit(kind, **kwargs):
+            original_emit(kind, **kwargs)
+            if kind == 'file_completed':
+                worker.handle({'type': 'cancel'})
+
+        monkeypatch.setattr(worker, 'emit', emit)
+    try:
+        worker.handle({'type': 'hello', 'client': 'liquid', 'features': ['compact_completed', 'timeline_chunks_v1']})
+        worker.handle({'type': 'podcast_start', 'files': files, 'output_dir': str(out), 'formats': ['txt', 'srt']})
+        assert worker._task is not None, output.getvalue()
+        worker._task.join(timeout=10)
+        assert not worker._task.is_alive()
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        assert 'podcast_v1' in events[0]['capabilities']
+        assert [e['file'] for e in events if e['type'] == 'file_started'] == files
+        assert not sources and not any(e['type'] == 'timeline_chunk' for e in events)
+        finished = [e for e in events if e['type'] == 'file_completed']
+        last = events[-1]
+        assert last['type'] == 'completed' and last['success'] == (outcome in ('success', 'late_cancel'))
+        assert last['cancelled'] == (outcome == 'cancel')
+        if outcome not in ('success', 'late_cancel'):
+            assert not list(out.glob('*'))
+        if outcome == 'cancel':
+            assert not finished and not last['results']
+            return
+        assert len(finished) == len(last['results']) == 1
+        event = finished[0]
+        result = event['result']
+        assert event['file_index'] == 0 and result['file_path'] == event['file'] == files[0]
+        assert result['tracks'] == files and 'utterances' not in result
+        if outcome == 'failure':
+            assert 'bad track' in result['error']
+        else:
+            assert {f.name for f in out.iterdir()} == {'podcast_diarize.txt', 'podcast.srt'}
+            assert (out / 'podcast_diarize.txt').read_text(encoding='utf-8').startswith('[Спикер №2]')
+    finally:
+        worker.close()

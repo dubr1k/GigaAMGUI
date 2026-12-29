@@ -109,6 +109,7 @@ public struct BatchFileResult {
     public let error: String?
     public let diarizationError: String?
     public let savedFiles: [String]
+    public let tracks: [String]?
     public let mediaDuration: Double?
     public let utterancesCount: Int?
     public let hasWordTimestamps: Bool?
@@ -122,6 +123,8 @@ public struct BatchFileResult {
         filePath = path
         self.success = success
         savedFiles = saved
+        guard object["tracks"] == nil || object["tracks"] is [String] else { return nil }
+        tracks = object["tracks"] as? [String]
         error = (object["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         diarizationError = ((object["diarization"] as? [String: Any])?["error"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         mediaDuration = WorkerJSON.number(object["media_duration"])

@@ -7,6 +7,7 @@ struct NativeTranscriptionSettings {
     var model = "v3_e2e_rnnt"
     var asrLanguage = "auto"
     var onnxProvider = "auto"
+    var podcast = false
     var diarization = false
     var diarizationBackend = SettingsSchema.diarizationEngine(stored: nil)
     var numSpeakers: Int? = nil
@@ -19,6 +20,11 @@ struct NativeTranscriptionSettings {
 
 struct NativeTranscriptionResult {
     let inputURL: URL
+    /// `inputURL` is the protocol key, not playable audio for a merged conversation.
+    let podcastTracks: [URL]
+    var isPodcast: Bool { !podcastTracks.isEmpty }
+    var sourceURLs: [URL] { isPodcast ? podcastTracks : [inputURL] }
+    var displayName: String { isPodcast ? L10n.text("Подкаст / интервью") : inputURL.lastPathComponent }
     let transcript: String
     let outputFiles: [String: URL]
     let error: String?
@@ -29,19 +35,30 @@ struct NativeTranscriptionResult {
     let audioRecorded: Bool
     let canAlignWords: Bool
 
+    static func readPreview(_ file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        let limit = 32 * 1024 * 1024
+        let data = try handle.read(upToCount: limit + 1) ?? Data()
+        guard data.count <= limit else { throw WorkerFailure(L10n.text("Транскрипт больше 32 МиБ — откройте сохранённый файл.")) }
+        guard let text = String(data: data, encoding: .utf8) else { throw WorkerFailure(L10n.text("Сохранённый транскрипт не в кодировке UTF-8.")) }
+        return text
+    }
+
     init(inputURL: URL, transcript: String, outputFiles: [String: URL],
          error: String?, metadataJSON: String, timeline: PlaybackTimeline? = nil,
          liveManifest: LiveRecordingManifest? = nil, segmentSources: [Int: String] = [:],
-         audioRecorded: Bool = true, canAlignWords: Bool = false) {
+         audioRecorded: Bool = true, canAlignWords: Bool = false, podcastTracks: [URL] = []) {
         self.inputURL = inputURL
+        self.podcastTracks = podcastTracks
         self.transcript = transcript
         self.outputFiles = outputFiles
         self.error = error
         self.metadataJSON = metadataJSON
-        self.timeline = timeline
+        self.timeline = podcastTracks.isEmpty ? timeline : nil
         self.liveManifest = liveManifest
         self.segmentSources = segmentSources
-        self.audioRecorded = audioRecorded
+        self.audioRecorded = podcastTracks.isEmpty && audioRecorded
         self.canAlignWords = canAlignWords
     }
 }
@@ -61,7 +78,7 @@ enum NativeTranscriptionEvent {
 /// callbacks are ordered on the main queue, with exactly one terminal event.
 final class NativeTranscriptionJob {
     private let files: [URL]
-    /// `nil` means "next to each input file", which src.tui_worker applies per file.
+    /// `nil` saves beside each input, or beside the first track of a podcast.
     private let outputDirectory: URL?
     private let settings: NativeTranscriptionSettings
     private let onEvent: (NativeTranscriptionEvent) -> Void
@@ -76,6 +93,9 @@ final class NativeTranscriptionJob {
     private var completedIndices = Set<Int>()
     private var timelineAssembler = TimelineChunkAssembler()
     private var hadFileError = false
+    /// Tracks have progress events, but only the whole conversation has a result.
+    private var nextTrack: Int?
+    private var podcastResult: BatchFileResult?
     /// Set once `hello` is sent; the first protocol event is its reply.
     private var awaitingHelloReply = false
     private var diagnostics = ""
@@ -126,8 +146,38 @@ final class NativeTranscriptionJob {
         }
     }
 
+    /// Shared by the form and launch: cleanupDownloadedMedia removes entire folders.
+    static func podcastIssue(files: [URL], outputDirectory: URL?, downloadedRoots: Set<URL> = []) -> String? {
+        guard files.count >= 2 else { return "Для подкаста добавьте хотя бы две разные дорожки." }
+        let tracks = files.map { $0.resolvingSymlinksInPath().standardizedFileURL.path }
+        guard Set(tracks).count == files.count else { return "Уберите повторяющиеся дорожки подкаста." }
+        var roots = downloadedRoots
+        if let cache = try? MediaDownloadJob.cacheRoot() { roots.insert(cache) }
+        let folder = outputDirectory ?? files[0].deletingLastPathComponent()
+        guard folder.isFileURL else { return "Папка результатов должна быть локальной." }
+        // Resolve even a not-yet-created subfolder under a symlink into the cache.
+        var ancestor = folder
+        while !FileManager.default.fileExists(atPath: ancestor.path) {
+            let parent = ancestor.deletingLastPathComponent()
+            guard parent != ancestor else { break }
+            ancestor = parent
+        }
+        var path = ancestor.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+        path.append(contentsOf: folder.pathComponents.dropFirst(ancestor.pathComponents.count))
+        for root in roots {
+            let cache = root.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+            if path.starts(with: cache, by: { $0.caseInsensitiveCompare($1) == .orderedSame }) {
+                return "Выберите постоянную папку для подкаста вне кэша загрузок."
+            }
+        }
+        return nil
+    }
+
     private func launch() throws {
         guard !files.isEmpty else { throw WorkerFailure(L10n.text("Не выбраны файлы для обработки.")) }
+        if settings.podcast, let issue = Self.podcastIssue(files: files, outputDirectory: outputDirectory) {
+            throw WorkerFailure(L10n.text(issue))
+        }
         let manager = FileManager.default
         for file in files {
             guard file.isFileURL,
@@ -152,16 +202,18 @@ final class NativeTranscriptionJob {
             environment["HF_TOKEN"] = token
         }
         secrets = WorkerRedaction.secrets(in: environment)
-        let command: [String: Any] = [
-            "type": "start", "files": files.map(\.path), "output_dir": outputDirectory?.path ?? "",
+        var command: [String: Any] = [
+            "type": settings.podcast ? "podcast_start" : "start", "files": files.map(\.path), "output_dir": outputDirectory?.path ?? "",
             "formats": settings.formats, "backend": settings.backend, "model": settings.model, "asr_language": settings.asrLanguage,
-            "onnx_provider": settings.onnxProvider, "diarization": settings.diarization,
+            "onnx_provider": settings.onnxProvider, "diarization": !settings.podcast && settings.diarization,
             "diarization_backend": settings.diarizationBackend,
-            "num_speakers": settings.numSpeakers.map { $0 as Any } ?? NSNull(),
             "audio_preprocessing_mode": settings.audioPreprocessingMode,
             "subtitle_sentence_split": settings.subtitleSentenceSplit,
             "subtitle_max_lines": settings.subtitleMaxLines, "subtitle_max_width": settings.subtitleMaxWidth
         ]
+        if !settings.podcast {
+            command["num_speakers"] = settings.numSpeakers.map { $0 as Any } ?? NSNull()
+        }
         // The job retains itself through the worker callbacks until the OS has
         // reaped the process, even if its UI is rebuilt meanwhile.
         let worker = try WorkerProcess(
@@ -222,20 +274,31 @@ final class NativeTranscriptionJob {
 
     private func handle(_ event: BatchEvent, helloReply: Bool) throws {
         switch event {
+        case .ready(let capabilities) where settings.podcast && !capabilities.contains("podcast_v1"):
+            throw WorkerFailure(L10n.text("Этот воркер не поддерживает подкасты. Обновите приложение."))
         case .ready:
-            break  // compact_completed acknowledged; nothing here depends on it
+            break
         case .started(let total):
             guard total == files.count else { throw WorkerFailure(L10n.text("Воркер сообщил неверное число файлов.")) }
+            if settings.podcast {
+                guard nextTrack == nil else { throw invalidPodcastEvent }
+                nextTrack = 0
+            }
         case .log(let text):
             recordLog(text)
         case .fileStarted(let index, let file, let total):
             let index = try fileIndex(index, file: file, total: total)
+            if settings.podcast {
+                guard nextTrack == index, podcastResult == nil else { throw invalidPodcastEvent }
+                nextTrack = index + 1
+            }
             timelineAssembler.discardIncompleteBefore(fileIndex: index)
             timelineAssembler.discard(fileIndex: index)
             emit(.fileStarted(files[index], index, files.count))
             emit(.progress(Double(index) / Double(files.count), files[index].lastPathComponent))
         case .progress(let index, let file, let total, let stage, let message, let fileProgress):
             let index = try fileIndex(index, file: file, total: total)
+            if settings.podcast && (nextTrack != index + 1 || podcastResult != nil) { throw invalidPodcastEvent }
             // Без `message` воркер шлёт только id стадии — показываем его название,
             // как PyQt (_STAGE_NAMES), а не «preprocessing».
             let text = safeText(message ?? StageLabel.text(stage, english: L10n.isEnglish))
@@ -244,25 +307,39 @@ final class NativeTranscriptionJob {
             let fraction = fileProgress.map { (Double(index) + min(1, max(0, $0))) / Double(files.count) }
             emit(.progress(fraction, text))
         case .timelineChunk(let chunk):
+            guard !settings.podcast else { throw invalidPodcastEvent }
             if files.indices.contains(chunk.fileIndex) {
                 _ = timelineAssembler.accept(chunk)
             }
         case .fileCompleted(let index, let file, let result):
             let validatedIndex = try fileIndex(index, file: file, total: nil, requireTotal: false)
+            if settings.podcast {
+                guard validatedIndex == 0, podcastResult == nil, nextTrack != nil,
+                      !result.success || nextTrack == files.count,
+                      result.filePath == files[0].path, result.tracks == files.map(\.path) else {
+                    throw invalidPodcastEvent
+                }
+                // Validate the compact copy before publishing the single merged result.
+                podcastResult = result
+                return
+            }
             let chunkedTimeline = timelineAssembler.takeTimeline(forFileIndex: validatedIndex)
             try acceptResult(result, index: validatedIndex, chunkedTimeline: chunkedTimeline)
         case .completed(let success, let cancelled, let results, let message):
-            guard results.count <= files.count else { throw WorkerFailure(L10n.text("Воркер прислал неверное событие завершения.")) }
-            // With compact_completed / timeline_chunks_v1 these are metadata only; every
-            // file already came through file_completed and is deduplicated here.
-            for (index, result) in BatchFileResult.deduplicated(results).enumerated() {
-                let targetIndex = files.firstIndex(where: { URL(fileURLWithPath: result.filePath).standardizedFileURL == $0 }) ?? index
-                let chunkedTimeline = timelineAssembler.takeTimeline(forFileIndex: targetIndex)
-                try acceptResult(result, index: targetIndex, chunkedTimeline: chunkedTimeline)
+            if settings.podcast {
+                try completePodcast(results, success: success, cancelled: cancelled)
+            } else {
+                guard results.count <= files.count else { throw WorkerFailure(L10n.text("Воркер прислал неверное событие завершения.")) }
+                // Compact copies repeat file_completed; older workers may only send results here.
+                for (index, result) in BatchFileResult.deduplicated(results).enumerated() {
+                    let targetIndex = files.firstIndex(where: { URL(fileURLWithPath: result.filePath).standardizedFileURL == $0 }) ?? index
+                    let chunkedTimeline = timelineAssembler.takeTimeline(forFileIndex: targetIndex)
+                    try acceptResult(result, index: targetIndex, chunkedTimeline: chunkedTimeline)
+                }
             }
             timelineAssembler.reset()
             if let message { recordLog(message) }
-            if success && completedIndices.count != files.count { throw WorkerFailure(L10n.text("Воркер завершил пакет без результатов для всех файлов.")) }
+            if success && completedIndices.count != (settings.podcast ? 1 : files.count) { throw WorkerFailure(L10n.text("Воркер завершил пакет без результатов для всех файлов.")) }
             if !success && !cancelled && completedIndices.isEmpty {
                 requestTerminal(.failed(failureDetails(message ?? L10n.text("Распознавание остановилось до обработки первого файла."))))
             } else {
@@ -272,7 +349,7 @@ final class NativeTranscriptionJob {
             break
         case .error(let message, let traceback, let command):
             guard let text = message else { throw WorkerFailure(L10n.text("Воркер прислал ошибку без текста.")) }
-            switch BatchErrorPolicy.disposition(command: command, helloReply: helloReply) {
+            switch BatchErrorPolicy.disposition(command: command, helloReply: helloReply, podcast: settings.podcast) {
             case .diagnostic:
                 // A worker older than the handshake rejects `hello`; `start` follows.
                 recordDiagnostic(text)
@@ -286,6 +363,23 @@ final class NativeTranscriptionJob {
                 requestTerminal(.failed(safeText(text)))
             }
         }
+    }
+
+    private var invalidPodcastEvent: WorkerFailure {
+        WorkerFailure(L10n.text("Воркер прислал неверные данные подкаста."))
+    }
+
+    private func completePodcast(_ results: [BatchFileResult], success: Bool, cancelled: Bool) throws {
+        guard let full = podcastResult else {
+            // Cancellation or model load failure before the export produces no result.
+            guard !success, results.isEmpty else { throw invalidPodcastEvent }
+            return
+        }
+        guard results.count == 1, let compact = results.first,
+              compact.filePath == full.filePath, compact.success == full.success,
+              compact.savedFiles == full.savedFiles, compact.tracks == nil || compact.tracks == full.tracks,
+              success == full.success, !cancelled else { throw invalidPodcastEvent }
+        try acceptResult(full, index: 0, chunkedTimeline: nil)
     }
 
     private func fileIndex(_ index: Int, file: String, total: Int?, requireTotal: Bool = true) throws -> Int {
@@ -305,7 +399,9 @@ final class NativeTranscriptionJob {
         // Pull the traceback in before the failure is reported. Only stderr: this
         // runs inside the stdout callback, which must not be re-entered.
         if !result.success { worker?.drainDiagnostics() }
-        let stem = files[index].deletingPathExtension().lastPathComponent
+        let stem = settings.podcast ? "podcast" : files[index].deletingPathExtension().lastPathComponent
+        let aliases = ["txt": "txt_diarize", "txt_timecodes": "txt_diarize_timecodes"]
+        let podcastFormats = settings.podcast ? settings.formats.map { aliases[$0] ?? $0 } : []
         var outputFiles: [String: URL] = [:]
         var errors = [result.error, result.diarizationError].compactMap { $0 }
         for savedPath in result.savedFiles {
@@ -316,6 +412,8 @@ final class NativeTranscriptionJob {
             let expectedName = reported.lastPathComponent
             guard !savedPath.contains("\0"), file.deletingLastPathComponent().path == directory.path,
                   let format = OutputNaming.format(ofOutputNamed: expectedName, stem: stem),
+                  !settings.podcast || (file.lastPathComponent == expectedName
+                      && podcastFormats.contains(format) && outputFiles[format] == nil),
                   let values = try? file.resourceValues(forKeys: [.isRegularFileKey]), values.isRegularFile == true,
                   FileManager.default.isReadableFile(atPath: file.path) else {
                 errors.append(L10n.format("Воркер вернул недоступный или небезопасный файл результата: %@", savedPath))
@@ -328,13 +426,7 @@ final class NativeTranscriptionJob {
         for format in ["txt", "txt_diarize", "txt_timecodes", "txt_diarize_timecodes", "md"] {
             guard let file = outputFiles[format] else { continue }
             do {
-                let handle = try FileHandle(forReadingFrom: file)
-                defer { try? handle.close() }
-                let limit = 32 * 1024 * 1024
-                let data = try handle.read(upToCount: limit + 1) ?? Data()
-                guard data.count <= limit else { throw WorkerFailure(L10n.text("Транскрипт больше 32 МиБ — откройте сохранённый файл.")) }
-                guard let text = String(data: data, encoding: .utf8) else { throw WorkerFailure(L10n.text("Сохранённый транскрипт не в кодировке UTF-8.")) }
-                transcript = text
+                transcript = try NativeTranscriptionResult.readPreview(file)
                 break
             } catch { errors.append(error.localizedDescription) }
         }
@@ -348,7 +440,8 @@ final class NativeTranscriptionJob {
         emit(.fileCompleted(NativeTranscriptionResult(inputURL: files[index], transcript: transcript,
                                                      outputFiles: outputFiles, error: error,
                                                      metadataJSON: result.metadataJSON,
-                                                     timeline: timeline)))
+                                                     timeline: timeline,
+                                                     podcastTracks: settings.podcast ? files : [])))
     }
 
     private func emit(_ event: NativeTranscriptionEvent) {

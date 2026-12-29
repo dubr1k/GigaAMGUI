@@ -489,10 +489,12 @@ def test_swift_live_error_commands_match_the_worker() -> None:
     for name in names:
         assert f'self._error("{name}"' in service, name
         assert f'"{name}"' in worker, name
-    # The batch: only `start` fails it, and the batch thread names it too.
+    # Both start commands must fail the matching job rather than leave it busy.
     batch = (LIQUID_CORE / "BatchErrorPolicy.swift").read_text(encoding="utf-8")
-    assert 'case "start": return .fatal' in batch
-    assert 'command="start"' in worker
+    fatal = re.findall(r'case ([^:]+):\s*return \.fatal', batch)
+    batch_names = {name for case in fatal for name in re.findall(r'"([a-z_]+)"', case)}
+    assert batch_names == {"start", "podcast_start"}
+    assert 'command = "podcast_start" if podcast else "start"' in worker
 
 
 def test_swift_live_error_texts_match_the_worker() -> None:

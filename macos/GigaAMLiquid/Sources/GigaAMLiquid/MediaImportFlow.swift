@@ -105,14 +105,8 @@ extension AppController {
         job.start()
     }
 
-    private func mediaCacheRoot() -> URL? {
-        try? FileManager.default.url(
-            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        ).appendingPathComponent("GigaAMLiquid/Media", isDirectory: true).standardizedFileURL
-    }
-
     private func rememberDownloadedMedia(_ files: [URL]) {
-        guard let cache = mediaCacheRoot() else { return }
+        guard let cache = try? MediaDownloadJob.cacheRoot() else { return }
         let prefix = cache.path + "/"
         for file in files {
             let parent = file.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
@@ -122,7 +116,7 @@ extension AppController {
 
     func cleanupDownloadedMedia() {
         let manager = FileManager.default
-        if let cache = mediaCacheRoot(), downloadedMediaRoots.isEmpty {
+        if let cache = try? MediaDownloadJob.cacheRoot(), downloadedMediaRoots.isEmpty {
             guard manager.fileExists(atPath: cache.path) else { return }
             do {
                 try manager.removeItem(at: cache)

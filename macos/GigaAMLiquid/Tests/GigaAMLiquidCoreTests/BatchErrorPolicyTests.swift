@@ -8,6 +8,11 @@ import Testing
         #expect(BatchErrorPolicy.disposition(command: "start", helloReply: true) == .fatal)
     }
 
+    @Test func podcastRejectionFailsOnlyThePodcast() {
+        #expect(BatchErrorPolicy.disposition(command: "podcast_start", helloReply: false, podcast: true) == .fatal)
+        #expect(BatchErrorPolicy.disposition(command: "podcast_start", helloReply: false) == .logged)
+    }
+
     /// A late reply to `cancel` ("Nothing is being processed") or any other
     /// command's error is not the batch failing.
     @Test func otherCommandsDoNotFailTheBatch() {

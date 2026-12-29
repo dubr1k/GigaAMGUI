@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from ..utils.atomic_json import write_text_atomic
+from ..utils.cancellation import CancelCheck, ProcessingCancelled, raise_if_cancelled
 from ..utils.output_naming import output_path
 
 # Рендер формата: текст файла или None — «этот файл не создаётся».
@@ -47,6 +51,60 @@ class ExportResult:
     saved_files: list[str] = field(default_factory=list)
     # Формат → причина: один сломанный формат не отменяет остальные.
     errors: dict[str, str] = field(default_factory=dict)
+
+
+def write_output_set(
+    output_dir: str,
+    stem: str,
+    formats: list[str],
+    renderers: dict[str, Renderer],
+    *,
+    cancel_check: CancelCheck | None,
+    on_format_done: Callable[[int, int], None],
+) -> ExportResult:
+    """Подкаст: сначала подготовить все форматы, при сбое откатить только свои файлы."""
+    published: dict[str, os.stat_result] = {}
+    fmt = formats[0]
+    try:
+        with tempfile.TemporaryDirectory(prefix=".podcast-", dir=output_dir) as stage:
+            for i, fmt in enumerate(formats, 1):
+                raise_if_cancelled(cancel_check)
+                content = renderers[fmt]()
+                if content is None:
+                    raise ValueError(f"Нет данных для формата {fmt}")
+                write_text_atomic(output_path(stage, stem, fmt), content)
+                on_format_done(i, len(formats))
+            for fmt in formats:
+                raise_if_cancelled(cancel_check)
+                source = output_path(stage, stem, fmt)
+                target = output_path(output_dir, stem, fmt)
+                # В отличие от replace, link не затрёт результат параллельного запуска.
+                try:
+                    os.link(source, target)
+                except FileExistsError:
+                    raise
+                except OSError:
+                    # Например, на exFAT жёстких ссылок нет.
+                    with open(source, "rb") as src, open(target, "xb") as dst:
+                        published[target] = os.fstat(dst.fileno())
+                        shutil.copyfileobj(src, dst)
+                else:
+                    published[target] = os.stat(source)
+            raise_if_cancelled(cancel_check)
+    except Exception as exc:
+        errors = {fmt: f"{type(exc).__name__}: {exc}"}
+        for path, identity in published.items():
+            try:
+                if os.path.samestat(identity, os.lstat(path)):
+                    os.unlink(path)
+            except FileNotFoundError:
+                pass
+            except OSError as cleanup:
+                errors[fmt] += f"; не удалось удалить {path}: {cleanup}"
+        if isinstance(exc, ProcessingCancelled):
+            raise
+        return ExportResult(errors=errors)
+    return ExportResult(saved_files=list(published))
 
 
 def write_outputs(
