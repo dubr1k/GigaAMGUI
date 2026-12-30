@@ -30,6 +30,7 @@ pub(crate) struct TuiSettings {
     pub(crate) llm_api_key: String,
     pub(crate) llm_model: String,
     pub(crate) llm_temperature: f64,
+    pub(crate) llm_timeout: u32,
     pub(crate) llm_internal_providers: HashMap<String, String>,
     pub(crate) llm_extra_args: HashMap<String, String>,
     pub(crate) llm_tool_paths: HashMap<String, String>,
@@ -67,6 +68,7 @@ impl Default for TuiSettings {
                 .ok()
                 .and_then(|value| value.parse().ok())
                 .unwrap_or(0.2),
+            llm_timeout: 180,
             llm_internal_providers: HashMap::new(),
             llm_extra_args: HashMap::new(),
             llm_tool_paths: HashMap::new(),

@@ -97,13 +97,13 @@ impl LiveAsrJob {
         self.guard.cancelled.clone()
     }
 
-    pub(crate) async fn prepare(&self, app: &AppHandle, model_name: &str) -> Result<(), String> {
+    pub(crate) async fn prepare(&self, app: &AppHandle, model_name: &str, _language: Language) -> Result<(), String> {
         let (model_id, model) = find_model(model_name)?;
         let model_dir = models_dir(app)?.join(model_id);
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         if matches!(model, SelectedModel::TinyAsr) {
             let mut emitter = ModelProgressEmitter::new(app, &self.job_id, None, "downloading_model", "Скачивание модели");
-            let bundle = asr_tinyasr_assets::ensure(&tinyasr_dir(app)?, &self.guard.cancelled, |progress| emitter.emit(progress)).await?;
+            let bundle = asr_tinyasr_assets::ensure(&tinyasr_dir(app)?, _language, &self.guard.cancelled, |progress| emitter.emit(progress)).await?;
             check_cancelled(&self.guard.cancelled)?;
             *self.tinyasr_bundle.lock().map_err(|_| "Не удалось сохранить путь модели".to_string())? = Some(bundle);
             return Ok(());
@@ -141,13 +141,13 @@ impl LiveAsrJob {
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    pub(crate) fn tinyasr_model(&self, name: &str) -> Result<Option<TinyAsr>, String> {
+    pub(crate) fn tinyasr_model(&self, name: &str, language: Language) -> Result<Option<TinyAsr>, String> {
         let (_, model) = find_model(name)?;
         if !matches!(model, SelectedModel::TinyAsr) { return Ok(None); }
         let directory = self.tinyasr_bundle.lock().map_err(|_| "Не удалось открыть путь модели".to_string())?
             .clone().ok_or_else(|| "Модель TinyASR не подготовлена для Live".to_string())?;
         drop(self.cache.lock().map_err(|_| "Не удалось открыть кэш модели".to_string())?.take());
-        TinyAsr::load(&directory, &self.guard.cancelled).map(Some)
+        TinyAsr::load(&directory, language, &self.guard.cancelled).map(Some)
     }
 
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -177,6 +177,8 @@ pub struct ModelInfo {
     id: &'static str,
     label: &'static str,
     installed: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    installed_languages: Vec<&'static str>,
 }
 
 #[derive(Deserialize)]
@@ -436,7 +438,7 @@ pub async fn download_model(
         emit_progress(&app, "model-library", "completed", Some(100.0), None, Some("Модель готова"));
         return Ok(());
     }
-    job.prepare(&app, &model).await?;
+    job.prepare(&app, &model, Language::Auto).await?;
     emit_progress(&app, "model-library", "completed", Some(100.0), None, Some("Модель готова"));
     Ok(())
 }
@@ -447,6 +449,7 @@ pub async fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
     let mut result: Vec<_> = MODELS.iter().map(|(id, label, variant)| ModelInfo {
         id: *id,
         label: *label,
+        installed_languages: Vec::new(),
         installed: model::is_usable_present(*variant, &dir.join(*id)),
     }).collect();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
@@ -455,11 +458,12 @@ pub async fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
         ("multilingual_v2_rnnt", "GigaAM Multilingual v2 RNNT", ZapformerModel::MultilingualV2Rnnt),
     ] {
         if let Some(installed) = asr_zapformer_assets::installed_hint(&dir.join(id), model) {
-            result.push(ModelInfo { id, label, installed });
+            result.push(ModelInfo { id, label, installed, installed_languages: Vec::new() });
         }
     }
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    result.push(ModelInfo { id: TINYASR_ID, label: "TinyASR (RU / EN / UK, CPU INT4)",
+    result.push(ModelInfo { id: TINYASR_ID, label: "TinyASR (75 языков, CPU INT4)",
+        installed_languages: asr_tinyasr_assets::installed_languages(&tinyasr_dir(&app)?),
         installed: asr_tinyasr_assets::installed_hint(&tinyasr_dir(&app)?) });
     Ok(result)
 }
@@ -694,7 +698,7 @@ pub async fn transcribe(app: AppHandle, state: State<'_, AsrState>, request: Job
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         SelectedModel::TinyAsr => {
             let mut emitter = ModelProgressEmitter::new(&app, &request.job_id, None, "downloading_model", "Скачивание модели");
-            Some(asr_tinyasr_assets::ensure(&tinyasr_dir(&app)?, &cancelled, |progress| emitter.emit(progress)).await?)
+            Some(asr_tinyasr_assets::ensure(&tinyasr_dir(&app)?, request.language, &cancelled, |progress| emitter.emit(progress)).await?)
         }
         #[cfg(any(target_os = "linux", target_os = "windows"))]
         SelectedModel::Zapformer(model) => {
@@ -790,7 +794,7 @@ fn run_job(app: &AppHandle, request: ValidatedRequest, model_dir: &str, communit
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let tinyasr = if matches!(request.variant, SelectedModel::TinyAsr) {
         emit_progress(app, &request.job_id, "loading_model", None, None, Some("Загрузка TinyASR / TinyLID"));
-        Some(TinyAsr::load(bundle.ok_or("Не подготовлена модель TinyASR")?, cancelled)?)
+        Some(TinyAsr::load(bundle.ok_or("Не подготовлена модель TinyASR")?, request.language, cancelled)?)
     } else { None };
     check_cancelled(cancelled)?;
     let mut podcast = request.podcast.then(podcast::Podcast::default);
@@ -1276,7 +1280,7 @@ mod tests {
             assert_eq!(validate_language(TINYASR_ID, Some("ru")).unwrap(), Language::Ru);
             assert_eq!(validate_language(TINYASR_ID, Some("en")).unwrap(), Language::En);
             assert_eq!(validate_language(TINYASR_ID, Some("uk")).unwrap(), Language::Uk);
-            assert!(validate_language(TINYASR_ID, Some("de")).is_err());
+            assert!(validate_language(TINYASR_ID, Some("xx")).is_err());
         }
     }
 

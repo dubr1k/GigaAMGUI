@@ -136,6 +136,11 @@ pub(crate) fn rows(app: &App) -> Vec<SettingRow> {
             Action::EditCommand("/llm-api-key"),
         ),
         row(
+            "settings.llm_timeout",
+            app.llm_timeout.to_string(),
+            Action::EditCommand("/llm-timeout"),
+        ),
+        row(
             "settings.llm_temperature",
             app.llm_temperature.to_string(),
             Action::EditCommand("/llm-temperature"),

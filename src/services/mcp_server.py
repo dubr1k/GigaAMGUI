@@ -171,7 +171,7 @@ def build_server(backend, *, name: str = "GigaAM", version: str | None = None) -
         model: Annotated[str, Field(description=(
             "Model id or alias (`whisper-1`, `gigaam` use the selected model). See `list_models`."))] = "gigaam",
         language: Annotated[str | None, Field(description=(
-            "TinyASR: auto, ru, en or uk; defaults to the saved language. Other models accept a language hint."))] = None,
+            "TinyASR: auto (ru/en/uk) or a language code such as de, fr, ja, zh-hant; defaults to the saved language. Other models accept a language hint."))] = None,
         format: Annotated[Format, Field(description=(
             "`text` / `json` (same object: text + duration + usage), `verbose` (segments, optional words), "
             "`diarized` (segments with `speaker`), `srt` / `vtt` (subtitles in `subtitles`)."))] = "json",

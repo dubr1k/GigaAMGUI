@@ -69,10 +69,10 @@ class TinyASRScheduler:
         event_id = uuid4().hex
         revision = 0
         history = np.zeros(0, dtype=np.float32)
-        history_start = 0
+        history_start = previous_end = 0
 
         def publish(events):
-            nonlocal language, event_id, revision
+            nonlocal language, event_id, revision, previous_end
             for event in events:
                 if self._aborted.is_set():
                     return
@@ -93,15 +93,18 @@ class TinyASRScheduler:
                 final_language = language
                 replaced_by_correct = False
                 if final and self._selected_language == "auto" and self._correct and start >= history_start:
-                    left = max(0, start - history_start)
+                    left = max(0, max(previous_end, start - RATE // 2) - history_start)
                     right = min(len(history), end - history_start)
                     if right > left:
                         corrected = self._correct(history[left:right], language)
                         if corrected is not None:
                             final_language, text = corrected
+                            start = history_start + left
                             replaced_by_correct = True
                 if self._aborted.is_set():
                     return
+                if final:
+                    previous_end = end
                 final_words: tuple[dict, ...] = ()
                 if final and not replaced_by_correct:
                     base_sec = offset / RATE

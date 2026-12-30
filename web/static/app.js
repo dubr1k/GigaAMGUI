@@ -56,6 +56,7 @@ const I18N = {
         cardAsr: '2. Модель распознавания',
         asrBackend: 'Движок:',
         asrModel: 'Модель:',
+        languageSearch: 'Название или код языка',
         asrLanguage: 'Язык речи (TinyASR)',
         onnxProvider: 'Провайдер ONNX:',
         asrHint: 'Выбор применяется только к новым задачам.',
@@ -87,6 +88,8 @@ const I18N = {
         llmModesHint: 'Промпты и настройки ниже. Для режима «Свой промпт» заполните поле в настройках провайдера.',
         llmFormats: '4. Форматы вывода',
         llmSettings: 'Настройки LLM',
+        llmTimeout: 'Таймаут API, с',
+        llmTimeoutHint: 'При стриминге это пауза между порциями ответа.',
         provider: 'Провайдер:',
         model: 'Модель:',
         temperature: 'Temperature:',
@@ -179,6 +182,7 @@ const I18N = {
         cardAsr: '2. Recognition model',
         asrBackend: 'Backend:',
         asrModel: 'Model:',
+        languageSearch: 'Language name or code',
         asrLanguage: 'Speech language (TinyASR)',
         onnxProvider: 'ONNX provider:',
         asrHint: 'The selection applies only to new tasks.',
@@ -210,6 +214,8 @@ const I18N = {
         llmModesHint: 'Prompts and settings are below. For the custom prompt mode, fill in the field in provider settings.',
         llmFormats: '4. Output formats',
         llmSettings: 'LLM settings',
+        llmTimeout: 'API timeout, s',
+        llmTimeoutHint: 'For streaming, this is the wait between chunks.',
         provider: 'Provider:',
         model: 'Model:',
         temperature: 'Temperature:',
@@ -409,7 +415,11 @@ async function loadAsrOptions() {
         const tiny = model.value === 'tinyasr-en-ru-uk';
         provider.disabled = tiny || backend.value !== 'onnx';
         backend.disabled = tiny;
-        if (language) language.disabled = !tiny;
+        if (language) {
+            language.disabled = !tiny;
+            document.getElementById('asrLanguageRow').classList.toggle('hidden', !tiny);
+            document.getElementById('asrLanguageSearch').disabled = !tiny;
+        }
     };
     model.addEventListener('change', updateProvider);
     backend.addEventListener('change', updateProvider);
@@ -442,6 +452,31 @@ async function loadAsrOptions() {
                     option.textContent = label;
                     model.appendChild(option);
                 }
+            }
+            if (data.tiny_languages) {
+                const input = document.getElementById('asrLanguageSearch');
+                const render = () => {
+                    const query = input.value.toLowerCase().trim();
+                    const current = language.value;
+                    const rows = data.tiny_languages.filter(row =>
+                        row.slice(0, 4).some(value => value.toLowerCase().includes(query)));
+                    const options = rows.map(([code, ru, native, en, mb, ready]) => {
+                        const title = currentLang === 'ru' ? ru : en;
+                        const extra = native.toLowerCase() === title.toLowerCase() ? '' : ' · ' + native;
+                        return new Option(title + extra + ' · ' + code + (ready ? ' ✓' : ' ↓ ' + mb + ' MB'), code);
+                    });
+                    language.replaceChildren(new Option('Auto · RU / EN / UK', 'auto'), ...options);
+                    const match = rows.find(row => row[0] === query);
+                    if (query && query !== 'auto' && query !== 'авто') {
+                        language.value = match?.[0] || rows[0]?.[0] || 'auto';
+                        if (!rows.length) input.setCustomValidity(currentLang === 'ru' ? 'Язык не найден' : 'Language not found');
+                    } else language.value = query ? 'auto' : current;
+                    if (rows.length || ['auto', 'авто'].includes(query)) input.setCustomValidity('');
+                };
+                input.addEventListener('input', render);
+                language.addEventListener('change', () => { input.value = ''; render(); });
+                document.getElementById('btn-lang').addEventListener('click', render);
+                render();
             }
             backend.value = data.defaults.asr_backend;
             model.value = data.defaults.asr_model;
@@ -718,6 +753,7 @@ function setupUrlDownload() {
         formData.append('num_speakers', ns);
         formData.append('asr_backend', asrBackend);
         formData.append('asr_model', asrModel);
+        if (asrModel === 'tinyasr-en-ru-uk' && !document.getElementById('asrLanguageSearch').reportValidity()) return;
         if (asrModel === 'tinyasr-en-ru-uk') formData.append('asr_language', document.getElementById('asrLanguage').value);
         formData.append('onnx_provider', onnxProvider);
         formData.append('subtitle_sentence_split', subtitleSentenceSplit);
@@ -779,6 +815,7 @@ function setupStartButton() {
         formData.append('num_speakers', ns);
         formData.append('asr_backend', asrBackend);
         formData.append('asr_model', asrModel);
+        if (asrModel === 'tinyasr-en-ru-uk' && !document.getElementById('asrLanguageSearch').reportValidity()) return;
         if (asrModel === 'tinyasr-en-ru-uk') formData.append('asr_language', document.getElementById('asrLanguage').value);
         formData.append('onnx_provider', onnxProvider);
         formData.append('subtitle_sentence_split', subtitleSentenceSplit);
@@ -1345,6 +1382,11 @@ function setupLlmTab() {
         });
         updateLlmFileList();
     });
+    const timeout = document.getElementById('llm-timeout');
+    timeout.value = localStorage.getItem('gigaam_llm_timeout') || '180';
+    timeout.addEventListener('change', () => {
+        if (timeout.validity.valid) localStorage.setItem('gigaam_llm_timeout', timeout.value || '180');
+    });
     document.getElementById('llm-provider').addEventListener('change', updateLlmProviderFields);
     updateLlmProviderFields();
     document.getElementById('btn-llm-rescan').addEventListener('click', () => loadLlmTools(true));
@@ -1374,6 +1416,11 @@ async function processLlm() {
     }
 
     const formData = new FormData();
+    if (document.getElementById('llm-provider').value === 'API') {
+        const timeout = document.getElementById('llm-timeout');
+        if (!timeout.reportValidity()) return;
+        formData.append('timeout', String(Number(timeout.value || 180)));
+    }
     formData.append('provider', document.getElementById('llm-provider').value);
     formData.append('api_url', document.getElementById('llm-api-url').value);
     formData.append('api_key', document.getElementById('llm-api-key').value);

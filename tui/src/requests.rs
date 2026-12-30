@@ -119,5 +119,6 @@ mod tests {
         assert_eq!(payload["claude_path"], "/opt/homebrew/bin/claude");
         assert_eq!(payload["codex_path"], "codex");
         assert_eq!(payload["temperature"], 0.2);
+        assert_eq!(payload["timeout"], 180);
     }
 }

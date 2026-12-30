@@ -22,7 +22,7 @@ pub(crate) const MODEL_OPTIONS: &[(&str, &str)] = &[
     ("multilingual_v2_rnnt", "Multilingual v2 RNNT (776M)"),
     ("multilingual_ctc", "Multilingual CTC (220M)"),
     ("multilingual_large_ctc", "Multilingual Large CTC (600M)"),
-    ("tinyasr-en-ru-uk", "TinyASR (RU / EN / UK, CPU)"),
+    ("tinyasr-en-ru-uk", "TinyASR (75 languages, CPU)"),
 ];
 
 pub(crate) const ONNX_PROVIDERS: [&str; 6] =
@@ -107,6 +107,12 @@ pub(crate) fn model_ids() -> Vec<&'static str> {
 
 pub(crate) fn llm_mode_ids() -> Vec<&'static str> {
     LLM_MODES.iter().map(|(id, _)| *id).collect()
+}
+
+include!("tiny_languages.rs");
+
+pub(crate) fn is_asr_language(code: &str) -> bool {
+    code == "auto" || TINY_LANGUAGES.iter().any(|entry| entry.0 == code)
 }
 
 #[cfg(test)]

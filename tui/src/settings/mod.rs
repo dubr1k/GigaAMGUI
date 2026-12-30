@@ -50,11 +50,15 @@ pub(crate) fn apply_settings(app: &mut App, settings: TuiSettings, lang_override
     app.llm_provider = settings.llm_provider;
     app.llm_api_url = settings.llm_api_url;
     app.llm_api_key = settings.llm_api_key;
-    if ["auto", "ru", "en", "uk"].contains(&settings.asr_language.as_str()) {
+    if crate::options::is_asr_language(&settings.asr_language) {
         app.asr_language = settings.asr_language;
     }
     app.llm_model = settings.llm_model;
     app.llm_temperature = settings.llm_temperature;
+    app.llm_timeout = match settings.llm_timeout {
+        1..=2_147_483_647 => settings.llm_timeout,
+        _ => 180,
+    };
     app.llm_internal_providers = settings.llm_internal_providers;
     app.llm_extra_args = settings.llm_extra_args;
     app.llm_tool_paths = settings.llm_tool_paths;
@@ -109,6 +113,7 @@ impl From<&App> for TuiSettings {
             llm_api_key: app.llm_api_key.clone(),
             llm_model: app.llm_model.clone(),
             llm_temperature: app.llm_temperature,
+            llm_timeout: app.llm_timeout,
             llm_internal_providers: app.llm_internal_providers.clone(),
             llm_extra_args: app.llm_extra_args.clone(),
             llm_tool_paths: app.llm_tool_paths.clone(),

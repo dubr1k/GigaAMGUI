@@ -105,12 +105,13 @@
                     <option value="multilingual_large_ctc">Multilingual Large CTC (600M)</option>
                     <option value="v4_rnnt">GigaAM v4 RNNT (238M)</option>
                     <option value="multilingual_v2_rnnt">GigaAM Multilingual v2 RNNT (776M)</option>
-                    <option value="tinyasr-en-ru-uk">TinyASR (RU / EN / UK, CPU)</option>
+                    <option value="tinyasr-en-ru-uk">TinyASR (75 languages, CPU)</option>
                 </select>
             </div>
-            <div class="row mt-8">
+            <div class="row mt-8 hidden" id="asrLanguageRow">
                 <label for="asrLanguage" class="label" data-i18n="asrLanguage">Язык речи (TinyASR)</label>
-                <select id="asrLanguage" class="input input-small" disabled>
+                <input type="search" id="asrLanguageSearch" class="input" data-i18n-placeholder="languageSearch" placeholder="Название или код языка" disabled>
+                <select id="asrLanguage" class="input" disabled>
                     <option value="auto">Auto</option><option value="ru">Русский</option><option value="en">English</option><option value="uk">Українська</option>
                 </select>
             </div>
@@ -253,6 +254,11 @@
                 <input id="llm-temperature" class="input input-small" value="0.2">
             </div>
             <div id="llm-provider-api" class="mt-8">
+                <div class="row mt-8">
+                    <label class="label" for="llm-timeout" data-i18n="llmTimeout">Таймаут API, с</label>
+                    <input id="llm-timeout" type="number" class="input input-small" min="1" max="2147483647" step="1" value="180" placeholder="180">
+                    <span data-i18n="llmTimeoutHint">При стриминге это пауза между порциями ответа.</span>
+                </div>
                 <div class="row mt-8"><input id="llm-api-url" class="input" placeholder="https://api.openai.com/v1"></div>
                 <div class="row mt-8"><input id="llm-api-key" class="input" placeholder="API key"></div>
             </div>
@@ -342,7 +348,7 @@
         <section class="card">
             <h2 class="card-title" data-i18n="modelLicenses">Модели и лицензии</h2>
             <p data-i18n="gigaamLicense">SaluteDevices / GigaAM — MIT (код модели)</p>
-            <p>TinyASR — GPL-3.0-or-later</p>
+            <p>TinyASR — Apache-2.0</p>
             <p data-i18n="tinyLidLicense">TinyLID — GPL-3.0 (определение языка)</p>
             <p class="label-muted" data-i18n="tinyAuthors">Авторы TinyASR и TinyLID: dkaraush и соавторы.</p>
             <p data-i18n="buildLicense">Исходный код GigaAM GUI — MIT. Сборки с TinyASR или TinyLID — GPLv3.</p>
@@ -457,6 +463,6 @@
 <script type="module" src="/static/maintenance.js?v=20261227"></script>
 <script src="/static/timeline.js?v=4.0.0"></script>
 <script src="/static/player.js?v=4.0.0"></script>
-<script defer src="/static/app.js?v=20261227"></script>
+<script defer src="/static/app.js?v=20261230"></script>
 </body>
 </html>

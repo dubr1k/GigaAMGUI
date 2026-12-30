@@ -74,7 +74,7 @@ if [[ "${GIGAAM_INSTALL_STAGE:-}" == "print-model" ]]; then echo "$MODEL"; exit 
 if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
   echo "Choose the model to download on first transcription:"
   WRITE_MODEL=true
-  select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)" "TinyASR (RU / EN / UK, CPU)" "Multilingual v2 RNNT (776M)"; do
+  select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)" "TinyASR (75 languages, CPU)" "Multilingual v2 RNNT (776M)"; do
     case "$REPLY" in
       1) MODEL="v3_e2e_rnnt"; break ;;
       2) MODEL="v4_rnnt"; break ;;

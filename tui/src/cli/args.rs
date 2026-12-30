@@ -109,7 +109,7 @@ transcribe options (defaults come from the saved settings):
   --speakers N|auto            fixed speaker count or automatic detection
   --diarization-backend NAME   pyannote-community|pyannote-3.1|onnx|sortformer (pyannote is a legacy alias)
   --backend NAME               auto|pytorch|mlx|onnx (mlx: macOS only)
-  --language CODE              TinyASR: auto|ru|en|uk
+  --language CODE              TinyASR: auto (ru/en/uk) or code, e.g. de, fr, ja
   --model ID                   v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk
   --audio-mode MODE            auto|off|light|denoise
   --json                       one JSON worker event per line on stdout; the worker's stderr is
@@ -135,7 +135,7 @@ SaluteDevices / GigaAM model code is provided under its separate MIT notice (lic
 GigaAM model weights and other model assets are NOT covered by that MIT license
 and retain their own licenses and terms.
 
-TinyASR — by dkaraush and contributors, GPL-3.0-or-later
+TinyASR — by dkaraush and contributors, Apache-2.0
   https://github.com/dkaraush/tinyasr
 TinyLID — by dkaraush and contributors, GPL-3.0
   https://github.com/dkaraush/tinylid
@@ -363,10 +363,10 @@ pub(super) fn parse_headless_args(argv: &[String]) -> Result<HeadlessCommand, St
                     alternatives(selectable_backends())
                 ))
             }
-            "--language" if ["auto", "ru", "en", "uk"].contains(&value.as_str()) => {
+            "--language" if crate::options::is_asr_language(&value) => {
                 args.asr_language = Some(value);
             }
-            "--language" => return Err("--language must be auto, ru, en or uk".into()),
+            "--language" => return Err("unsupported TinyASR language code".into()),
             "--model" if is_model(&value) => args.model = Some(value),
             "--model" => {
                 return Err(format!(

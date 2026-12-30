@@ -76,12 +76,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok_or("expected model directory and fixture directory")?;
     let cancelled = AtomicBool::new(false);
     let model_dir = Path::new(&model_dir);
-    tauri::async_runtime::block_on(asr_tinyasr_assets::ensure(model_dir, &cancelled, |progress| {
+    tauri::async_runtime::block_on(asr_tinyasr_assets::ensure(model_dir, Language::Auto, &cancelled, |progress| {
         if let asr::ModelProgress::Download { bytes_done, bytes_total } = progress {
             println!("Downloading pinned TinyASR/TinyLID assets: {bytes_done}/{bytes_total}");
         }
     }))?;
-    let model = TinyAsr::load(model_dir, &cancelled)?;
+    let model = TinyAsr::load(model_dir, Language::Auto, &cancelled)?;
     let fixture_dir = Path::new(&fixture_dir);
     let cases: [(&str, Language, &[&str]); 8] = [
         ("ru", Language::Ru, &["ru"]),

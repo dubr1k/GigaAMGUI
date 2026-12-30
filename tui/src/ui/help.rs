@@ -328,7 +328,7 @@ mod tests {
             terminal.draw(|f| draw_all(f, &mut app)).unwrap();
             let text = terminal.backend().to_string();
             assert!(text.contains(needle), "{needle}\n{text}");
-            assert!(text.contains("GPL-3.0-or-later"), "{text}");
+            assert!(text.contains("Apache-2.0"), "{text}");
             assert!(text.contains("TinyASR-distributio"), "{text}");
             assert!(text.contains("tree/main/licenses"), "{text}");
             assert!(text.contains("MIT"), "{text}");

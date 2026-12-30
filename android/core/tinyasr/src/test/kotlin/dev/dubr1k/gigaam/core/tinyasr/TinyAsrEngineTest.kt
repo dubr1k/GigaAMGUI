@@ -32,7 +32,7 @@ class TinyAsrEngineTest {
 
         assertTrue("библиотека должна загрузиться", TinyAsrNative.available)
         // Версия 8 в заголовке C-API (9 — в крейте desktop, проверяем не ниже).
-        assertTrue("версия библиотеки не меньше 8", TinyAsrNative.version() >= 8)
+        assertEquals(10, TinyAsrNative.version())
         println("TinyASR версия: ${TinyAsrNative.version()}")
     }
 

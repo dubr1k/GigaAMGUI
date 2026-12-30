@@ -240,14 +240,14 @@ object ModelCatalog {
     /**
      * TinyASR: компактная модель en/ru/uk на собственном Rust-рантайме.
      *
-     * Распространяется под GPLv3 — сборка с ней целиком становится GPLv3.
+     * Движок API 10 и встроенный TinyLID распространяются под Apache-2.0.
      * Работает по звуку, а не по признакам, поэтому идёт мимо общего
      * пайплайна.
      */
     val tinyAsr = AsrModelSpec(
         key = "tinyasr",
         title = "TinyASR",
-        note = "RU/EN/UK, GPLv3",
+        note = "75 языков · INT4",
         kind = AsrModelKind.TINY_ASR,
         primary = tinyAsrWeights,
         extra = tinyAsrVad,

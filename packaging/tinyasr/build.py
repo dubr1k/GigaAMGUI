@@ -12,7 +12,7 @@ import tarfile
 from pathlib import Path
 
 REVISIONS = {
-    "tinyasr": "8ca4715e57fce38e7e48a3fc2558776dd29b1d53",
+    "tinyasr": "c2e03f26442ab2e4b9e14c3919a85eede2f86d84",
     "tinylid": "3aa39d3ffd3fd25c15be35de1fbc8c2646fef238",
 }
 ROOT = Path(__file__).resolve().parents[2]

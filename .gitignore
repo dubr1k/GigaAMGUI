@@ -110,6 +110,7 @@ docs/*
 !docs/RELEASE_NOTES_3.3.3.md
 !docs/RELEASE_NOTES_4.0.0.md
 !docs/RELEASE_NOTES_4.0.1.md
+!docs/RELEASE_NOTES_4.0.2.md
 !docs/UPDATES.md
 
 # Rust build artifacts
@@ -154,6 +155,7 @@ checkpoints/
 !licenses/pyannote-community-NOTICES.txt
 !licenses/GigaAM-MIT.txt
 !licenses/TinyASR-GPL-3.0.txt
+!licenses/TinyASR-Apache-2.0.txt
 !licenses/Silero-VAD-MIT.txt
 !licenses/Whisper-MIT.txt
 !requirements.txt

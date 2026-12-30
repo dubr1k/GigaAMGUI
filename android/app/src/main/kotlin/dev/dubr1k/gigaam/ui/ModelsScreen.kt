@@ -301,7 +301,7 @@ fun ModelsScreen(
     }
 }
 
-/** Язык TinyASR: авто по умолчанию, три языка модели — вручную. */
+/** Язык TinyASR: быстрый выбор базовых языков и поиск по всему каталогу. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) -> Unit) {
@@ -330,7 +330,7 @@ private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) 
                     .testTag(TINY_LANGUAGE_TAG),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                TinyAsrLanguage.entries.forEach { option ->
+                TinyAsrLanguage.entries.take(4).forEach { option ->
                     FilterChip(
                         selected = option == language,
                         onClick = { onChange(option) },
@@ -338,6 +338,10 @@ private fun LanguageCard(language: TinyAsrLanguage, onChange: (TinyAsrLanguage) 
                     )
                 }
             }
+            val choices = languageChoices()
+            val title = stringResource(R.string.models_tiny_language)
+            ChoiceButton(if (language.ordinal < 4) stringResource(R.string.tiny_all_languages) else choices[language.ordinal],
+                title, choices, language.ordinal) { onChange(TinyAsrLanguage.entries[it]) }
         }
     }
 }
@@ -442,7 +446,14 @@ private fun HomeChoice(titleId: Int, choices: List<String>, index: Int, onChoice
 @Composable
 private fun languageChoices(): List<String> {
     val auto = stringResource(R.string.speakers_auto)
-    return TinyAsrLanguage.entries.map { if (it == TinyAsrLanguage.AUTO) auto else it.title }
+    val english = LocalContext.current.resources.configuration.locales[0].language == "en"
+    return TinyAsrLanguage.entries.map {
+        when {
+            it == TinyAsrLanguage.AUTO -> auto
+            it.ordinal < 4 -> it.title
+            else -> (if (english) it.english else it.title) + " · " + it.code
+        }
+    }
 }
 
 @Composable
@@ -557,19 +568,56 @@ private fun ChoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            LazyColumn(Modifier.selectableGroup().testTag("choice-list")) {
-                items(choices.size) { index ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).selectable(
-                            selected = index == current,
-                            role = androidx.compose.ui.semantics.Role.RadioButton,
-                            onClick = { onChange(index) },
-                        ).padding(horizontal = 8.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected = index == current, onClick = null)
-                        Text(choices[index])
+            val languages = choices.size == TinyAsrLanguage.entries.size
+            val search = androidx.compose.foundation.text.input.rememberTextFieldState()
+            val query = search.text.toString()
+            val matches = choices.indices.filter { index ->
+                if (!languages || query.isBlank()) true else {
+                    val lang = TinyAsrLanguage.entries[index]
+                    listOf(lang.russian, lang.native, lang.english, lang.code ?: "auto", lang.decoder.orEmpty())
+                        .any { it.contains(query.trim(), ignoreCase = true) }
+                }
+            }.sortedBy { index ->
+                when {
+                    !languages -> index
+                    TinyAsrLanguage.entries[index].code.equals(query.trim(), true) -> -1
+                    index == 0 -> 0
+                    index == current -> 1
+                    else -> 2
+                }
+            }
+            Column(if (languages) Modifier.fillMaxWidth().heightIn(min = 340.dp, max = 420.dp) else Modifier) {
+                if (languages) {
+                    androidx.compose.material3.OutlinedTextField(
+                        state = search, lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
+                        label = { Text(stringResource(R.string.tiny_language_search)) },
+                        modifier = Modifier.fillMaxWidth().testTag("language-search"),
+                    )
+                    Text(stringResource(R.string.models_tiny_language_hint), style = MaterialTheme.typography.bodySmall)
+                    if (matches.isEmpty()) Text(stringResource(R.string.tiny_empty))
+                }
+                val listModifier = if (languages) Modifier.weight(1f).fillMaxWidth() else Modifier
+                LazyColumn(listModifier.selectableGroup().testTag("choice-list")) {
+                    items(matches.size, key = { matches[it] }) { position ->
+                        val index = matches[position]
+                        Row(
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).selectable(
+                                selected = index == current,
+                                role = androidx.compose.ui.semantics.Role.RadioButton,
+                                onClick = { onChange(index) },
+                            ).padding(horizontal = 8.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            RadioButton(selected = index == current, onClick = null)
+                            Column {
+                                Text(choices[index])
+                                if (languages && index > 3) {
+                                    val lang = TinyAsrLanguage.entries[index]
+                                    Text("${lang.native} · ${lang.mb} MB", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                     }
                 }
             }

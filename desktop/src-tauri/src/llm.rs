@@ -66,6 +66,8 @@ struct LlmSettings {
     model: String,
     #[serde(default = "default_temperature")]
     temperature: f64,
+    #[serde(default = "default_timeout")]
+    timeout: u32,
     #[serde(default)]
     cli_path: String,
     #[serde(default)]
@@ -78,6 +80,7 @@ struct LlmSettings {
 
 fn default_provider() -> String { "API".into() }
 fn default_api_format() -> String { "auto".into() }
+fn default_timeout() -> u32 { 180 }
 fn default_temperature() -> f64 { 0.2 }
 
 impl Drop for LlmSettings {
@@ -242,6 +245,9 @@ async fn run_http(settings: &LlmSettings, text: &str, prompt: &str) -> Result<St
     if !settings.temperature.is_finite() || !(0.0..=2.0).contains(&settings.temperature) {
         return Err("Temperature должна быть в диапазоне от 0 до 2".into());
     }
+    if !(1..=2_147_483_647).contains(&settings.timeout) {
+        return Err("Укажите таймаут API в целых секундах от 1 до 2147483647".into());
+    }
     let api_key = settings.api_key.trim();
     if api_key.is_empty() && !local {
         return Err("Укажите API Key".into());
@@ -267,7 +273,7 @@ async fn run_http(settings: &LlmSettings, text: &str, prompt: &str) -> Result<St
     };
     let client = reqwest::Client::builder()
         .redirect(Policy::none())
-        .timeout(REQUEST_TIMEOUT)
+        .timeout(Duration::from_secs(settings.timeout.into()))
         .build()
         .map_err(|_| "Не удалось создать HTTP-клиент".to_string())?;
     let mut request = client.post(url).json(&payload);

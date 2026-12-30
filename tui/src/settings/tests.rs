@@ -105,7 +105,7 @@ fn settings_come_from_the_main_app_when_it_is_installed() {
     fs::write(
         directory.join("user_settings.json"),
         r#"{"asr_backend":"mlx","asr_model":"multilingual_ctc","output_formats":{"txt":true,"srt":true,"md":false},
-            "enable_diarization":true,"num_speakers":3,"llm_provider":"oh-my-pi","llm_temperature":"0.7",
+            "enable_diarization":true,"num_speakers":3,"llm_provider":"oh-my-pi","llm_temperature":"0.7","llm_timeout":600,
             "llm_omp_provider":"anthropic","llm_omp_args":"--thinking low","llm_claude_path":"claude",
             "llm_opencode_path":"/opt/homebrew/bin/opencode","llm_allow_tools":true,
             "subtitle_max_line_count":3,"window_geometry":"keep-me"}"#,
@@ -135,6 +135,7 @@ fn settings_come_from_the_main_app_when_it_is_installed() {
     assert_eq!(settings.num_speakers, Some(3));
     assert_eq!(settings.llm_provider, "oh-my-pi");
     assert_eq!(settings.llm_temperature, 0.7);
+    assert_eq!(settings.llm_timeout, 600);
     assert_eq!(settings.llm_internal_providers["omp"], "anthropic");
     assert_eq!(settings.llm_extra_args["omp"], "--thinking low");
     assert!(
@@ -165,6 +166,7 @@ fn saving_writes_shared_keys_back_to_the_main_app_and_keeps_its_other_keys() {
         formats: vec!["txt".into(), "vtt".into()],
         num_speakers: Some(2),
         llm_temperature: 0.3,
+        llm_timeout: 900,
         llm_api_key: "sk-new".into(),
         ..TuiSettings::default()
     };
@@ -181,6 +183,7 @@ fn saving_writes_shared_keys_back_to_the_main_app_and_keeps_its_other_keys() {
     assert_eq!(main["output_formats"]["srt"], false);
     assert_eq!(main["num_speakers"], 2);
     assert_eq!(main["llm_temperature"], "0.3");
+    assert_eq!(main["llm_timeout"], 900);
     assert!(
         main.get("pet_enabled").is_none(),
         "TUI-only keys stay out of the main app file"

@@ -69,7 +69,10 @@
     <string name="action_stop_record">Stop and transcribe</string>
     <string name="recording_permission_denied">Recording needs microphone access</string>
     <string name="models_tiny_language">TinyASR language</string>
-    <string name="models_tiny_language_hint">Default language. You can change it before each run. Auto takes longer.</string>
+    <string name="models_tiny_language_hint">Auto detects RU, EN or UK. Other packs download on first use.</string>
+    <string name="tiny_all_languages">All languages · 75</string>
+    <string name="tiny_language_search">Language name or code</string>
+    <string name="tiny_empty">No matches</string>
     <string name="action_models">Models</string>
     <string name="action_back_to_files">To files</string>
     <string name="version_label">Version %1$s</string>
@@ -99,8 +102,8 @@
     <string name="credits_project_label">GigaAM GUI source code — MIT</string>
     <string name="credits_build_label">Distribution terms for builds with TinyASR/TinyLID — GPLv3</string>
     <string name="credits_licenses_label">Component license texts</string>
-    <string name="credits_tinyasr_label">TinyASR — dkaraush and contributors, GPL-3.0-or-later</string>
-    <string name="credits_tinylid_label">TinyLID — dkaraush and contributors, GPL-3.0</string>
+    <string name="credits_tinyasr_label">TinyASR — dkaraush and contributors, Apache-2.0</string>
+    <string name="credits_tinylid_label">TinyLID — dkaraush and contributors, Apache-2.0</string>
     <string name="credits_gigaam_label">GigaAM — SaluteDevices: model code under MIT</string>
     <string name="credits_gigaam_body">The MIT license covers the model code. Separate terms apply to model weights and third-party components.</string>
 

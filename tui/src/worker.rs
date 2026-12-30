@@ -46,6 +46,7 @@ pub(crate) fn llm_settings_from(settings: &TuiSettings, tools: &[LlmTool]) -> Va
         "api_key": settings.llm_api_key,
         "model": if settings.llm_provider == "Codex" { String::new() } else { settings.llm_model.clone() },
         "temperature": settings.llm_temperature,
+        "timeout": settings.llm_timeout,
     });
     for provider in cli_providers() {
         let path = tools
@@ -180,7 +181,7 @@ mod tests {
         let payload = llm_settings_from(&TuiSettings::default(), &[]);
         let keys: Vec<&String> = payload.as_object().unwrap().keys().collect();
         assert_eq!(
-            keys[5..11],
+            keys[6..12],
             [
                 "claude_path",
                 "codex_path",

@@ -6,7 +6,7 @@
 1. `overrides` — явные значения вызывающего кода (ключи выходного словаря:
    `provider`, `model`, `api_key`, …);
 2. переменные окружения `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_URL`,
-   `LLM_API_KEY`, `LLM_TEMPERATURE`;
+   `LLM_API_KEY`, `LLM_TEMPERATURE`, `LLM_TIMEOUT`;
 3. `<config_dir>/user_settings.json` десктопного приложения — плоские ключи
    `llm_provider`, `llm_api_url`, `llm_model`, `llm_temperature` (строка или
    число), `llm_timeout`, `llm_allow_tools`, `llm_<prefix>_path` (голое имя
@@ -15,7 +15,7 @@
    а не в JSON); действует, когда переменной окружения нет;
 5. `<config_dir>/tui_settings.json` — поля `TuiSettings` из `tui/src/settings.rs`:
    `llm_provider`, `llm_api_url`, `llm_model`, `llm_temperature`,
-   `llm_allow_tools` и словари по префиксам `llm_tool_paths`,
+   `llm_timeout`, `llm_allow_tools` и словари по префиксам `llm_tool_paths`,
    `llm_internal_providers`, `llm_extra_args`;
 6. значения по умолчанию: `provider="API"`, `api_url=src.config.LLM_API_URL`,
    `temperature=0.2`, пути CLI — из `cli_tools.scan()` либо имя бинаря.
@@ -104,6 +104,14 @@ def _defaults() -> dict:
     return out
 
 
+def _apply_timeout(out: dict, value) -> None:
+    if value is not None:
+        try:
+            out["timeout"] = parse_llm_timeout(value)
+        except ValueError:
+            pass
+
+
 def _apply_tui_settings(out: dict, data: dict) -> None:
     """tui_settings.json: поля TuiSettings как есть."""
     for key in ("provider", "api_url", "api_key", "model"):
@@ -113,6 +121,7 @@ def _apply_tui_settings(out: dict, data: dict) -> None:
     temperature = _temperature(data.get("llm_temperature"))
     if temperature is not None:
         out["temperature"] = temperature
+    _apply_timeout(out, data.get("llm_timeout"))
     if isinstance(data.get("llm_allow_tools"), bool):
         out["llm_allow_tools"] = data["llm_allow_tools"]
     for json_key, suffix in (("llm_tool_paths", "path"), ("llm_internal_providers", "provider"),
@@ -134,11 +143,7 @@ def _apply_user_settings(out: dict, data: dict, defaults: dict) -> None:
     temperature = _temperature(data.get("llm_temperature"))
     if temperature is not None:
         out["temperature"] = temperature
-    if "llm_timeout" in data:
-        try:
-            out["timeout"] = parse_llm_timeout(data["llm_timeout"])
-        except ValueError:
-            pass
+    _apply_timeout(out, data.get("llm_timeout"))
     if isinstance(data.get("llm_allow_tools"), bool):
         out["llm_allow_tools"] = data["llm_allow_tools"]
     for spec in cli_tools.PROVIDERS:
@@ -164,6 +169,7 @@ def _apply_env(out: dict, env: Mapping[str, str]) -> None:
         value = env.get(env_key)
         if value:
             out[out_key] = value
+    _apply_timeout(out, env.get("LLM_TIMEOUT"))
     temperature = _temperature(env.get("LLM_TEMPERATURE"))
     if temperature is not None:
         out["temperature"] = temperature

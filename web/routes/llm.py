@@ -18,6 +18,7 @@ from src.services import cli_tools, llm_service
 from src.services import llm_settings as llm_settings_service
 from src.services.llm_prompts import SUMMARY_PROMPT, TASKS_PROMPT
 from src.utils.atomic_json import load_json, save_json_atomic
+from src.utils.llm_client import DEFAULT_LLM_TIMEOUT, parse_llm_timeout
 from web import auth
 from web.state import state
 
@@ -42,7 +43,7 @@ def _server_llm_settings(client: dict) -> dict:
     if state.allow_client_llm_cli:
         return dict(client)
     server = llm_settings_service.resolve()
-    settings = {key: client[key] for key in ("provider", "api_url", "api_key", "model", "temperature")}
+    settings = {key: client[key] for key in ("provider", "api_url", "api_key", "model", "temperature", "timeout")}
     for spec in cli_tools.PROVIDERS:
         if spec.id == "api":
             continue
@@ -133,6 +134,7 @@ async def llm_process(
     api_key: str = Form(""),
     model: str = Form(""),
     temperature: str = Form("0.2"),
+    timeout: str = Form(""),
     claude_path: str = Form("claude"),
     claude_args: str = Form(""),
     codex_path: str = Form("codex"),
@@ -164,12 +166,18 @@ async def llm_process(
     except ValueError as e:
         raise HTTPException(status_code=400, detail="Temperature должно быть числом") from e
 
+    try:
+        timeout_value = parse_llm_timeout(timeout.strip() or DEFAULT_LLM_TIMEOUT) if provider.lower() == "api" else DEFAULT_LLM_TIMEOUT
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
     client_settings = {
         "provider": provider,
         "api_url": api_url.strip(),
         "api_key": api_key.strip(),
         "model": model.strip(),
         "temperature": temperature_value,
+        "timeout": timeout_value,
         "claude_path": claude_path.strip() or "claude",
         "claude_args": claude_args.strip(),
         "codex_path": codex_path.strip() or "codex",

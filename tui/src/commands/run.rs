@@ -188,6 +188,17 @@ pub(crate) fn run_command(app: &mut App) {
         "/llm-model" => {
             let _ = open_command_menu(app, "/settings-model");
         }
+        "/llm-timeout" => match argument.parse::<u32>() {
+            Ok(value @ 1..=2_147_483_647) => {
+                app.llm_timeout = value;
+                app.status = t(app.lang, "status.llm_timeout_saved").into();
+                save_app_settings(app);
+            }
+            _ => {
+                accepted = false;
+                app.status = t(app.lang, "status.timeout_range").into();
+            }
+        },
         "/llm-temperature" => match argument.parse::<f64>() {
             Ok(value) if (0.0..=2.0).contains(&value) => {
                 app.llm_temperature = value;

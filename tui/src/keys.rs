@@ -79,6 +79,25 @@ pub(crate) fn handle_key(app: &mut App, key: KeyEvent) -> Vec<Value> {
     if idle && !menu_open && app.input.mode != InputMode::Hidden && editor_key(app, key, ctrl) {
         return Vec::new();
     }
+    if idle && !ctrl && app.command_menu.as_deref() == Some("/asr-language") {
+        let changed = match key.code {
+            KeyCode::Char(c) if c != ' ' || !app.language_query.is_empty() => {
+                app.language_query.push(c);
+                true
+            }
+            KeyCode::Backspace => app.language_query.pop().is_some(),
+            _ => false,
+        };
+        if changed {
+            app.command_menu_index = 0;
+            app.status = format!(
+                "{} {}",
+                t(app.lang, "status.language_search"),
+                app.language_query
+            );
+            return Vec::new();
+        }
+    }
     let no_input = app.input.mode == InputMode::Hidden && !menu_open;
     let context = KeyContext {
         ctrl,

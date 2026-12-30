@@ -19,13 +19,13 @@ def test_tinyasr_model_is_selected_even_with_saved_onnx_backend():
 
 
 def test_language_candidates_are_explicit():
-    from src.core.asr.models import tinyasr_candidates, tinyasr_language
+    from src.core.asr.models import tinyasr_decoder_language, tinyasr_language
 
     assert tinyasr_language(None) == "auto"
-    assert tinyasr_candidates("auto") == b"en,ru,uk"
-    assert tinyasr_candidates("UK") == b"uk"
+    assert tinyasr_decoder_language("auto") == b"ru"
+    assert tinyasr_decoder_language("UK") == b"uk"
     with pytest.raises(ValueError, match="language"):
-        tinyasr_candidates("de")
+        tinyasr_decoder_language("xx")
 
 
 def test_window_uses_absolute_timestamps_and_keeps_language(monkeypatch):
@@ -119,7 +119,7 @@ def test_tinyasr_diagnostics_use_its_own_model_cache(monkeypatch, tmp_path):
     class Model:
         asset_root = tmp_path / "bundle"
 
-    monkeypatch.setattr(tinyasr_backend, "NativeTinyASR", lambda logger: Model())
+    monkeypatch.setattr(tinyasr_backend, "NativeTinyASR", lambda logger, language: Model())
     monkeypatch.setattr(tinyasr_backend, "TinyLanguageIdentifier", lambda logger: object())
     loader = ModelLoader(requested_backend="onnx", model_revision=MODEL)
     assert loader.load_model()
@@ -157,7 +157,7 @@ def test_rest_api_rejects_unsupported_tinyasr_language():
     from src.services.transcription_api import BackendError, TranscribeOptions, prepare_options
 
     with pytest.raises(BackendError) as error:
-        prepare_options(TranscribeOptions(model=MODEL, language="de"), None)
+        prepare_options(TranscribeOptions(model=MODEL, language="xx"), None)
     assert error.value.param == "language"
 
 
@@ -196,6 +196,9 @@ def test_native_file_keeps_model_alive_until_handle_is_released():
     class Lib:
         def tinyasr_file_new(self, *args):
             return 2
+
+        def tinyasr_file_push(self, handle, data, size):
+            assert handle == 2 and size == 16000
 
         def tinyasr_file_next(self, handle):
             return b'[{"text":"test","start":0,"end":0.5}]'
@@ -306,7 +309,7 @@ def test_uncertain_segment_is_not_relabelled_by_other_segments_in_auto_mode():
 
     class Model:
         def decode(self, audio, language, cancel_check):
-            if language == "auto":
+            if len(audio) == 10 * 16000:
                 yield "uk", [{"text": "Привіт", "start": 1.0, "end": 4.0}]
                 yield "en", [{"text": "Hello", "start": 5.0, "end": 8.0}]
             else:
@@ -430,7 +433,7 @@ def test_tinyasr_load_failure_does_not_switch_to_other_asr(monkeypatch):
     from src.core.asr import tinyasr_backend
     from src.core.model_loader import ModelLoader
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("missing pinned native library")
 
     monkeypatch.setattr(tinyasr_backend, "NativeTinyASR", fail)

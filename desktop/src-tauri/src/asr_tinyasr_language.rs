@@ -1,4 +1,6 @@
 //! Языки TinyASR и независимая проверка уверенности TinyLID.
+include!("tiny_languages.rs");
+
 pub(crate) const MODEL_ID: &str = "tinyasr-en-ru-uk";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8,6 +10,7 @@ pub(crate) enum Language {
     Ru,
     En,
     Uk,
+    Other(usize),
 }
 
 impl Language {
@@ -17,7 +20,10 @@ impl Language {
             "ru" => Ok(Self::Ru),
             "en" => Ok(Self::En),
             "uk" => Ok(Self::Uk),
-            value => Err(format!("Неподдерживаемый язык TinyASR: {value}")),
+            value => TINY_LANGUAGES.iter()
+                .position(|row| row.0 == value || row.1.eq_ignore_ascii_case(value))
+                .map(Self::Other)
+                .ok_or_else(|| format!("Неподдерживаемый язык TinyASR: {value}")),
         }
     }
 
@@ -27,12 +33,29 @@ impl Language {
             Self::Ru => &["ru"],
             Self::En => &["en"],
             Self::Uk => &["uk"],
+            Self::Other(_) => &[],
+        }
+    }
+
+    pub(crate) fn file(self) -> &'static str {
+        match self {
+            Self::Other(i) => TINY_LANGUAGES[i].2,
+            _ => "en-ru-uk.tzf",
+        }
+    }
+
+    pub(crate) fn decoder(self) -> &'static str {
+        match self {
+            Self::Other(i) => TINY_LANGUAGES[i].1,
+            Self::Auto => "ru",
+            _ => self.code(),
         }
     }
 
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Auto => "auto",
+            Self::Other(i) => TINY_LANGUAGES[i].0,
             _ => self.candidates()[0],
         }
     }
@@ -51,7 +74,7 @@ pub(crate) fn confident_language<T: AsRef<str>>(
         .enumerate()
         .max_by(|(_, a), (_, b)| a.total_cmp(b))?;
     let language = Language::parse(Some(languages[i].as_ref())).ok()?;
-    (score >= 0.65 && language != Language::Auto).then_some(language)
+    (score >= 0.65 && matches!(language, Language::Ru | Language::Uk | Language::En)).then_some(language)
 }
 
 /// Полное окно можно исправить только если уверенный TinyLID и нативный
@@ -78,7 +101,9 @@ mod tests {
         assert_eq!(Language::parse(Some("uk")).unwrap().candidates(), &["uk"]);
         assert_eq!(Language::parse(Some("en")).unwrap().candidates(), &["en"]);
         assert_eq!(Language::Auto.candidates(), &["en", "ru", "uk"]);
-        assert!(Language::parse(Some("de")).is_err());
+        assert_eq!(Language::parse(Some("de")).unwrap().file(), "fr-de.tzf");
+        assert_eq!(Language::parse(Some("nb")).unwrap().decoder(), "no-Bokmål");
+        assert!(Language::parse(Some("xx")).is_err());
     }
 
     #[test]

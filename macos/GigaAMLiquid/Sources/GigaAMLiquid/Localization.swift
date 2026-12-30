@@ -31,6 +31,8 @@ enum L10n {
     ]
 
     private static let english: [String: String] = [
+        "Название или код языка": "Language name or code",
+        "Авто определяет RU, EN или UK. Другие пакеты скачиваются при первом запуске.": "Auto detects RU, EN or UK. Other packs download on first use.",
         "Загрузка моделей": "Model Downloads",
         "Загрузка моделей…": "Download Models…",
         "В офлайн-комплекте": "Included in offline package",
@@ -309,6 +311,9 @@ enum L10n {
         "Выберите файл с транскриптом или вставьте текст.": "Choose a transcript file or paste text.",
         "Выберите шаблон или введите пользовательский промпт.": "Pick a template or enter a custom prompt.",
         "LLM не настроена": "LLM is not configured",
+        "Таймаут API, с": "API timeout, s",
+        "При стриминге это пауза между порциями ответа.": "For streaming, this is the wait between chunks.",
+        "Укажите таймаут API в целых секундах от 1 до 2147483647": "Set the API timeout in whole seconds from 1 to 2147483647",
         "Temperature должно быть числом в диапазоне 0..2": "Temperature must be a number between 0 and 2",
         "Укажите API URL в Настройки → LLM": "Set the API URL in Settings → LLM",
         "Укажите API Key в Настройки → LLM": "Set the API key in Settings → LLM",

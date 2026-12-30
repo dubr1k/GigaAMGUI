@@ -83,9 +83,9 @@ pub(crate) struct TinyAsr {
 }
 
 impl TinyAsr {
-    pub(crate) fn load(path: &Path, cancelled: &AtomicBool) -> Result<Self, String> {
-        let [asr, vad, lid] = asr_tinyasr_assets::load_bytes(path, cancelled)?;
-        if tinyasr::version() != 9 {
+    pub(crate) fn load(path: &Path, language: Language, cancelled: &AtomicBool) -> Result<Self, String> {
+        let [asr, vad, lid] = asr_tinyasr_assets::load_bytes(path, language, cancelled)?;
+        if tinyasr::version() != 10 {
             return Err("Несовместимая версия TinyASR".into());
         }
         let mut asr = Models::load(tinyasr::Files {
@@ -95,7 +95,7 @@ impl TinyAsr {
         .map_err(|e| format!("Не удалось загрузить TinyASR: {e}"))?;
         let mut languages = asr.langs();
         languages.sort_unstable();
-        if languages != ["en", "ru", "uk"] {
+        if (language == Language::Auto && languages != ["en", "ru", "uk"]) || !languages.contains(&language.decoder()) {
             return Err("TinyASR: неверный набор языков".into());
         }
         asr.set_threads(
@@ -138,13 +138,18 @@ impl TinyAsr {
         if pcm.is_empty() {
             return Ok(Vec::new());
         }
-        let mut decoder =
-            Transcription::new(&self.asr, pcm, language.candidates(), tinyasr::DEFAULT_BEAM);
+        let selected = match language {
+            Language::Auto => self.identify(pcm).unwrap_or(Language::Ru),
+            manual => manual,
+        };
+        let mut decoder = Transcription::new(&self.asr, selected.decoder(), tinyasr::DEFAULT_BEAM)?;
+        // pcm уже ограничен окном с контекстом.
+        decoder.push(pcm);
+        decoder.finish();
         let mut result = Vec::new();
         loop {
             check_cancelled(cancelled)?;
             let Some(words) = decoder.next() else { break };
-            let selected = Language::parse(Some(decoder.lang()))?;
             let words = keep_words(words, offset, left, right)?;
             if !words.is_empty() {
                 result.push(Piece {
@@ -173,6 +178,7 @@ impl TinyAsr {
         offset: f64,
         piece: Piece,
         language: Option<Language>,
+        previous_end: f64,
         cancelled: &AtomicBool,
     ) -> Result<Vec<Piece>, String> {
         let Some(language) = language.filter(|l| *l != piece.language) else {
@@ -184,7 +190,9 @@ impl TinyAsr {
             &pcm[start..end],
             language,
             offset + seconds(start as u64),
-            left,
+            // В другом алфавите первый токен может начаться раньше. Ограничиваем
+            // запас предыдущей репликой и границей обрабатываемого окна.
+            (left - 0.5).max(previous_end),
             right,
             cancelled,
         )?;
@@ -229,7 +237,8 @@ impl TinyAsr {
         let mut result = Vec::new();
         for (piece, estimate) in decoded.into_iter().zip(estimates) {
             check_cancelled(cancelled)?;
-            result.extend(self.correct_piece(pcm, offset, piece, estimate, cancelled)?);
+            let previous_end = result.last().map_or(left, |p: &Piece| p.bounds().1);
+            result.extend(self.correct_piece(pcm, offset, piece, estimate, previous_end, cancelled)?);
         }
         Ok(result)
     }
@@ -268,10 +277,10 @@ impl TinyAsr {
     pub(crate) fn stream(&self, language: Language) -> TinyStream<'_> {
         let session = Session::new(
             &self.asr,
-            language.candidates(),
+            language.decoder(),
             tinyasr::Options::default(),
-        );
-        let current = Language::parse(Some(session.lang())).expect("model languages are validated");
+        ).expect("model languages are validated");
+        let current = if language == Language::Auto { Language::Ru } else { language };
         TinyStream {
             backend: self,
             language,
@@ -280,6 +289,7 @@ impl TinyAsr {
             recent: Vec::new(),
             offset: 0,
             session_start: 0,
+            previous_end: 0.0,
             has_text: false,
         }
     }
@@ -402,6 +412,7 @@ pub(crate) struct TinyStream<'a> {
     recent: Vec<f32>,
     offset: u64,
     session_start: u64,
+    previous_end: f64,
     has_text: bool,
 }
 
@@ -439,10 +450,9 @@ impl TinyStream<'_> {
             .ok_or("Слишком длинная запись Live")?;
         self.session = Session::new(
             &self.backend.asr,
-            self.language.candidates(),
+            self.current.decoder(),
             tinyasr::Options::default(),
-        );
-        self.current = Language::parse(Some(self.session.lang()))?;
+        )?;
         self.session_start = next_start;
         self.offset = next_start;
         self.recent.clear();
@@ -461,7 +471,6 @@ impl TinyStream<'_> {
         for event in events {
             check_cancelled(cancelled)?;
             match event {
-                Event::Language(code) => self.current = Language::parse(Some(&code))?,
                 Event::Partial { open, tail } => {
                     update.partial = Some(
                         open.into_iter()
@@ -492,8 +501,10 @@ impl TinyStream<'_> {
                         offset,
                         piece,
                         estimate,
+                        self.previous_end.max(start),
                         cancelled,
                     )? {
+                        self.previous_end = piece.bounds().1;
                         update.languages.push(piece.metadata());
                         for word in piece.words {
                             if self.has_text {

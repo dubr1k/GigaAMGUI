@@ -363,6 +363,7 @@
                 <label class="field"><span>Провайдер</span><select id="llm-provider"><option value="API">API</option><option>Claude Code</option><option>Codex</option><option>OpenCode</option><option>Pi</option><option>oh-my-pi</option><option>Other</option></select></label>
                 <label class="field"><span>Модель</span><input id="llm-model" placeholder="По умолчанию провайдера" /></label>
                 <label class="field"><span>API URL</span><input id="llm-url" type="url" placeholder="https://api.openai.com/v1" /></label>
+                <label class="field"><span>Таймаут API, с</span><input id="llm-timeout" type="number" min="1" max="2147483647" step="1" placeholder="180" /></label>
                 <label class="field"><span>API-ключ (не сохраняется)</span><input id="llm-key" type="password" autocomplete="off" /></label>
                 <label class="field"><span>Путь к CLI</span><input id="llm-cli-path" placeholder="Автопоиск" /></label>
                 <label class="field"><span>Аргументы CLI (JSON-массив)</span><input id="llm-cli-args" placeholder='["--profile", "work"]' /></label>
@@ -444,7 +445,7 @@ print(result.text)</code></pre><button class="button" id="copy-api-code" type="b
                   <article class="card maintenance-card" data-settings-panel="general models" id="model-licenses">
                     <h2><span lang="ru">Модели и лицензии</span><span lang="en">Models and licenses</span></h2>
                     <p>SaluteDevices / GigaAM — MIT <span lang="ru">(код модели)</span><span lang="en">(model code)</span></p>
-                    <p>TinyASR — GPL-3.0-or-later</p>
+                    <p>TinyASR — Apache-2.0</p>
                     <p>TinyLID — GPL-3.0 <span lang="ru">(определение языка)</span><span lang="en">(language identification)</span></p>
                     <p class="muted" lang="ru">Авторы TinyASR и TinyLID: dkaraush и соавторы.</p>
                     <p class="muted" lang="en">TinyASR and TinyLID by dkaraush and contributors.</p>

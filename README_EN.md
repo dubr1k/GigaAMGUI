@@ -13,7 +13,7 @@
 
 [🇷🇺 Русская версия](README.md) · **🇺🇸 English**
 
-**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.1](docs/RELEASE_NOTES_4.0.1.md#english)
+**[Download the latest version](https://github.com/dubr1k/GigaAMGUI/releases/latest)** · [Choose a build](#ready-builds) · [What's new in 4.0.2](docs/RELEASE_NOTES_4.0.2.md#english)
 
 GigaAMGUI turns a recording of an interview, meeting or lecture into text. Open
 an audio or video file, enable speaker separation and get a transcript with
@@ -130,15 +130,15 @@ Dark mode: [LLM](assets/screenshots/liquid-llm-dark.png) · [LLM settings](asset
 
 ## Android
 
-[GigaAM GUI](android/README.md) **4.0.1** recognizes speech right on the device.
+[GigaAM GUI](android/README.md) **4.0.2** recognizes speech right on the device.
 The app (`dev.dubr1k.gigaam`) requires Android 9 or newer.
-For most phones use `GigaAM-4.0.1-arm64-v8a.apk`; the separate `armeabi-v7a`,
+For most phones use `GigaAM-4.0.2-arm64-v8a.apk`; the separate `armeabi-v7a`,
 `x86_64`, `x86` and universal APKs are listed in
 [how to choose an APK and keep your data](android/RELEASE.md).
 
 - Recognition runs locally with one of six models: GigaAM v3 CTC, GigaAM v3 E2E
   RNN-T, GigaAM Multilingual CTC (21 languages), GigaAM v4 RNN-T, GigaAM
-  Multilingual v2 RNN-T and TinyASR (RU/EN/UK, about 40 MB).
+  Multilingual v2 RNN-T and TinyASR (75 languages, on-demand downloads).
 - The recorder transcribes as it records; saved files can be transcribed with
   speaker separation. Results go to the on-device journal and export to `txt`,
   `txt_timecodes`, `txt_diarize`, `txt_diarize_timecodes`, `md`, `srt` and
@@ -232,8 +232,8 @@ sound afterwards, enable saving for the desired track before starting.
 - Export to `txt`, `txt` with timecodes, `md`, `srt`, `vtt`, and with
   diarization to text with speaker names (with and without timecodes).
 - GigaAM v3 models for Russian; GigaAM Multilingual and Multilingual v2 for
-  multiple languages; the compact [TinyASR](#tinyasr-ru--en--uk-cpu) recognizes
-  Russian, English and Ukrainian on the CPU.
+  multiple languages; the compact [TinyASR](#tinyasr-cpu) recognizes
+  75 languages on the CPU.
 - Python clients offer MLX on Apple Silicon, ONNX Runtime and PyTorch for
   GigaAM. [The backend choice](#asr-backend) depends on the model and hardware.
 - Automatic audio preprocessing: the app evaluates the recording and, when it
@@ -292,7 +292,7 @@ network nor a Hugging Face token — see [Offline builds](#offline-builds).
 | Linux x64 — Rust Liquid | `GigaAMGUI-Rust-Liquid-linux-x64.AppImage` |
 | Windows x64 — PyQt | `GigaAMTranscriber-windows-x64.exe` or `GigaAMTranscriber-windows-x64-offline.zip` |
 | Linux x64 — PyQt | `GigaAMTranscriber-linux-x64` or `GigaAMTranscriber-linux-x64-offline.zip` |
-| Android 9 and newer | `GigaAM-4.0.1-arm64-v8a.apk` for most phones, `GigaAM-4.0.1-universal.apk` if the architecture is unknown |
+| Android 9 and newer | `GigaAM-4.0.2-arm64-v8a.apk` for most phones, `GigaAM-4.0.2-universal.apk` if the architecture is unknown |
 
 **Android.** Install one APK. The separate `armeabi-v7a`, `x86` and `x86_64`
 variants take less space than the universal one. Download the models you need
@@ -491,7 +491,7 @@ TUI is open are not rolled back, and values this TUI build cannot use (such as
 MLX on Linux) are not overwritten. The TUI picks up outside changes on its next
 start.
 
-**TUI 4.0.1.** The interface is Russian by default; `/lang ru|en` (the
+**TUI 4.0.2.** The interface is Russian by default; `/lang ru|en` (the
 «Language» row in Settings, or `--lang en` at start-up) switches it and stores
 the choice in the `language` setting shared with the desktop app. Four tabs —
 **Processing**, **LLM**, **Settings**, **Log** — are reached with F1–F4,
@@ -728,7 +728,7 @@ for attribution and styling.
 
 ## Podcast or interview from separate tracks
 
-For Liquid and Rust Liquid, download the file marked `podcast` from [release 4.0.1](https://github.com/dubr1k/GigaAMGUI/releases/tag/v4.0.1). The original Liquid builds of this version do not include this mode. Install the new build manually: the updater will not offer the same version twice.
+The standard Liquid and Rust Liquid builds include podcast mode as of 4.0.2.
 
 Add at least two synchronized recordings to the queue, one per participant.
 Queue order determines speaker numbers.
@@ -1009,21 +1009,22 @@ python -m pip install -r requirements-macos-x86_64.txt -r requirements-live-maco
 bash packaging/build_exe_mac_x86_64.sh
 ```
 
-### TinyASR (RU / EN / UK, CPU)
+### TinyASR (CPU)
 
-The experimental compact model `tinyasr-en-ru-uk` is available for local files
-and Live. Choose the spoken language automatically or manually (`ru`, `en`,
-`uk`). Automatic mode uses TinyLID to verify the language of recognized
-fragments. A known language can be set manually — it is faster and reduces the
-risk of false switches. The first run needs TinyASR, Silero VAD and TinyLID
-weights (~37.4 MiB gzip).
+[Telegram TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) supports 75 languages.
+The model ID remains `tinyasr-en-ru-uk`. **Auto** detects Russian, English and Ukrainian.
+For other languages, search by name or code (e.g. `Deutsch`, `de`). The 94 choices include
+regional and writing variants. The first run downloads the selected pack and shared resources.
+German and French share a pack. Run each required pack once before working offline.
+In the TUI, type in the language menu to filter it.
 
 For Python clients built from source on Windows, macOS or Linux, build the
 native engines: `python packaging/tinyasr/build.py` (a Rust toolchain is
 needed). Released builds already include the engines.
-CLI example: `gigaam transcribe meeting.wav --model tinyasr-en-ru-uk --language ru`.
+To prefetch a pack from source, run `python download_models.py --backend tinyasr --language de`.
+For transcription use `gigaam transcribe meeting.wav --model tinyasr-en-ru-uk --language de`.
 REST and MCP use the `language` parameter.
-TinyASR and TinyLID are distributed under GPLv3, weights are pinned by SHA-256.
+TinyASR uses Apache-2.0 and the standalone TinyLID uses GPLv3. Weights are pinned by SHA-256.
 See [TinyASR](https://github.com/dkaraush/tinyasr) and
 [TinyLID](https://github.com/dkaraush/tinylid).
 Builds with these libraries are distributed under GPLv3. The original GigaAM

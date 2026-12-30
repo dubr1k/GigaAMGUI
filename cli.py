@@ -76,7 +76,7 @@ from src.config import (
     OUTPUT_FORMATS,
     STATS_FILE,
 )
-from src.core.asr.models import ASR_MODELS
+from src.core.asr.models import ASR_MODELS, tinyasr_language
 from src.core.model_loader import ModelLoader
 from src.core.progress import coerce_progress, stage_label
 from src.core.runtime_options import ASR_BACKENDS, ONNX_PROVIDERS
@@ -325,8 +325,8 @@ def _interrupt_exit_code(func):
     default=None,
     help='Модель ASR (по умолчанию берется из ASR_MODEL)',
 )
-@click.option("--language", type=click.Choice(["auto", "ru", "en", "uk"]), default=None,
-              help="Язык речи для TinyASR (по умолчанию auto)")
+@click.option("--language", type=tinyasr_language, default=None,
+              help="Код языка TinyASR, например de, fr, ja. Автоматически: ru/en/uk.")
 @click.option(
     '--onnx-provider',
     type=click.Choice(ONNX_PROVIDERS),

@@ -25,6 +25,7 @@ import dev.dubr1k.gigaam.ui.ProcessingSetup
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -248,6 +249,10 @@ class ModelsScreenTest {
         compose.onNodeWithText("first.m4a").assertIsDisplayed()
         compose.onNodeWithText("$title: $auto").assertDoesNotExist()
         compose.onNodeWithText("$language: $auto").performClick()
+        compose.onNodeWithTag("language-search").performTextInput("Deutsch")
+        compose.onNodeWithText(" · de", substring = true).performClick()
+        compose.onNodeWithText("$language: ", substring = true).performClick()
+        compose.onNodeWithTag("language-search").performTextInput("Engl")
         compose.onNodeWithText("English").performClick()
         compose.onNodeWithTag("setup-speakers").performClick()
         compose.onNodeWithText("$title: $auto").performClick()

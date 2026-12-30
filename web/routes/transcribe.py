@@ -5,6 +5,7 @@
 фоновые задачи из web.jobs; /api/formats, /api/device, /api/asr-options —
 данные для формы.
 """
+import asyncio
 import uuid
 from dataclasses import dataclass
 
@@ -16,6 +17,8 @@ from src.core.asr.models import ASR_MODELS
 from src.core.subtitles import SubtitleOptions
 from src.services import file_policy, health, transcription_service
 from src.utils.diarization import normalize_diarization_backend
+from src.utils.tinyasr_assets import installed_packs
+from src.utils.tinyasr_catalog import LANGUAGES, PACKS
 from web import auth, jobs
 from web.state import state
 from web.task_registry import registry
@@ -96,9 +99,14 @@ async def get_device(user: str = Depends(auth.require_auth)):
 async def get_asr_options(user: str = Depends(auth.require_auth)):
     if state.model_loader is None:
         raise HTTPException(status_code=503, detail="ASR model loader не инициализирован")
+    installed = await asyncio.to_thread(installed_packs)
     return {
         "backends": transcription_service.available_asr_backends(),
         "models": ASR_MODELS,
+        "tiny_languages": [
+            [key, ru, native, en, round(PACKS[name][0] / 1e6), name in installed]
+            for key, (_, name, ru, native, en) in LANGUAGES.items()
+        ],
         "onnx_providers": list(transcription_service.ONNX_PROVIDERS),
         "diarization_default": DIARIZATION_BACKEND,
         "defaults": transcription_service.normalize_asr_selection(state.model_loader).as_dict(),

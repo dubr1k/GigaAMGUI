@@ -26,10 +26,11 @@ enum Kind {
     Speakers,
     /// The PyQt dialog stores the temperature as a string ("0.2").
     Temperature,
+    Timeout,
 }
 
 /// (TUI field, desktop key, kind), in the order new keys are appended.
-const SHARED: [(&str, &str, Kind); 18] = [
+const SHARED: [(&str, &str, Kind); 19] = [
     ("language", "language", Kind::Language),
     ("backend", "asr_backend", Kind::Text),
     ("onnx_provider", "onnx_provider", Kind::Text),
@@ -62,6 +63,7 @@ const SHARED: [(&str, &str, Kind); 18] = [
     ("llm_provider", "llm_provider", Kind::Text),
     ("llm_api_url", "llm_api_url", Kind::Text),
     ("llm_model", "llm_model", Kind::Text),
+    ("llm_timeout", "llm_timeout", Kind::Timeout),
     ("llm_temperature", "llm_temperature", Kind::Temperature),
     ("llm_allow_tools", "llm_allow_tools", Kind::Bool),
 ];
@@ -93,6 +95,10 @@ fn decode(kind: Kind, value: &Value) -> Option<Value> {
         Kind::Speakers => value
             .as_u64()
             .map(|count| if count > 0 { json!(count) } else { Value::Null }),
+        Kind::Timeout => value
+            .as_u64()
+            .filter(|seconds| (1..=2_147_483_647).contains(seconds))
+            .map(|seconds| json!(seconds)),
         Kind::Temperature => value
             .as_f64()
             .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
@@ -104,7 +110,9 @@ fn decode(kind: Kind, value: &Value) -> Option<Value> {
 /// The TUI field's JSON value as the desktop app stores it.
 fn encode(kind: Kind, value: &Value) -> Value {
     match kind {
-        Kind::Text | Kind::Language | Kind::Bool | Kind::Clamped(..) => value.clone(),
+        Kind::Timeout | Kind::Text | Kind::Language | Kind::Bool | Kind::Clamped(..) => {
+            value.clone()
+        }
         Kind::Formats => Value::Object(
             FORMAT_KEYS
                 .iter()

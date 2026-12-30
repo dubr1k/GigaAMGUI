@@ -243,3 +243,19 @@ def test_library_uses_saved_directory_and_excludes_auxiliary_models(window, monk
     assert window.library_download_button.isHidden()
     window.library_activate_button.click()
     assert window.user_settings.get_value("asr_model") == "tinyasr-en-ru-uk"
+
+
+def test_tiny_language_search_and_explicit_code_survive_retranslation(window):
+    model = window.settings_model_combo
+    model.setCurrentIndex(model.findData("tinyasr-en-ru-uk"))
+    combo = window.settings_asr_language_combo
+    assert combo.isEnabled() and combo.count() == 95
+    combo.completer().setCompletionPrefix("deutsch")
+    assert combo.completer().completionCount() == 1
+    combo.setEditText("DE")
+    combo.lineEdit().editingFinished.emit()
+    assert window.model_loader.requested_language == "de"
+    assert window.user_settings.get_value("asr_language") == "de"
+    window._toggle_language()
+    assert combo.currentData() == "de"
+    assert "German" in combo.currentText()

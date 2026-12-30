@@ -12,6 +12,7 @@ from src.core.asr.models import (
     ONNX_ASR_MODELS,
     TINYASR_MODEL,
     onnx_model_name,
+    tinyasr_language,
     validate_asr_model,
 )
 from src.core.asr.onnx_loading import asr_model_location
@@ -147,12 +148,12 @@ def download_pytorch_models(*, loader: Callable | None = None) -> tuple[list[str
     return downloaded, failed
 
 
-def download_tinyasr_models() -> tuple[list[str], list[str]]:
+def download_tinyasr_models(language="auto") -> tuple[list[str], list[str]]:
     """Загрузить и проверить все веса TinyASR/TinyLID без загрузки native DLL."""
     from src.utils.tinyasr_assets import ensure_assets, ensure_language_model
 
     try:
-        ensure_assets(print)
+        ensure_assets(print, language=language)
         ensure_language_model(print)
         print("✓ TinyASR/TinyLID модели загружены")
         return [TINYASR_MODEL], []
@@ -174,7 +175,10 @@ def main() -> int:
     parser.add_argument("--model-dir", default=None)
     parser.add_argument("--model", action="append", choices=(*DEFAULT_ONNX_MODELS, TINYASR_MODEL))
     parser.add_argument("--skip-vad", action="store_true")
+    parser.add_argument("--language", type=tinyasr_language, help="Пакет TinyASR по коду языка, например de")
     args = parser.parse_args()
+    if args.language and args.backend not in {"tinyasr", "all"}:
+        parser.error("--language требует --backend tinyasr или all")
     if args.backend == "tinyasr" and any(model != TINYASR_MODEL for model in args.model or ()):
         parser.error("--backend tinyasr требует --model tinyasr-en-ru-uk")
     if args.backend != "tinyasr" and TINYASR_MODEL in (args.model or ()):
@@ -210,7 +214,7 @@ def main() -> int:
         _, pytorch_failed = download_pytorch_models()
         failed.extend(pytorch_failed)
     if args.backend in {"tinyasr", "all"}:
-        _, tinyasr_failed = download_tinyasr_models()
+        _, tinyasr_failed = download_tinyasr_models(args.language or "auto")
         failed.extend(tinyasr_failed)
     return 1 if failed else 0
 

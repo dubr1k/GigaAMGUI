@@ -28,9 +28,9 @@ from PyInstaller.utils.hooks import (
 
 #: Тег релиза показывается в About; macOS требует числовой маркетинговый
 #: номер и не более трёх компонентов в CFBundleVersion.
-APP_VERSION = "4.0.1"
+APP_VERSION = "4.0.2"
 APP_MARKETING_VERSION = APP_VERSION.split("-", 1)[0]
-APP_BUILD_VERSION = "4.0.10"
+APP_BUILD_VERSION = "4.0.20"
 
 def collect_community_runtime_files(project_root, destination="src/core/diarization"):
     """Collect the standalone Community-1 worker, installer, and requirements."""
@@ -59,6 +59,7 @@ def collect_tinyasr_runtime(project_root):
     datas = [
         (str(root / "LICENSE"), "licenses"),
         (str(root / "licenses" / "TinyASR-GPL-3.0.txt"), "licenses"),
+        (str(root / "licenses" / "TinyASR-Apache-2.0.txt"), "licenses"),
         (str(root / "licenses" / "TinyASR-distribution.md"), "licenses"),
         (str(root / "licenses" / "Silero-VAD-MIT.txt"), "licenses"),
         (str(root / "licenses" / "Whisper-MIT.txt"), "licenses"),

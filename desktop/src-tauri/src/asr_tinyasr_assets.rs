@@ -9,6 +9,14 @@ use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 
 use crate::asr::ModelProgress;
+use crate::asr_tinyasr_language::Language;
+
+include!("tiny_packs.rs");
+
+fn assets(language: Language) -> [&'static Asset; 3] {
+    let weights = PACKS.iter().find(|pack| pack.name == language.file()).expect("validated language");
+    [weights, &ASSETS[1], &ASSETS[2]]
+}
 
 pub(crate) const REVISION: &str = "8ca4715e57fce38e7e48a3fc2558776dd29b1d53";
 const LID_REVISION: &str = "3aa39d3ffd3fd25c15be35de1fbc8c2646fef238";
@@ -84,6 +92,20 @@ pub(crate) fn installed_hint(root: &Path) -> bool {
         .all(|asset| regular_file(&root.join(asset.name), asset.size))
 }
 
+pub(crate) fn installed_languages(root: &Path) -> Vec<&'static str> {
+    if !ASSETS[1..].iter().all(|asset| regular_file(&root.join(asset.name), asset.size)) {
+        return Vec::new();
+    }
+    let installed: Vec<_> = PACKS.iter()
+        .filter(|pack| regular_file(&root.join(pack.name), pack.size))
+        .map(|pack| pack.name)
+        .collect();
+    crate::asr_tinyasr_language::TINY_LANGUAGES.iter()
+        .filter(|row| installed.contains(&row.2))
+        .map(|row| row.0)
+        .collect()
+}
+
 fn verified_bytes_with(
     root: &Path,
     asset: &Asset,
@@ -129,7 +151,7 @@ fn verified_bytes(
     verified_bytes_with(root, asset, cancelled, 0, asset.size as u64, &mut |_| {})
 }
 
-pub(crate) fn load_bytes(root: &Path, cancelled: &AtomicBool) -> Result<[Vec<u8>; 3], String> {
+pub(crate) fn load_bytes(root: &Path, language: Language, cancelled: &AtomicBool) -> Result<[Vec<u8>; 3], String> {
     let read = |asset: &Asset| {
         verified_bytes(root, asset, cancelled)?.ok_or_else(|| {
             format!(
@@ -138,7 +160,8 @@ pub(crate) fn load_bytes(root: &Path, cancelled: &AtomicBool) -> Result<[Vec<u8>
             )
         })
     };
-    Ok([read(&ASSETS[0])?, read(&ASSETS[1])?, read(&ASSETS[2])?])
+    let [weights, vad, lid] = assets(language);
+    Ok([read(weights)?, read(vad)?, read(lid)?])
 }
 
 fn offline() -> bool {
@@ -168,6 +191,7 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(crate) async fn ensure(
     root: &Path,
+    language: Language,
     cancelled: &AtomicBool,
     mut on_progress: impl FnMut(ModelProgress),
 ) -> Result<PathBuf, String> {
@@ -175,13 +199,14 @@ pub(crate) async fn ensure(
     if !fs::symlink_metadata(root).is_ok_and(|m| m.file_type().is_dir()) {
         return Err("Каталог TinyASR должен быть обычным каталогом".into());
     }
-    let verify_total: u64 = ASSETS.iter()
+    let files = assets(language);
+    let verify_total: u64 = files.iter()
         .filter(|asset| regular_file(&root.join(asset.name), asset.size))
         .map(|asset| asset.size as u64)
         .sum();
     let mut verify_offset = 0u64;
     let mut missing = Vec::new();
-    for asset in &ASSETS {
+    for asset in files {
         let existed = regular_file(&root.join(asset.name), asset.size);
         if verified_bytes_with(root, asset, cancelled, verify_offset, verify_total, &mut on_progress)?.is_some() {
             if existed { verify_offset = verify_offset.saturating_add(asset.size as u64); }

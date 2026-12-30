@@ -100,6 +100,8 @@ class ModelLoader:
             onnx_model_dir=self._onnx_model_dir,
             onnx_vad_model=self._onnx_vad_model,
         )
+        if self._model_revision == TINYASR_MODEL:
+            backend.language = self._asr_language
         self._backend = backend
         self._fallback_reason = fallback_reason
 
@@ -382,7 +384,10 @@ class ModelLoader:
         return self._asr_language
 
     def configure_language(self, language: str) -> None:
-        self._asr_language = tinyasr_language(language)
+        selected = tinyasr_language(language)
+        if self._model_revision == TINYASR_MODEL and selected != self._asr_language:
+            self.unload()
+        self._asr_language = selected
 
     def configure_model(self, model_revision: str) -> None:
         """Select an ASR model for the next load."""

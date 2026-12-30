@@ -771,3 +771,19 @@ fn update_requests_a_check_without_replacing_a_running_binary() {
     assert!(app.outbox.is_empty());
     assert_eq!(app.status, t(app.lang, "status.update_check"));
 }
+
+#[test]
+fn language_search_matches_native_name_and_prioritizes_exact_code() {
+    let _config = isolated_config_dir();
+    let mut app = crate::test_support::ready_app();
+    assert!(open_command_menu(&mut app, "/asr-language"));
+    for query in ["Немецкий", "Deutsch", "German", "de"] {
+        app.language_query = query.to_string();
+        assert!(command_menu_options(&app)[0].starts_with("de ·"));
+    }
+    app.command_menu_index = 0;
+    apply_command_menu(&mut app);
+    assert_eq!(app.asr_language, "de");
+    assert_eq!(load_settings().asr_language, "de");
+    assert_eq!(start_payload(&app, &[])["asr_language"], "de");
+}

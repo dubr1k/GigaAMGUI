@@ -82,6 +82,8 @@ extension AppController {
                 settingsField("Temperature", control: editableText(defaults.string(forKey: "llm.temperature") ?? "", key: "llm.temperature", placeholder: "0.2"))
             ], spacing: 20))
             body.addArrangedSubview(divider())
+            body.addArrangedSubview(settingsField("Таймаут API, с", control: editableText(defaults.string(forKey: "llm.timeout") ?? "", key: "llm.timeout", placeholder: "180")))
+            body.addArrangedSubview(wrappedLabel("При стриминге это пауза между порциями ответа.", size: 12, color: Palette.muted))
             let rescan = button("Пересканировать", action: #selector(rescanLLMTools(_:)), height: 30)
             rescan.setAccessibilityIdentifier("llm.rescan")
             llmRescanButton = rescan
@@ -144,7 +146,7 @@ extension AppController {
             body.addArrangedSubview(label("Модели и лицензии", size: 17, weight: .medium, color: Palette.ink))
             body.addArrangedSubview(vertical([
                 wrappedLabel("SaluteDevices / GigaAM — MIT (код модели)", size: 14, color: Palette.ink),
-                wrappedLabel("TinyASR — GPL-3.0-or-later", size: 14, color: Palette.ink),
+                wrappedLabel("TinyASR — Apache-2.0", size: 14, color: Palette.ink),
                 wrappedLabel("TinyLID — GPL-3.0 (определение языка)", size: 14, color: Palette.ink),
                 wrappedLabel("Авторы TinyASR и TinyLID: dkaraush и соавторы.", size: 13, color: Palette.body),
                 wrappedLabel("Исходный код GigaAM GUI — MIT. Сборки с TinyASR или TinyLID — GPLv3.", size: 13, color: Palette.body)

@@ -176,7 +176,12 @@ extension AppController {
         guard let temperature = Double(text("llm.temperature", "0.2")), (0...2).contains(temperature) else {
             throw WorkerFailure(L10n.text("Temperature должно быть числом в диапазоне 0..2"))
         }
+        var timeout = 180
         if provider == "API" {
+            guard let seconds = Int(text("llm.timeout", "180")), (1...2147483647).contains(seconds) else {
+                throw WorkerFailure(L10n.text("Укажите таймаут API в целых секундах от 1 до 2147483647"))
+            }
+            timeout = seconds
             guard !apiURL.isEmpty else { throw WorkerFailure(L10n.text("Укажите API URL в Настройки → LLM")) }
             guard !apiKey.isEmpty else { throw WorkerFailure(L10n.text("Укажите API Key в Настройки → LLM")) }
             guard !model.isEmpty else { throw WorkerFailure(L10n.text("Укажите модель")) }
@@ -185,7 +190,7 @@ extension AppController {
             throw WorkerFailure(L10n.text("Укажите команду для провайдера «Другое» в Настройки → LLM"))
         }
         return [
-            "provider": provider, "api_url": apiURL, "api_key": apiKey, "model": model, "temperature": temperature,
+            "provider": provider, "api_url": apiURL, "api_key": apiKey, "model": model, "temperature": temperature, "timeout": timeout,
             "claude_path": text("llm.claudePath", "claude"), "claude_args": text("llm.claudeArgs"),
             "codex_path": text("llm.codexPath", "codex"), "codex_args": text("llm.codexArgs"), "codex_model": provider == "Codex" ? model : "",
             "opencode_path": text("llm.opencodePath", "opencode"), "opencode_args": text("llm.opencodeArgs"),
