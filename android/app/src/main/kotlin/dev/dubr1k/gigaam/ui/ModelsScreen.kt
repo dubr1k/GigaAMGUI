@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -446,7 +447,7 @@ private fun HomeChoice(titleId: Int, choices: List<String>, index: Int, onChoice
 @Composable
 private fun languageChoices(): List<String> {
     val auto = stringResource(R.string.speakers_auto)
-    val english = LocalContext.current.resources.configuration.locales[0].language == "en"
+    val english = LocalConfiguration.current.locales[0].language == "en"
     return TinyAsrLanguage.entries.map {
         when {
             it == TinyAsrLanguage.AUTO -> auto
