@@ -134,6 +134,7 @@ class ModelLoader:
 
         if (
             self._requested_backend == "auto"
+            and self._model_revision != "v4_ctc"
             and self._backend.name in {"mlx", "onnx"}
             and self._allow_fallback
         ):

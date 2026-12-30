@@ -27,12 +27,18 @@ class Asset:
     sha256: str
 
 
+_CTC = "guest363/gigaam-v4-e2e-ctc-int8-onnx"
+_CTC_REV = "cba7ac76a55dc9aaa3a6982e16d71552d266e8cc"
 _V4 = "guest363/gigaam-v4-e2e-rnnt-int8-onnx"
 _MULTI = "DonYin/gigaam-multilingual-v2-onnx"
 _V4_REV = "b325c09e4b92368930db3f7ae9948fde45fa5572"
 _MULTI_REV = "1a61a2fb7d5d4fb739e069b1e8bed0b5f5b5baf0"
 
 EXPORTS = {
+    _CTC: (
+        Asset(_CTC, _CTC_REV, "gigaam_ctc_q.onnx", "0123bcccbe25b4e6775b9350d87e8fb77812fd07ea80cbbaee0f4dbe243d3750"),
+        Asset(_CTC, _CTC_REV, "gigaam_ctc_vocab.txt", "4d2eff5a043cc91a9b42a58640acffd9081465067c300250dd261828b0cb6e86"),
+    ),
     _V4: (
         Asset(_V4, _V4_REV, "rnnt_encoder.onnx", "6c975ed5909e6ccb97263f163ee7f67386e2b6ff26f27682e131391a904ac5fe"),
         Asset(_V4, _V4_REV, "rnnt_advance.onnx", "f2662f86c17474ee5d382ee5e039fa88a119aff1ffdd49612494d64eae8950ec"),
@@ -78,8 +84,23 @@ class ZapformerModel:
 
     def __init__(self, model: str, files: dict[str, Path], providers: list[Any] | None):
         import onnxruntime as ort  # noqa: PLC0415
-        import sentencepiece as spm  # noqa: PLC0415
         from onnx_asr.preprocessors.numpy_preprocessor import GigaamPreprocessorNumpy  # noqa: PLC0415
+
+        self.preprocessor = GigaamPreprocessorNumpy("gigaam_v3")
+        self.ctc_vocab = None
+        if model == _CTC:
+            lines = files["gigaam_ctc_vocab.txt"].read_text(encoding="utf-8").splitlines()
+            # Space is token 0. Do not strip the left side of the vocabulary.
+            vocab = [line.rsplit(" ", 1) for line in lines]
+            if len(vocab) != 146 or vocab[0] != [" ", "0"] or vocab[-1] != ["<blk>", "145"] or any(
+                len(entry) != 2 or entry[1] != str(i) for i, entry in enumerate(vocab)
+            ):
+                raise ValueError("Invalid v4 CTC vocabulary")
+            self.ctc_vocab = [entry[0] for entry in vocab]
+            self.encoder = ort.InferenceSession(str(files["gigaam_ctc_q.onnx"]), providers=providers)
+            return
+
+        import sentencepiece as spm  # noqa: PLC0415
 
         self.multilingual = model == _MULTI
         self._coreml_mask = self.multilingual and any(
@@ -113,7 +134,6 @@ class ZapformerModel:
             options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
         self.encoder = ort.InferenceSession(str(encoder), sess_options=options, providers=providers)
         self.advance = ort.InferenceSession(str(advance), sess_options=options, providers=providers)
-        self.preprocessor = GigaamPreprocessorNumpy("gigaam_v3")
 
     def with_timestamps(self) -> ZapformerModel:
         return self
@@ -130,6 +150,18 @@ class ZapformerModel:
         if len(audio) < 16_000:
             audio = np.pad(audio, (0, 16_000 - len(audio)))
         features, lengths = self.preprocessor(audio[None, :], np.array([len(audio)], dtype=np.int64))
+        if self.ctc_vocab is not None:
+            scores, = self.encoder.run(["log_probs"], {"features": features, "feature_lengths": lengths})
+            if (scores.ndim != 3 or scores.shape[0] != 1 or scores.shape[2] != len(self.ctc_vocab)
+                    or not np.isfinite(scores).all()):
+                raise ValueError("Invalid v4 CTC log probabilities")
+            ids = scores[0].argmax(axis=-1)
+            # Collapse repeats before filtering blanks so e.g. л <blk> л survives.
+            changed = np.diff(ids, prepend=-1) != 0
+            frames = np.flatnonzero(changed & (ids != len(self.ctc_vocab) - 1))
+            pieces = [self.ctc_vocab[i] for i in ids[frames]]
+            return TimestampedResult("".join(pieces).strip(), (frames * 0.04).tolist(), pieces)
+
         # Core ML NeuralNetwork округляет нечётный размер > 2048 при расчёте
         # маски (например, 2499 → 2500). В пределах 30 с достаточно одного
         # нулевого кадра. Исходная длина исключает этот кадр из распознавания.

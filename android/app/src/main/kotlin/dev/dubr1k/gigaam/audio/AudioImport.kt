@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.audio
 
+import dev.dubr1k.gigaam.core.media.DecodeProgress
 import android.content.Context
 import android.net.Uri
 import dev.dubr1k.gigaam.R
@@ -58,13 +59,13 @@ internal class AudioImport(private val context: Context) {
     private val platform = PlatformAudioDecoder(context)
     private val settings = AsrModelPreferences(context)
 
-    fun decodeWithTrack(uri: Uri, forcedTrack: Int? = null): DecodedAudio {
+    fun decodeWithTrack(uri: Uri, forcedTrack: Int? = null, onProgress: DecodeProgress? = null): DecodedAudio {
         val mode = forcedTrack ?: settings.audioMode
-        return importAudioWithTrack(mode, { platform.decodeWithTrack(uri) }) { track ->
+        return importAudioWithTrack(mode, { platform.decodeWithTrack(uri, onProgress) }) { track ->
             if (!FfAudio.available) throw LocalizedError(R.string.ff_unavailable)
             var chosenTrack = if (track > 0) track else 1
             try {
-                val clip = PcmSpool.decode(context.cacheDir, Resampler(), Resampler.TARGET_RATE) { sink ->
+                val clip = PcmSpool.decode(context.cacheDir, Resampler(), Resampler.TARGET_RATE, onProgress = onProgress) { sink ->
                     // Не переиспользуем дескриптор, который уже читал MediaExtractor.
                     val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                         ?: throw LocalizedError(R.string.error_open_file)

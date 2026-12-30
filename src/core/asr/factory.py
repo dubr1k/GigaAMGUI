@@ -62,6 +62,13 @@ def create_backend(
     if offline is None:
         offline = hf_hub_offline()
 
+    # v4 CTC ships as a single INT8 ONNX graph, including on Apple Silicon.
+    if model_revision == "v4_ctc":
+        if requested != "onnx" or onnx_provider == "auto":
+            onnx_provider = "cpu"
+        requested = "onnx"
+        onnx_quantization = "int8"
+
     if requested == "pytorch":
         return PyTorchBackend(model=model_name, revision=model_revision), None
 

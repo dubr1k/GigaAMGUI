@@ -9,6 +9,15 @@ class PcmSpoolTest {
     @get:Rule val folder = TemporaryFolder()
     private val converter = Resampler()
 
+    @Test fun progressComesFromDecodedFramesAndNeverExceedsDuration() {
+        val seen = mutableListOf<Float?>()
+        PcmSpool.decode(folder.root, converter, 16000, onProgress = { fraction, _ -> seen.add(fraction) }) {
+            it.reportDuration(2_000_000)
+            repeat(3) { _ -> it.append(FloatArray(16000), 1, 16000) }
+        }.close()
+        assertEquals(listOf(0.5f, 1f), seen)
+    }
+
     @Test fun interruptionStopsNativePcmCallback() {
         try {
             PcmSpool.decode(folder.root, converter, 16000, 500000) { out ->

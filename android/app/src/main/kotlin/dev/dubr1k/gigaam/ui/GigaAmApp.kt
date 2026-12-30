@@ -508,12 +508,13 @@ fun GigaAmApp(
 
             state is TranscriptionState.Decoding -> ProgressContent(
                 modifier = contentModifier,
-                title = stringResource(R.string.state_decoding),
+                title = state.elapsed?.let { stringResource(R.string.state_decoding_seconds, it) }
+                    ?: stringResource(R.string.state_decoding),
                 fileName = state.fileName,
                 modelLabel = state.modelLabel,
                 index = state.index,
                 total = state.total,
-                progress = null,
+                progress = state.overall,
                 partial = if (streaming) state.partial else null,
                 transcriptScalePercent = transcriptScalePercent,
                 onReset = onReset,
@@ -533,14 +534,7 @@ fun GigaAmApp(
                 modelLabel = state.modelLabel,
                 index = state.index,
                 total = state.total,
-                progress = when {
-                    state.saving -> null
-                    state.speakers != null -> state.speakers.run {
-                        if (total > 0) completed.toFloat() / total else null
-                    }
-                    state.progress >= 1f -> null
-                    else -> state.progress
-                },
+                progress = state.overall,
                 partial = state.partial.takeIf { streaming && (it.isNotBlank() || state.speakers == null) },
                 transcriptScalePercent = transcriptScalePercent,
                 onReset = onReset,

@@ -136,8 +136,8 @@ For most phones use `GigaAM-4.0.2-arm64-v8a.apk`; the separate `armeabi-v7a`,
 `x86_64`, `x86` and universal APKs are listed in
 [how to choose an APK and keep your data](android/RELEASE.md).
 
-- Recognition runs locally with one of six models: GigaAM v3 CTC, GigaAM v3 E2E
-  RNN-T, GigaAM Multilingual CTC (21 languages), GigaAM v4 RNN-T, GigaAM
+- Recognition runs locally with one of seven models including GigaAM v3 CTC, GigaAM v3 E2E
+  RNN-T, GigaAM Multilingual CTC (21 languages), GigaAM v4 CTC and RNN-T, GigaAM
   Multilingual v2 RNN-T and TinyASR (75 languages, on-demand downloads).
 - The recorder transcribes as it records; saved files can be transcribed with
   speaker separation. Results go to the on-device journal and export to `txt`,
@@ -824,6 +824,8 @@ python cli.py --audio-preprocessing off -f studio.wav
 | `onnx` | ONNX Runtime without PyTorch: older models through `onnx-asr`, newer ones through a separate adapter. Providers: CPU, CUDA, TensorRT, CoreML, DirectML. |
 | `pytorch` | The classic engine; CPU, CUDA, Intel XPU, MPS. |
 
+Choose **GigaAM v4 CTC** (`v4_ctc`) to compare results with RNN-T. The app downloads the [ONNX INT8 export](https://huggingface.co/guest363/gigaam-v4-e2e-ctc-int8-onnx) and verifies the model and vocabulary checksums. The download is about 242 MB. The model provides word timestamps. Transcription accuracy depends on the recording.
+
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), Russian and
 English) and `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
@@ -850,7 +852,7 @@ initial downloads are about 247 MB and 804 MB. Offline use requires all files
 of the needed model to be cached beforehand; the standard offline archive does
 not include them. These exports are MIT licensed (`licenses/GigaAM-MIT.txt`).
 Only `int8` and the unset value of `ONNX_QUANTIZATION` are supported for them.
-The v4 export exposes no word times: only segment boundaries are saved;
+The v4 RNN-T export exposes no word times: only segment boundaries are saved;
 multilingual provides token times. Compatibility of real weights and frozen
 builds should be verified on the target platform. Commands for checking real
 models in an isolated temporary cache and through the built portable worker

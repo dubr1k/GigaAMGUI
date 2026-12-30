@@ -31,12 +31,13 @@ class AiNetworkTest {
 
     @Test fun onlyTextAndNoRedirect() = runBlocking {
         lateinit var response: Response
-        val api = AiNetwork(OPEN_AI, "test") { url ->
+        val api = AiNetwork(OPEN_AI, "test", 600) { url ->
             Response(url, 200, """{"choices":[{"finish_reason":"stop","message":{"content":"Done"}}]}""")
                 .also { response = it }
         }
         assertEquals("Done", api.complete("chat", "Task", "Source", 320))
         assertEquals("$OPEN_AI/chat/completions", response.url.toString())
+        assertEquals(600_000, response.readTimeout)
         assertTrue(response.closed)
         assertFalse(response.instanceFollowRedirects)
         val body = JSONObject(response.sent.toString("UTF-8"))

@@ -454,6 +454,7 @@ pub async fn list_models(app: AppHandle) -> Result<Vec<ModelInfo>, String> {
     }).collect();
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     for (id, label, model) in [
+        ("v4_ctc", "GigaAM v4 CTC", ZapformerModel::V4Ctc),
         ("v4_rnnt", "GigaAM v4 RNNT", ZapformerModel::V4Rnnt),
         ("multilingual_v2_rnnt", "GigaAM Multilingual v2 RNNT", ZapformerModel::MultilingualV2Rnnt),
     ] {
@@ -530,6 +531,7 @@ fn find_model(id: &str) -> Result<(&'static str, SelectedModel), String> {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     match id {
         TINYASR_ID => return Ok((TINYASR_ID, SelectedModel::TinyAsr)),
+        "v4_ctc" => return Ok(("v4_ctc", SelectedModel::Zapformer(ZapformerModel::V4Ctc))),
         "v4_rnnt" => return Ok(("v4_rnnt", SelectedModel::Zapformer(ZapformerModel::V4Rnnt))),
         "multilingual_v2_rnnt" => return Ok(("multilingual_v2_rnnt", SelectedModel::Zapformer(ZapformerModel::MultilingualV2Rnnt))),
         _ => {}

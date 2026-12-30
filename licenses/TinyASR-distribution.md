@@ -8,7 +8,7 @@ TinyLID libraries are distributed as a combined work under GNU GPL version 3.
 The original copyright and license notices of the individual components
 remain applicable. The GPL text is included in `TinyASR-GPL-3.0.txt`.
 
-- TinyASR by [dkaraush and contributors](https://github.com/dkaraush/tinyasr), [Apache-2.0](TinyASR-Apache-2.0.txt).
+- TinyASR by [dkaraush and contributors](https://github.com/dkaraush/tinyasr), [Apache-2.0](Apache-2.0.txt).
 - TinyLID by [dkaraush and contributors](https://github.com/dkaraush/tinylid), GPL-3.0.
 - GigaAM model code is provided under its separate MIT notice.
 - Silero VAD is distributed under its original MIT license, included in

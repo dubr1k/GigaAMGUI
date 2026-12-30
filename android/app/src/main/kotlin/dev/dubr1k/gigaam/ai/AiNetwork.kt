@@ -49,6 +49,7 @@ internal fun parseCatalog(raw: String): List<AiModel> {
 internal class AiNetwork(
     private val url: String,
     private val token: String,
+    private val timeoutSeconds: Int = 180,
     private val open: (URL) -> HttpsURLConnection = { it.openConnection() as HttpsURLConnection },
 ) {
     init {
@@ -82,7 +83,7 @@ internal class AiNetwork(
                     connection.instanceFollowRedirects = false
                     connection.useCaches = false
                     connection.connectTimeout = 15000
-                    connection.readTimeout = 120000
+                    connection.readTimeout = if (body == null) 120_000 else Math.multiplyExact(timeoutSeconds, 1000)
                     connection.setRequestProperty("Authorization", "Bearer $token")
                     connection.setRequestProperty("Accept", "application/json")
                     if (body != null) {

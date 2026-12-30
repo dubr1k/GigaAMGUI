@@ -732,7 +732,7 @@ private fun ModelCard(
                 Text(
                     text = when (option.spec.key) {
                         "v3_ctc", "v3_e2e_rnnt" -> stringResource(R.string.model_russian)
-                        "v4_rnnt" -> stringResource(R.string.model_bilingual)
+                        "v4_ctc", "v4_rnnt" -> stringResource(R.string.model_bilingual)
                         "multilingual_ctc" -> stringResource(R.string.model_multi)
                         "multilingual_v2_rnnt" -> stringResource(R.string.model_multi_v2)
                         else -> option.spec.note

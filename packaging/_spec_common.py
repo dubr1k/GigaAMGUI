@@ -59,7 +59,7 @@ def collect_tinyasr_runtime(project_root):
     datas = [
         (str(root / "LICENSE"), "licenses"),
         (str(root / "licenses" / "TinyASR-GPL-3.0.txt"), "licenses"),
-        (str(root / "licenses" / "TinyASR-Apache-2.0.txt"), "licenses"),
+        (str(root / "licenses" / "Apache-2.0.txt"), "licenses"),
         (str(root / "licenses" / "TinyASR-distribution.md"), "licenses"),
         (str(root / "licenses" / "Silero-VAD-MIT.txt"), "licenses"),
         (str(root / "licenses" / "Whisper-MIT.txt"), "licenses"),

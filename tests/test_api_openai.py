@@ -98,7 +98,7 @@ def test_models_list_shape(client):
     assert body["object"] == "list"
     ids = [m["id"] for m in body["data"]]
     assert ids == [
-        "v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt", "tinyasr-en-ru-uk"
+        "v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt", "v4_ctc", "tinyasr-en-ru-uk"
     ]
     default = body["data"][0]
     assert default["object"] == "model" and default["owned_by"] == "gigaam" and default["created"] == 0

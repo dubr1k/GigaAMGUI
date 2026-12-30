@@ -31,6 +31,7 @@ class WavDecoder {
             val header = parseHeader(bytes)
             val declared = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(40).toLong() and 0xffffffffL
             var remaining = minOf(declared, input.length() - bytes.size) / header.blockAlign
+            sink.reportDuration(remaining * 1_000_000L / header.sampleRate)
             val block = ByteArray(8192 * header.blockAlign)
             while (remaining > 0) {
                 val frames = minOf(remaining, 8192L).toInt()

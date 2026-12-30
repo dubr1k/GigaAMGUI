@@ -20,7 +20,11 @@
     <string name="action_copy">Copy text</string>
     <string name="action_another">Another file</string>
     <string name="action_back">Go back</string>
-    <string name="state_decoding">Reading the file</string>
+    <string name="ai_timeout">API timeout, seconds</string>
+    <string name="ai_timeout_hint">Wait for the model response. Default 180 s.</string>
+    <string name="ai_timeout_error">Enter 1–2147483 seconds. The previous value is still in use.</string>
+    <string name="state_decoding_seconds">Reading audio · %1$d s</string>
+    <string name="state_decoding">Preparing audio</string>
     <string name="state_transcribing">Recognizing speech</string>
     <string name="state_failed">Something went wrong</string>
     <string name="progress_percent">%1$d %% done</string>

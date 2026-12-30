@@ -703,6 +703,8 @@ python cli.py --audio-preprocessing off -f studio.wav
 | `onnx` | ONNX Runtime без PyTorch: старые модели через `onnx-asr`, новые — через отдельный адаптер. Провайдеры: CPU, CUDA, TensorRT, CoreML, DirectML. |
 | `pytorch` | Классический движок; CPU, CUDA, Intel XPU, MPS. |
 
+Для сравнения с RNN-T выберите **GigaAM v4 CTC** (`v4_ctc`). Приложение скачает [экспорт ONNX INT8](https://huggingface.co/guest363/gigaam-v4-e2e-ctc-int8-onnx) и проверит контрольные суммы модели и словаря. Загрузка занимает около 242 МБ. Модель выдаёт таймкоды слов. Полнота расшифровки зависит от записи.
+
 `v4_rnnt` ([GigaAM-v4](https://huggingface.co/ai-sage/GigaAM-v4), русский
 и английский) и `multilingual_v2_rnnt`
 ([GigaAM Multilingual v2](https://huggingface.co/ai-sage/GigaAM-Multilingual-v2),
@@ -728,7 +730,7 @@ MLX для v3 RNNT, v4 RNNT и Multilingual v2 RNNT. В офлайн-режим�
 работы нужно заранее скачать все файлы нужной модели; стандартный
 офлайн-архив их не содержит. Эти экспорты используют лицензию MIT
 (`licenses/GigaAM-MIT.txt`). Только `int8` и пустое значение `ONNX_QUANTIZATION`
-допустимы для них. У v4 экспорт не отдаёт времён слов: сохраняются только
+допустимы для них. У v4 RNN-T экспорт не отдаёт времён слов: сохраняются только
 границы сегментов; multilingual отдаёт времена токенов. Совместимость реальных
 весов и замороженных сборок следует проверять на целевой платформе.
 Команды для проверки реальных моделей в изолированном временном кэше и через

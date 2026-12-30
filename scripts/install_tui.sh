@@ -66,7 +66,7 @@ if [[ "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
     saved_model="$(sed -n 's/.*"model"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$SETTINGS_FILE" | head -n1)"
   fi
   case "$saved_model" in
-    v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk) MODEL="$saved_model"; MODEL_EXPLICIT=true ;;
+    v3_e2e_rnnt|v4_rnnt|v4_ctc|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk) MODEL="$saved_model"; MODEL_EXPLICIT=true ;;
   esac
 fi
 if [[ "${GIGAAM_INSTALL_STAGE:-}" == "print-model" ]]; then echo "$MODEL"; exit 0; fi
@@ -74,7 +74,7 @@ if [[ "${GIGAAM_INSTALL_STAGE:-}" == "print-model" ]]; then echo "$MODEL"; exit 
 if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
   echo "Choose the model to download on first transcription:"
   WRITE_MODEL=true
-  select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)" "TinyASR (75 languages, CPU)" "Multilingual v2 RNNT (776M)"; do
+  select choice in "GigaAM v3 e2e RNNT" "GigaAM v4 RNNT" "Multilingual CTC (220M)" "Multilingual Large CTC (600M)" "TinyASR (75 languages, CPU)" "Multilingual v2 RNNT (776M)" "GigaAM v4 CTC (ONNX INT8)"; do
     case "$REPLY" in
       1) MODEL="v3_e2e_rnnt"; break ;;
       2) MODEL="v4_rnnt"; break ;;
@@ -82,12 +82,13 @@ if [[ -t 0 && "$MODEL_EXPLICIT" == false && -z "${GIGAAM_MODEL:-}" ]]; then
       4) MODEL="multilingual_large_ctc"; break ;;
       5) MODEL="tinyasr-en-ru-uk"; break ;;
       6) MODEL="multilingual_v2_rnnt"; break ;;
-      *) echo "Enter a number from 1 to 6." ;;
+      7) MODEL="v4_ctc"; break ;;
+      *) echo "Enter a number from 1 to 7." ;;
     esac
   done
 fi
 case "$MODEL" in
-  v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk) ;;
+  v3_e2e_rnnt|v4_rnnt|v4_ctc|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk) ;;
   *) echo "Unknown model: $MODEL" >&2; exit 2 ;;
 esac
 

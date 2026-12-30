@@ -273,7 +273,7 @@ class ModelsScreenTest {
     @Test fun homeChoicesReachQueueAndCanBeEditedBeforeStart() {
         val models = ModelsState.Ready(options(selected = "tinyasr", installed = setOf("tinyasr", "v4_rnnt")), "tinyasr", true)
         val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.tinyAsr, "ru") },
-            decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
+            decode = { _, _ -> error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
         val sent = mutableListOf<WorkQueue>()
         vm.dispatch = { sent.add(it) }
         val files = List(50) { QueuedFile(android.net.Uri.EMPTY, "voice-$it.wav") }
@@ -324,7 +324,7 @@ class ModelsScreenTest {
     @Test fun editQueueBeforeStart() {
         val models = ModelsState.Ready(options("v4_rnnt", setOf("v4_rnnt")), "v4_rnnt", true, true)
         val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.v4Rnnt) },
-            decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
+            decode = { _, _ -> error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
         val sent = mutableListOf<WorkQueue>()
         vm.dispatch = { sent.add(it) }
         fun file(id: Int) = QueuedFile(android.net.Uri.parse("content://test/$id"), "voice.m4a")
@@ -421,7 +421,7 @@ class ModelsScreenTest {
     @Test fun homeCanDisableDefaultDiarizationAndHideTinyLanguage() {
         val models = ModelsState.Ready(options(selected = "v4_rnnt", installed = setOf("v4_rnnt")), "v4_rnnt", true, true)
         val vm = TranscriptionViewModel(jobModel = { JobModel(ModelCatalog.v4Rnnt) }, speakerDefault = { 4 },
-            decode = { error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
+            decode = { _, _ -> error("unexpected decode") }, transcribe = { _, _, _ -> error("unexpected ASR") })
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {
                 HomeSetup(models, TinyAsrLanguage.ENGLISH, vm.preset.collectAsState().value, vm.defaultSpeakerCount(), vm::setPreset)

@@ -73,14 +73,13 @@ internal fun Context.display(): Display {
                 SpeakerStage.ASSIGNMENT -> R.string.speaker_assign
                 null -> if (state.saving) R.string.state_saving else R.string.state_transcribing
             }
-            val progress = when {
-                state.saving -> null
-                stage != null -> if (stage.total > 0) 100 * stage.completed / stage.total else null
-                else -> (state.progress * 100).toInt()
-            }
+            val progress = (state.overall * 100).toInt()
             Display(getString(title), getString(R.string.queue_position, state.index, state.total) + " · " + state.modelLabel, progress)
         }
-        is TranscriptionState.Decoding -> Display(getString(R.string.state_decoding), getString(R.string.queue_position, state.index, state.total))
+        is TranscriptionState.Decoding -> Display(
+            state.elapsed?.let { getString(R.string.state_decoding_seconds, it) } ?: getString(R.string.state_decoding),
+            getString(R.string.queue_position, state.index, state.total), (state.overall * 100).toInt(),
+        )
         else -> Display(getString(R.string.bg_work))
     }
 }

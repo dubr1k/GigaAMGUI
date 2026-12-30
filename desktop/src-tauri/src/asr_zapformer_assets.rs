@@ -101,6 +101,17 @@ fn valid_url(value: &str) -> bool {
 
 fn metadata(model: ZapformerModel) -> Result<Manifest, String> {
     let raw = match model {
+        ZapformerModel::V4Ctc => {
+            const ROOT: &str = "https://huggingface.co/guest363/gigaam-v4-e2e-ctc-int8-onnx/resolve/cba7ac76a55dc9aaa3a6982e16d71552d266e8cc";
+            let parts = [
+                ("gigaam_ctc_q.onnx", 241_822_980, "0123bcccbe25b4e6775b9350d87e8fb77812fd07ea80cbbaee0f4dbe243d3750"),
+                ("gigaam_ctc_vocab.txt", 841, "4d2eff5a043cc91a9b42a58640acffd9081465067c300250dd261828b0cb6e86"),
+            ].into_iter().map(|(name, size, hash)| Part {
+                url: format!("{ROOT}/{name}"), size, sha256: hash.into(),
+                files: vec![ModelFile { name: name.into(), size, sha256: hash.into() }],
+            }).collect();
+            return Ok(Manifest { version: 1, model_id: model.id().into(), parts });
+        }
         ZapformerModel::V4Rnnt => V4_METADATA,
         ZapformerModel::MultilingualV2Rnnt => MULTILINGUAL_METADATA,
     };
@@ -155,7 +166,11 @@ fn client_with_read_timeout(read_timeout: Duration) -> Result<Client, String> {
         if attempt.previous().len() < 5 && url.scheme() == "https"
             && url.username().is_empty() && url.password().is_none()
             && url.port().map_or(true, |port| port == 443)
-            && matches!(url.host_str(), Some("github.com" | "release-assets.githubusercontent.com"))
+            && match attempt.previous().first().and_then(Url::host_str) {
+                Some("huggingface.co") => url.host_str().is_some_and(|host|
+                    matches!(host, "huggingface.co" | "cas-bridge.xethub.hf.co") || host.ends_with(".cdn.hf.co")),
+                _ => matches!(url.host_str(), Some("github.com" | "release-assets.githubusercontent.com")),
+            }
         {
             attempt.follow()
         } else {

@@ -83,6 +83,13 @@ internal class AiStore(private val context: Context, noteId: String? = null) {
     var enabled: Boolean
         get() = prefs.getBoolean("enabled", false)
         set(value) = prefs.edit().putBoolean("enabled", value).apply()
+    var timeoutSeconds: Int
+        get() = prefs.getInt("timeoutSeconds", 180)
+        set(value) {
+            require(value in 1..Int.MAX_VALUE / 1000)
+            prefs.edit().putInt("timeoutSeconds", value).apply()
+        }
+
     var active: String
         get() = prefs.getString("url", ROUTER) ?: ROUTER
         set(value) = prefs.edit().putString("url", endpoint(value)).apply()
@@ -93,7 +100,7 @@ internal class AiStore(private val context: Context, noteId: String? = null) {
     fun connect(url: String, secret: String = ""): AiNetwork {
         require(enabled && endpoint(url) == url)
         val token = secret.ifEmpty { Vault.open(url, requireNotNull(prefs.getString(slot(url), null))) }
-        val client = AiNetwork(url, token)
+        val client = AiNetwork(url, token, timeoutSeconds)
         if (secret.isNotEmpty()) check(prefs.edit().putString(slot(url), Vault.seal(url, token)).commit())
         return client
     }

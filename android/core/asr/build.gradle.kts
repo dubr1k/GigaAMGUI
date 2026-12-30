@@ -37,6 +37,7 @@ tasks.test {
     }
     // Пути к весам передаются снаружи: моделей в репозитории нет.
     systemProperty("gigaam.vadModel", providers.environmentVariable("GIGAAM_VAD_MODEL").orNull ?: "")
+    systemProperty("gigaam.v4CtcDir", providers.environmentVariable("GIGAAM_V4_CTC_DIR").orNull ?: "")
     systemProperty("gigaam.ctcModel", providers.environmentVariable("GIGAAM_CTC_MODEL").orNull ?: "")
     systemProperty("gigaam.ctcVocab", providers.environmentVariable("GIGAAM_CTC_VOCAB").orNull ?: "")
     systemProperty("gigaam.mlModel", providers.environmentVariable("GIGAAM_ML_MODEL").orNull ?: "")

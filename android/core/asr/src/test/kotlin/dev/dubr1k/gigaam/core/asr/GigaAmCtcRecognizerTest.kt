@@ -106,6 +106,22 @@ class GigaAmCtcRecognizerTest {
         }
     }
 
+    @Test
+    fun recognizesV4CtcWithCharacterVocabulary() {
+        val path = System.getProperty("gigaam.v4CtcDir").orEmpty()
+        assumeTrue(path.isNotBlank())
+        val vocabulary = Vocabulary.parse(File(path, "gigaam_ctc_vocab.txt").readText())
+        assertEquals(145, vocabulary.blankIndex)
+        val features = readFeatures("asr/liquid_smoke_features.f32", 64)
+        GigaAmCtcRecognizer(File(path, "gigaam_ctc_q.onnx").absolutePath, vocabulary).use {
+            val result = it.recognize(features)
+            assertEquals(98, result.outputFrames)
+            assertTrue(result.words.size >= 4)
+            assertTrue(result.words.all { word -> word.endMs > word.startMs && word.endMs <= 3920 })
+            println("v4 CTC: ${result.text}")
+        }
+    }
+
     private fun normalize(text: String): String = text.filterNot { it.isWhitespace() }
 
     private fun cer(reference: String, hypothesis: String): Double {

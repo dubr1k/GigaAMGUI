@@ -13,6 +13,7 @@ ASR_MODELS = {
     "multilingual_large_ctc": "GigaAM Multilingual Large CTC (600M)",
     "v4_rnnt": "GigaAM v4 RNNT (238M)",
     "multilingual_v2_rnnt": "GigaAM Multilingual v2 RNNT (776M)",
+    "v4_ctc": "GigaAM v4 CTC",
     TINYASR_MODEL: "TinyASR (75 languages, CPU)",
 }
 
@@ -55,6 +56,7 @@ ONNX_ASR_MODELS = {
     "v3_e2e_rnnt": "gigaam-v3-e2e-rnnt",
     "multilingual_ctc": "gigaam-multilingual-ctc",
     "multilingual_large_ctc": "gigaam-multilingual-large-ctc",
+    "v4_ctc": "guest363/gigaam-v4-e2e-ctc-int8-onnx",
     "v4_rnnt": "guest363/gigaam-v4-e2e-rnnt-int8-onnx",
     "multilingual_v2_rnnt": "DonYin/gigaam-multilingual-v2-onnx",
 }
@@ -63,6 +65,7 @@ ONNX_ASR_REPOS = {
     "v3_e2e_rnnt": "istupakov/gigaam-v3-onnx",
     "multilingual_ctc": "istupakov/gigaam-multilingual-ctc-onnx",
     "multilingual_large_ctc": "istupakov/gigaam-multilingual-large-ctc-onnx",
+    "v4_ctc": "guest363/gigaam-v4-e2e-ctc-int8-onnx",
     "v4_rnnt": "guest363/gigaam-v4-e2e-rnnt-int8-onnx",
     "multilingual_v2_rnnt": "DonYin/gigaam-multilingual-v2-onnx",
 }

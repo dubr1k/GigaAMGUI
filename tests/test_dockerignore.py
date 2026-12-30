@@ -105,7 +105,7 @@ RUNTIME_FILES = [
     "requirements-sortformer.txt",
     "packaging/tinyasr/build.py",
     "licenses/TinyASR-GPL-3.0.txt",
-    "licenses/TinyASR-Apache-2.0.txt",
+    "licenses/Apache-2.0.txt",
     "licenses/TinyASR-distribution.md",
     "licenses/Silero-VAD-MIT.txt",
     "licenses/Whisper-MIT.txt",

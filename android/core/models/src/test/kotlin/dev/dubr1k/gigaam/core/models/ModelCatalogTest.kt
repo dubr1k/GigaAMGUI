@@ -9,8 +9,8 @@ import org.junit.Test
 class ModelCatalogTest {
 
     @Test
-    fun exposesSixModelsWithUniqueKeys() {
-        assertEquals(6, ModelCatalog.models.size)
+    fun exposesSevenModelsWithUniqueKeys() {
+        assertEquals(7, ModelCatalog.models.size)
         assertEquals(
             ModelCatalog.models.size,
             ModelCatalog.models.map { it.key }.distinct().size,
@@ -20,6 +20,7 @@ class ModelCatalogTest {
                 "v3_ctc",
                 "v3_e2e_rnnt",
                 "multilingual_ctc",
+                "v4_ctc",
                 "v4_rnnt",
                 "multilingual_v2_rnnt",
                 "tinyasr",
@@ -118,6 +119,7 @@ class ModelCatalogTest {
     fun unknownKeyFallsBackToDefault() {
         assertEquals(ModelCatalog.default, ModelCatalog.byKey("нет-такой"))
         assertEquals(ModelCatalog.default, ModelCatalog.byKey(null))
+        assertEquals(ModelCatalog.v4Ctc, ModelCatalog.byKey("v4_ctc"))
         assertEquals(ModelCatalog.v4Rnnt, ModelCatalog.byKey("v4_rnnt"))
         assertEquals(ModelCatalog.v3E2eRnnt, ModelCatalog.byKey("v3_e2e_rnnt"))
     }

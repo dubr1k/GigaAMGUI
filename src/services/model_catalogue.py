@@ -41,7 +41,7 @@ def catalogue(apple: bool):
         precision = "INT8" if int8 or repo in EXPORTS else "FP32"
         if repo in EXPORTS:
             files = tuple(asset.filename for asset in EXPORTS[repo])
-            size = 804 if model == "multilingual_v2_rnnt" else 246
+            size = {"multilingual_v2_rnnt": 804, "v4_rnnt": 246, "v4_ctc": 242}[model]
         elif model == "v3_e2e_rnnt":
             files = ("config.json", "v3_e2e_rnnt_vocab.txt",
                      *(f"v3_e2e_rnnt_{part}{suffix}" for part in ("encoder", "decoder", "joint")))

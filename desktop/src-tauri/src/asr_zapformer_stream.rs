@@ -198,7 +198,88 @@ impl PendingWord {
     }
 }
 
-pub(crate) struct ZapformerStream {
+pub(crate) struct ZapformerStream(StreamEngine);
+
+enum StreamEngine {
+    Rnnt(Box<RnntStream>),
+    Ctc(Box<CtcStream>),
+}
+
+impl ZapformerStream {
+    pub(crate) fn load(base: &Path, stream: &Path, model: ZapformerModel, threads: usize, cancelled: &AtomicBool) -> Result<Self, String> {
+        if model == ZapformerModel::V4Ctc {
+            let engine = crate::asr_zapformer::Zapformer::load(base, model, threads, cancelled)?;
+            return Ok(Self(StreamEngine::Ctc(Box::new(CtcStream {
+                engine, audio: Vec::new(), offset: 0, finished: false,
+            }))));
+        }
+        Ok(Self(StreamEngine::Rnnt(Box::new(RnntStream::load(base, stream, model, threads, cancelled)?))))
+    }
+
+    pub(crate) fn push(&mut self, samples: &[f32], cancelled: &AtomicBool) -> Result<StreamUpdate, String> {
+        match &mut self.0 {
+            StreamEngine::Rnnt(stream) => stream.push(samples, cancelled),
+            StreamEngine::Ctc(stream) => stream.process(samples, false, cancelled),
+        }
+    }
+
+    pub(crate) fn finish(&mut self, cancelled: &AtomicBool) -> Result<StreamUpdate, String> {
+        match &mut self.0 {
+            StreamEngine::Rnnt(stream) => stream.finish(cancelled),
+            StreamEngine::Ctc(stream) => stream.process(&[], true, cancelled),
+        }
+    }
+}
+
+// This full-context export has no streaming graph. Commit at pauses and
+// choose the quietest boundary in the last two seconds of continuous speech.
+struct CtcStream {
+    engine: crate::asr_zapformer::Zapformer,
+    audio: Vec<f32>,
+    offset: u64,
+    finished: bool,
+}
+
+impl CtcStream {
+    fn process(&mut self, samples: &[f32], finish: bool, cancelled: &AtomicBool) -> Result<StreamUpdate, String> {
+        check_cancelled(cancelled)?;
+        if self.finished { return Err("Поток уже завершён".into()); }
+        if samples.iter().any(|x| !x.is_finite()) { return Err("Неконечный аудиосэмпл".into()); }
+        self.finished = finish;
+        self.audio.extend_from_slice(samples);
+        let mut update = StreamUpdate { text: String::new(), words: vec![], partial: None };
+        while !self.audio.is_empty() {
+            let cut = if self.audio.len() >= 10 * RATE {
+                let frame = self.audio[8 * RATE..10 * RATE].chunks_exact(FFT)
+                    .enumerate().map(|(i, a)| (i, a.iter().map(|x| x * x).sum::<f32>()))
+                    .min_by(|a, b| a.1.total_cmp(&b.1)).map_or(0, |(i, _)| i);
+                8 * RATE + frame * FFT + FFT / 2
+            } else if finish || (self.audio.len() >= 2 * RATE
+                && self.audio[self.audio.len() - RATE..].iter().all(|s| s.abs() < 0.008)) {
+                self.audio.len()
+            } else { break };
+            let mut chunk: Vec<_> = self.audio.drain(..cut).collect();
+            let start = self.offset as f64 / RATE as f64;
+            self.offset += cut as u64;
+            let end = self.offset as f64 / RATE as f64;
+            if cut < FFT || chunk.iter().all(|x| x.abs() < 0.0001) { continue; }
+            if cut < RATE { chunk.resize(RATE, 0.0); }
+            let mut result = self.engine.transcribe(&chunk, cancelled)?;
+            for word in &mut result.words {
+                word.start = (start + word.start).min(end);
+                word.end = (start + word.end).min(end);
+            }
+            if !result.text.is_empty() {
+                if !update.text.is_empty() { update.text.push(' '); }
+                update.text.push_str(&result.text);
+                update.words.extend(result.words);
+            }
+        }
+        Ok(update)
+    }
+}
+
+struct RnntStream {
     manifest: Manifest,
     model: ZapformerModel,
     frontend: Box<dyn RuntimeSession>,
@@ -230,7 +311,7 @@ pub(crate) struct ZapformerStream {
     finished: bool,
 }
 
-impl ZapformerStream {
+impl RnntStream {
     /// The caller must keep the verified bundle immutable while sessions load.
     pub(crate) fn load(base: &Path, stream: &Path, model: ZapformerModel, threads: usize, cancelled: &AtomicBool) -> Result<Self, String> {
         check_cancelled(cancelled)?;
@@ -465,6 +546,7 @@ impl ZapformerStream {
 
 fn dimensions(model: ZapformerModel) -> (usize, usize, usize) {
     match model {
+        ZapformerModel::V4Ctc => unreachable!("CTC has no RNNT predictor"),
         ZapformerModel::V4Rnnt => (768, 1024, 10),
         ZapformerModel::MultilingualV2Rnnt => (1024, 4026, 3),
     }

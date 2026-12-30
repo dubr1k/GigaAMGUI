@@ -391,3 +391,26 @@ def test_real_multilingual_coreml_batch_and_long_window(provider):
     assert backend.model.encoder is encoder
     assert backend.capabilities().provider == "CoreMLExecutionProvider", "\n".join(logs)
     assert encoder.get_providers()[0] == "CoreMLExecutionProvider"
+
+
+def test_v4_ctc_collapses_repeats_before_blank_removal(monkeypatch, tmp_path):
+    ort = pytest.importorskip("onnxruntime")
+    pytest.importorskip("onnx_asr")
+    vocab = tmp_path / "gigaam_ctc_vocab.txt"
+    chars = [" ", "л", "а"] + ["б"] * 142 + ["<blk>"]
+    vocab.write_text("".join(f"{ch} {i}\n" for i, ch in enumerate(chars)), encoding="utf-8")
+
+    class Session:
+        def run(self, names, inputs):
+            assert names == ["log_probs"]
+            assert inputs["features"].shape[:2] == (1, 64)
+            assert inputs["feature_lengths"].dtype == np.int64
+            return [np.eye(146, dtype=np.float32)[[1, 1, 145, 1, 0, 0, 2]][None, ...]]
+
+    monkeypatch.setattr(ort, "InferenceSession", lambda *args, **kwargs: Session())
+    model = zapformer_onnx.ZapformerModel(
+        zapformer_onnx._CTC, {vocab.name: vocab, "gigaam_ctc_q.onnx": tmp_path / "model"}, None,
+    )
+    result = model.recognize(np.zeros(16000, dtype=np.float32))
+    assert result.text == "лл а"
+    assert result.timestamps == pytest.approx([0.0, 0.12, 0.16, 0.24])

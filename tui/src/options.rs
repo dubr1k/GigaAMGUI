@@ -23,6 +23,7 @@ pub(crate) const MODEL_OPTIONS: &[(&str, &str)] = &[
     ("multilingual_ctc", "Multilingual CTC (220M)"),
     ("multilingual_large_ctc", "Multilingual Large CTC (600M)"),
     ("tinyasr-en-ru-uk", "TinyASR (75 languages, CPU)"),
+    ("v4_ctc", "GigaAM v4 CTC (ONNX INT8)"),
 ];
 
 pub(crate) const ONNX_PROVIDERS: [&str; 6] =

@@ -74,6 +74,7 @@ fun AiSettings(onBack: () -> Unit) {
     val store = remember(context) { AiStore(context) }
     var library by remember { mutableStateOf(false) }
     var enabled by remember { mutableStateOf(store.enabled) }
+    var timeout by remember { mutableStateOf(store.timeoutSeconds.toString()) }
     var provider by remember { mutableStateOf(store.active.takeIf { it == ROUTER || it == OPEN_AI }.orEmpty()) }
     var custom by remember { mutableStateOf(if (provider.isEmpty()) store.active else "") }
     if (library) {
@@ -89,6 +90,20 @@ fun AiSettings(onBack: () -> Unit) {
             }
             if (enabled) {
                 item {
+                    val valid = timeout.toIntOrNull()?.let { it in 1..Int.MAX_VALUE / 1000 } == true
+                    OutlinedTextField(
+                        value = timeout,
+                        onValueChange = { value ->
+                            timeout = value
+                            value.toIntOrNull()?.takeIf { it in 1..Int.MAX_VALUE / 1000 }?.let { store.timeoutSeconds = it }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                        label = { Text(stringResource(S.ai_timeout)) },
+                        isError = !valid,
+                        supportingText = { Text(stringResource(if (valid) S.ai_timeout_hint else S.ai_timeout_error)) },
+                    )
                     Text(stringResource(S.ai_provider), style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(ROUTER to "OpenRouter", OPEN_AI to "OpenAI", "" to stringResource(S.ai_custom)).forEach { (id, name) ->

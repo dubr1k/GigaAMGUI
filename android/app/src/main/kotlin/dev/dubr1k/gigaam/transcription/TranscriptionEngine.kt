@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.transcription
 
+import dev.dubr1k.gigaam.core.media.DecodeProgress
 import dev.dubr1k.gigaam.core.diarization.SpeakerProgress
 import android.content.Context
 import dev.dubr1k.gigaam.R
@@ -64,9 +65,9 @@ class TranscriptionEngine(
     private var pipeline: TranscriptionPipeline? = null
 
     @Synchronized
-    fun decodeWithTrack(source: QueuedFile): DecodedAudio {
-        val recorded = source.file ?: return decoder.decodeWithTrack(source.uri)
-        val clip = PcmSpool.decode(cacheDir, Resampler(), Resampler.TARGET_RATE) {
+    fun decodeWithTrack(source: QueuedFile, onProgress: DecodeProgress = { _, _ -> }): DecodedAudio {
+        val recorded = source.file ?: return decoder.decodeWithTrack(source.uri, onProgress = onProgress)
+        val clip = PcmSpool.decode(cacheDir, Resampler(), Resampler.TARGET_RATE, onProgress = onProgress) {
             WavDecoder().appendRecording(recorded, it)
         }
         return DecodedAudio(clip = clip, audioTrackIndex = 1, decoderKind = "wav")

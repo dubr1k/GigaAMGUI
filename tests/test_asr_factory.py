@@ -296,3 +296,15 @@ def test_new_models_auto_select_onnx_on_intel_macos(model):
     backend, reason = _auto_arm64(machine_name="x86_64", model_name=model, model_revision=model)
     assert isinstance(backend, OnnxBackend)
     assert reason and "x86_64" in reason
+
+
+@pytest.mark.parametrize("requested", ["auto", "onnx", "pytorch", "mlx"])
+def test_v4_ctc_uses_pinned_onnx_export_for_all_client_defaults(requested):
+    backend, _ = create_backend_from_config(
+        requested_backend=requested, model_name="e2e_rnnt", model_revision="v4_ctc",
+        mlx_model_repo="repo/mlx", allow_fallback=True, platform_name="darwin", machine_name="arm64",
+    )
+    assert isinstance(backend, OnnxBackend)
+    assert backend.model_revision == "v4_ctc"
+    assert backend.requested_provider == "cpu"
+    assert backend.quantization == "int8"

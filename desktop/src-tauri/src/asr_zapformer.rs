@@ -1,4 +1,4 @@
-//! Full-context GigaAM v4 / Multilingual v2 RNNT inference.
+//! Full-context GigaAM v4 / Multilingual v2 RNNT and v4 CTC inference.
 //!
 //! The caller must first verify the complete bundle with `asr_zapformer_assets`
 //! and keep its application-controlled directory immutable while sessions load.
@@ -24,6 +24,7 @@ const TOKENIZER: &str = "rnnt_e2e_tokenizer.model";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ZapformerModel {
     V4Rnnt,
+    V4Ctc,
     MultilingualV2Rnnt,
 }
 
@@ -31,6 +32,7 @@ impl ZapformerModel {
     pub(crate) fn id(self) -> &'static str {
         match self {
             Self::V4Rnnt => "v4_rnnt",
+            Self::V4Ctc => "v4_ctc",
             Self::MultilingualV2Rnnt => "multilingual_v2_rnnt",
         }
     }
@@ -38,6 +40,7 @@ impl ZapformerModel {
 
     fn dimensions(self) -> (usize, usize, usize) {
         match self {
+            Self::V4Ctc => unreachable!("CTC has no RNNT predictor"),
             Self::V4Rnnt => (768, 1024, 10),
             Self::MultilingualV2Rnnt => (1024, 4026, 3),
         }
@@ -57,10 +60,17 @@ fn check_cancelled(cancelled: &AtomicBool) -> Result<(), String> {
 pub(crate) struct Zapformer {
     model: ZapformerModel,
     encoder: Box<dyn RuntimeSession>,
-    decoder: Box<dyn RuntimeSession>,
-    joint: Box<dyn RuntimeSession>,
-    tokenizer: SentencePieceProcessor,
+    head: Head,
     mel: Mel,
+}
+
+enum Head {
+    Ctc(Vec<String>),
+    Rnnt {
+        decoder: Box<dyn RuntimeSession>,
+        joint: Box<dyn RuntimeSession>,
+        tokenizer: Box<SentencePieceProcessor>,
+    },
 }
 
 pub(crate) struct ZapformerResult {
@@ -71,20 +81,32 @@ pub(crate) struct ZapformerResult {
 impl Zapformer {
     pub(crate) fn load(dir: &Path, model: ZapformerModel, threads: usize, cancelled: &AtomicBool) -> Result<Self, String> {
         check_cancelled(cancelled)?;
-        let tokenizer = SentencePieceProcessor::open(dir.join(TOKENIZER)).map_err(|e| format!("Не удалось загрузить токенизатор: {e}"))?;
-        if tokenizer.model().vocab_size() != model.dimensions().1 {
-            return Err("Размер словаря не соответствует модели".into());
-        }
         let runtime = cpu_factory().create(threads.max(1)).map_err(|e| format!("Не удалось запустить ONNX Runtime: {e}"))?;
         // Avoid ORT's optimized-encoder cache: the multilingual graph has
         // external data, and writing a second 3 GB copy is unnecessary here.
         let load = |name: &str| runtime.load_session(&dir.join(name), false).map_err(|e| format!("Не удалось загрузить {name}: {e}"));
+        if model == ZapformerModel::V4Ctc {
+            let vocab = std::fs::read_to_string(dir.join("gigaam_ctc_vocab.txt")).map_err(|e| e.to_string())?;
+            let tokens = vocab.lines().enumerate().map(|(i, line)| {
+                line.strip_suffix(&format!(" {i}")).map(str::to_owned).ok_or("Неверный индекс в словаре CTC")
+            }).collect::<Result<Vec<_>, _>>()?;
+            if tokens.len() != 146 || tokens[0] != " " || tokens[145] != "<blk>" {
+                return Err("Неверный словарь v4 CTC".into());
+            }
+            let encoder = load("gigaam_ctc_q.onnx")?;
+            check_cancelled(cancelled)?;
+            return Ok(Self { model, encoder, head: Head::Ctc(tokens), mel: Mel::new() });
+        }
+        let tokenizer = SentencePieceProcessor::open(dir.join(TOKENIZER)).map_err(|e| format!("Не удалось загрузить токенизатор: {e}"))?;
+        if tokenizer.model().vocab_size() != model.dimensions().1 {
+            return Err("Размер словаря не соответствует модели".into());
+        }
         let encoder = load(GRAPHS[0])?;
         check_cancelled(cancelled)?;
         let decoder = load(GRAPHS[1])?;
         let joint = load(GRAPHS[2])?;
         check_cancelled(cancelled)?;
-        Ok(Self { model, encoder, decoder, joint, tokenizer, mel: Mel::new() })
+        Ok(Self { model, encoder, head: Head::Rnnt { decoder, joint, tokenizer: Box::new(tokenizer) }, mel: Mel::new() })
     }
 
     /// PCM must be mono f32 at 16 kHz. Long files must be segmented by the
@@ -105,6 +127,11 @@ impl Zapformer {
             inputs.push(f32_tensor(&[1, 32], language)?);
         }
         let mut outputs = self.encoder.run(&inputs).map_err(|e| format!("Ошибка encoder: {e}"))?;
+        check_cancelled(cancelled)?;
+        let Head::Rnnt { decoder, joint, tokenizer } = &mut self.head else {
+            if outputs.len() != 1 { return Err("Неожиданные выходы CTC".into()); }
+            return self.decode_ctc(&outputs[0]);
+        };
         if outputs.len() != 2 { return Err("Неожиданные выходы encoder".into()); }
         let lengths = outputs.pop().unwrap();
         let encoded = outputs.pop().unwrap();
@@ -137,14 +164,14 @@ impl Zapformer {
             for _ in 0..max_symbols {
                 check_cancelled(cancelled)?;
                 if !have_prediction {
-                    self.decoder.run_f32_into(&decoder_inputs, &mut [&mut predicted, &mut next_h, &mut next_c]).map_err(|e| format!("Ошибка decoder: {e}"))?;
+                    decoder.run_f32_into(&decoder_inputs, &mut [&mut predicted, &mut next_h, &mut next_c]).map_err(|e| format!("Ошибка decoder: {e}"))?;
                     if predicted.len() != HIDDEN || next_h.len() != HIDDEN || next_c.len() != HIDDEN {
                         return Err("Неожиданная форма выхода decoder".into());
                     }
                     joint_inputs[1].as_f32_mut().ok_or("Неверный вход joint")?.copy_from_slice(&predicted);
                     have_prediction = true;
                 }
-                self.joint.run_f32_into(&joint_inputs, &mut [&mut logits]).map_err(|e| format!("Ошибка joint: {e}"))?;
+                joint.run_f32_into(&joint_inputs, &mut [&mut logits]).map_err(|e| format!("Ошибка joint: {e}"))?;
                 if logits.len() != blank + 1 || logits.iter().any(|v| !v.is_finite()) {
                     return Err("Некорректный выход joint".into());
                 }
@@ -160,9 +187,36 @@ impl Zapformer {
                 have_prediction = false;
             }
         }
-        let text = self.tokenizer.decode_ids(&tokens).map_err(|e| format!("Ошибка токенизатора: {e}"))?;
+        let text = tokenizer.decode_ids(&tokens).map_err(|e| format!("Ошибка токенизатора: {e}"))?;
         let words = self.words(&tokens, &token_frames, &confidences, samples.len() as f64 / RATE as f64 / length as f64)?;
         Ok(ZapformerResult { text, words })
+    }
+
+    fn decode_ctc(&self, output: &Tensor) -> Result<ZapformerResult, String> {
+        let Head::Ctc(vocab) = &self.head else { return Err("Нет словаря CTC".into()) };
+        let shape = output.shape().dims();
+        if shape.len() != 3 || shape[0] != 1 || shape[2] != vocab.len() {
+            return Err("Неожиданная форма выхода CTC".into());
+        }
+        let view = output.view();
+        let data = view.data().as_f32().ok_or("Неверный тип выхода CTC")?;
+        if data.iter().any(|v| !v.is_finite()) { return Err("Некорректный выход CTC".into()); }
+        let blank = vocab.len() - 1;
+        let mut previous = blank;
+        let (mut text, mut tokens, mut frames, mut scores) = (String::new(), vec![], vec![], vec![]);
+        for (frame, row) in data.chunks_exact(vocab.len()).enumerate() {
+            let mut best = 0;
+            for i in 1..row.len() { if row[i] > row[best] { best = i; } }
+            if best != blank && best != previous {
+                text.push_str(&vocab[best]);
+                tokens.push(best);
+                frames.push(frame);
+                scores.push(row[best].exp().min(1.0));
+            }
+            previous = best;
+        }
+        let words = self.words(&tokens, &frames, &scores, 0.04)?;
+        Ok(ZapformerResult { text: text.trim().into(), words })
     }
 
     fn words(&self, tokens: &[usize], frames: &[usize], confidence: &[f32], frame_shift: f64) -> Result<Vec<WordInfo>, String> {
@@ -180,7 +234,10 @@ impl Zapformer {
             word.clear();
         };
         for ((&token, &frame), &score) in tokens.iter().zip(frames).zip(confidence) {
-            let piece = self.tokenizer.id_to_piece(token).map_err(|e| format!("Ошибка токенизатора: {e}"))?;
+            let piece = match &self.head {
+                Head::Ctc(vocab) => vocab[token].as_str(),
+                Head::Rnnt { tokenizer, .. } => tokenizer.id_to_piece(token).map_err(|e| format!("Ошибка токенизатора: {e}"))?,
+            };
             if piece.starts_with('▁') || piece == " " {
                 if count != 0 { commit(&mut words, &mut word, start, end, sum, count); }
                 count = 0;
@@ -248,5 +305,27 @@ impl Mel {
             }
         }
         Ok((output, frames))
+    }
+}
+
+#[cfg(test)]
+mod ctc_tests {
+    use super::*;
+
+    #[test]
+    fn v4_ctc_keeps_repeated_letters_with_a_blank_and_word_times() {
+        let root = match std::env::var_os("GIGAAM_V4_CTC_DIR") {
+            Some(dir) => dir,
+            None => return,
+        };
+        let model = Zapformer::load(Path::new(&root), ZapformerModel::V4Ctc, 2, &AtomicBool::new(false)).unwrap();
+        let mut scores = vec![-100.0; 146 * 7];
+        for (frame, id) in [1, 1, 145, 1, 0, 0, 1].into_iter().enumerate() {
+            scores[frame * 146 + id] = 0.0;
+        }
+        let result = model.decode_ctc(&f32_tensor(&[1, 7, 146], scores).unwrap()).unwrap();
+        assert_eq!(result.text, "!! !");
+        assert_eq!(result.words.len(), 2);
+        assert_eq!(result.words[1].start, 0.24);
     }
 }

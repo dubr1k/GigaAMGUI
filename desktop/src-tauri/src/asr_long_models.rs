@@ -137,7 +137,7 @@ fn shared_path(asr: &Path, name: &str, spec: ModelSpec<'_>, cancel: &AtomicBool,
         return Err(format!("Повреждён файл {}. Переместите его и повторите загрузку", dest.display()));
     }
     for id in super::super::MODELS.iter().map(|m| m.0)
-        .chain(["v4_rnnt", "multilingual_v2_rnnt", super::super::TINYASR_ID])
+        .chain(["v4_rnnt", "v4_ctc", "multilingual_v2_rnnt", super::super::TINYASR_ID])
     {
         super::super::check_cancelled(cancel)?;
         let old = root.join(id);

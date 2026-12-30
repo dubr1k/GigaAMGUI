@@ -20,7 +20,11 @@
     <string name="action_copy">Копировать текст</string>
     <string name="action_another">Другой файл</string>
     <string name="action_back">Вернуться</string>
-    <string name="state_decoding">Читаю файл</string>
+    <string name="ai_timeout">Таймаут API, сек</string>
+    <string name="ai_timeout_hint">Сколько ждать ответа модели. По умолчанию 180 с.</string>
+    <string name="ai_timeout_error">Введите от 1 до 2147483 секунд. Пока действует прежнее значение.</string>
+    <string name="state_decoding_seconds">Прочитано %1$d с аудио</string>
+    <string name="state_decoding">Подготовка аудио</string>
     <string name="state_transcribing">Распознаю речь</string>
     <string name="state_failed">Не получилось</string>
     <string name="progress_percent">Готово %1$d %%</string>

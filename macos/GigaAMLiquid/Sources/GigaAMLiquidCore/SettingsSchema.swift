@@ -6,7 +6,7 @@ import Foundation
 /// (src/config.py, src/tui_worker.py); pytest compares them.
 public enum SettingsSchema {
     public static let backends = ["auto", "mlx", "onnx", "pytorch"]
-    public static let models = ["v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt", "tinyasr-en-ru-uk"]
+    public static let models = ["v3_e2e_rnnt", "multilingual_ctc", "multilingual_large_ctc", "v4_rnnt", "multilingual_v2_rnnt", "v4_ctc", "tinyasr-en-ru-uk"]
     /// Intel's bundled worker has neither PyTorch nor MLX.
     public static var availableModels: [String] {
         #if arch(arm64)

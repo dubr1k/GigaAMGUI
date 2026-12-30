@@ -423,7 +423,7 @@ class OnnxBackend:
             segmentation_fallback_reason=self.segmentation_fallback_reason,
             provider=selection.providers[0] if selection else None,
             quantization=self.quantization or (
-                "int8" if self.model_revision in {"v4_rnnt", "multilingual_v2_rnnt"} else None
+                "int8" if self.model_revision in {"v4_rnnt", "multilingual_v2_rnnt", "v4_ctc"} else None
             ),
             provider_fallback_reason=selection.fallback_reason if selection else None,
         )

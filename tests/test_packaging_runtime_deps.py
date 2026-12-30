@@ -383,7 +383,7 @@ def test_collect_tinyasr_runtime_requires_both_libraries_sources_and_notices(mon
         with pytest.raises(SystemExit, match="TinyASR runtime/source missing"):
             common.collect_tinyasr_runtime(tmp_path)
         for path in (
-            "LICENSE", "licenses/TinyASR-GPL-3.0.txt", "licenses/TinyASR-Apache-2.0.txt", "licenses/TinyASR-distribution.md",
+            "LICENSE", "licenses/TinyASR-GPL-3.0.txt", "licenses/Apache-2.0.txt", "licenses/TinyASR-distribution.md",
             "licenses/Silero-VAD-MIT.txt", "licenses/Whisper-MIT.txt",
             "packaging/tinyasr/build.py",
             "build/tinyasr/native/tinyasr-source.tar.gz", "build/tinyasr/native/tinylid-source.tar.gz",
@@ -398,7 +398,7 @@ def test_collect_tinyasr_runtime_requires_both_libraries_sources_and_notices(mon
             f"{prefix}tinyasr{suffix}", f"{prefix}tinylid{suffix}",
         ]
         assert [Path(p).name for p, _ in datas] == [
-            "LICENSE", "TinyASR-GPL-3.0.txt", "TinyASR-Apache-2.0.txt", "TinyASR-distribution.md",
+            "LICENSE", "TinyASR-GPL-3.0.txt", "Apache-2.0.txt", "TinyASR-distribution.md",
             "Silero-VAD-MIT.txt", "Whisper-MIT.txt",
             "build.py", "tinyasr-source.tar.gz", "tinylid-source.tar.gz",
         ]

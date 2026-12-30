@@ -155,7 +155,6 @@ checkpoints/
 !licenses/pyannote-community-NOTICES.txt
 !licenses/GigaAM-MIT.txt
 !licenses/TinyASR-GPL-3.0.txt
-!licenses/TinyASR-Apache-2.0.txt
 !licenses/Silero-VAD-MIT.txt
 !licenses/Whisper-MIT.txt
 !requirements.txt

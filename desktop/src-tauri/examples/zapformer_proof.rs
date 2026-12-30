@@ -45,9 +45,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let streaming = first == "--stream";
     let selected = if streaming { args.next().ok_or("expected model")? } else { first };
     let model = match selected.as_str() {
+        "v4_ctc" => ZapformerModel::V4Ctc,
         "v4" => ZapformerModel::V4Rnnt,
         "multilingual" => ZapformerModel::MultilingualV2Rnnt,
-        _ => return Err("expected v4 or multilingual".into()),
+        _ => return Err("expected v4, v4_ctc or multilingual".into()),
     };
     let dir = args.next().ok_or("expected model directory")?;
     let stream_dir = if streaming {

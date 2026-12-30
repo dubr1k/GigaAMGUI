@@ -76,7 +76,7 @@ class TranscriptionViewModelTest {
         streaming: () -> Boolean = { true },
         transcribe: suspend (PcmSource, TranscriptionListener?) -> Transcript,
     ) = TranscriptionViewModel(
-        decode = { source -> DecodedAudio(files[source.uri.toString()] ?: error("нет такого файла")) },
+        decode = { source, _ -> DecodedAudio(files[source.uri.toString()] ?: error("нет такого файла")) },
         jobModel = { JobModel(ModelCatalog.v3Ctc) },
         transcribe = { _, clip, listener -> transcribe(clip, listener) },
         history = history,
@@ -102,7 +102,7 @@ class TranscriptionViewModelTest {
         }
         val vm = TranscriptionViewModel(
             jobModel = { JobModel(ModelCatalog.v4Rnnt) },
-            decode = { DecodedAudio(source, 3, "ffmpeg") },
+            decode = { _, _ -> DecodedAudio(source, 3, "ffmpeg") },
             transcribe = { _, input, _ ->
                 assertTrue(input === source)
                 assertEquals(0, closes)
@@ -133,7 +133,7 @@ class TranscriptionViewModelTest {
         lateinit var vm: TranscriptionViewModel
         vm = TranscriptionViewModel(
             jobModel = { JobModel(ModelCatalog.v4Rnnt) },
-            decode = {
+            decode = { _, _ ->
                 vm.reset()
                 DecodedAudio(source)
             },
@@ -178,7 +178,7 @@ class TranscriptionViewModelTest {
 
     @Test fun tinyChoicesAreScopedToOneQueueAndSurviveRecovery() = runTest(dispatcher) {
         var model = JobModel(ModelCatalog.tinyAsr, "ru")
-        val vm = TranscriptionViewModel(jobModel = { model }, decode = { error("unexpected decode") },
+        val vm = TranscriptionViewModel(jobModel = { model }, decode = { _, _ -> error("unexpected decode") },
             speakerDefault = { 4 }, transcribe = { _, _, _ -> error("unexpected ASR") })
         val launched = mutableListOf<WorkQueue>()
         vm.dispatch = { launched.add(it) }
@@ -218,7 +218,7 @@ class TranscriptionViewModelTest {
         var analysed = 0
         val vm = TranscriptionViewModel(
             jobModel = { JobModel(ModelCatalog.tinyAsr, "ru") },
-            decode = { DecodedAudio(clip()) }, speakerDefault = { 2 },
+            decode = { _, _ -> DecodedAudio(clip()) }, speakerDefault = { 2 },
             transcribe = { model, _, _ -> seen.add(model.tinyLanguage); transcript("speech") },
             assignSpeakers = { _, _, raw, _, _ -> analysed++; raw },
             background = dispatcher, io = dispatcher,
@@ -280,7 +280,7 @@ class TranscriptionViewModelTest {
         lateinit var vm: TranscriptionViewModel
         vm = TranscriptionViewModel(
             jobModel = { JobModel(ModelCatalog.v4Rnnt) },
-            decode = { DecodedAudio(clip()) },
+            decode = { _, _ -> DecodedAudio(clip()) },
             speakerDefault = { saved },
             rememberCount = { saved = it },
             transcribe = { _, _, listener ->
@@ -323,7 +323,7 @@ class TranscriptionViewModelTest {
         val blocked = File(historyDir, "not-a-directory").apply { writeText("blocked") }
         val vm = TranscriptionViewModel(
             jobModel = { JobModel(ModelCatalog.v4Rnnt) },
-            decode = { DecodedAudio(clip()) },
+            decode = { _, _ -> DecodedAudio(clip()) },
             transcribe = { _, _, _ -> transcript("готовый текст") },
             history = HistoryStore(blocked), background = dispatcher, io = dispatcher,
         )
@@ -346,7 +346,7 @@ class TranscriptionViewModelTest {
         val decoded = mutableListOf<String>()
         val vm = TranscriptionViewModel(
             jobModel = { error("do not read current settings") },
-            decode = { decoded.add(it.name); DecodedAudio(clip()) },
+            decode = { file, _ -> decoded.add(file.name); DecodedAudio(clip()) },
             transcribe = { _, _, _ -> error("must reuse the checkpoint") },
             assignSpeakers = { _, _, raw, count, _ ->
                 assertEquals(3, count)
@@ -437,7 +437,7 @@ class TranscriptionViewModelTest {
         lateinit var model: TranscriptionViewModel
         model = TranscriptionViewModel(
             jobModel = { selected },
-            decode = {
+            decode = { _, _ ->
                 decodingLabels += (model.state.value as TranscriptionState.Decoding).modelLabel
                 DecodedAudio(clip())
             },
@@ -463,7 +463,7 @@ class TranscriptionViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(original, original, replacement), recognizedWith)
-        val expected = listOf("GigaAM v4 (RNN-T)", "GigaAM v4 (RNN-T)", "TinyASR (INT4)")
+        val expected = listOf("GigaAM v4 RNN-T", "GigaAM v4 RNN-T", "TinyASR (INT4)")
         assertEquals(expected, decodingLabels)
         assertEquals(expected, progressLabels)
         assertEquals(expected.last(), (model.state.value as TranscriptionState.Done).modelLabel)
@@ -595,7 +595,7 @@ class TranscriptionViewModelTest {
             durationSeconds = 4.0,
         )
         val vm = TranscriptionViewModel(
-            decode = { DecodedAudio(clip(seconds = 4)) },
+            decode = { _, _ -> DecodedAudio(clip(seconds = 4)) },
             jobModel = { JobModel(ModelCatalog.v3Ctc) },
             transcribe = { _, _, _ -> original },
             history = history,

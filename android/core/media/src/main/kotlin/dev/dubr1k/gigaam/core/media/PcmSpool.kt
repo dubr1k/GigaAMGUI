@@ -5,17 +5,29 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** Доля декодированной дорожки (если известна длительность) и секунды готового PCM. */
+typealias DecodeProgress = (Float?, Int) -> Unit
+
 /** Записывает целевое моно на диск; VAD, ASR и диаризация читают свои окна независимо. */
 class PcmSpool private constructor(
     private val file: RandomAccessFile,
     private val resampler: Resampler,
     private val targetRate: Int,
     private val maxSamples: Long,
+    private val onProgress: DecodeProgress?,
 ) {
     private val buffer = ByteBuffer.allocate(64 * 1024).order(ByteOrder.nativeOrder())
     private var stream: Resampler.Stream? = null
     private var rate = 0
     private var size = 0L
+
+    private var durationUs = 0L
+    private var lastStep = -1
+
+    /** Вызывается также из FFmpeg JNI после выбора дорожки. */
+    fun reportDuration(microseconds: Long) {
+        durationUs = microseconds.coerceAtLeast(0)
+    }
 
     class TooLong : Exception()
 
@@ -39,6 +51,15 @@ class PcmSpool private constructor(
             sum / channels
         }
         checkNotNull(stream).append(mono)
+        if (onProgress != null) {
+            val seconds = size.toDouble() / targetRate
+            val fraction = if (durationUs > 0) (seconds * 1_000_000 / durationUs).toFloat().coerceIn(0f, 1f) else null
+            val step = if (fraction == null) seconds.toInt() else (fraction * 100).toInt()
+            if (step > lastStep) {
+                lastStep = step
+                onProgress(fraction, seconds.toInt())
+            }
+        }
     }
 
     private fun flush() {
@@ -84,6 +105,7 @@ class PcmSpool private constructor(
             resampler: Resampler,
             targetRate: Int,
             maxSamples: Long = Int.MAX_VALUE.toLong(),
+            onProgress: DecodeProgress? = null,
             feed: (PcmSpool) -> Unit,
         ): PcmSource {
             require(maxSamples in 1..Int.MAX_VALUE.toLong())
@@ -97,7 +119,7 @@ class PcmSpool private constructor(
             try {
                 // Android/Linux: после unlink даже аварийный выход не оставит запись на диске.
                 check(tmp.delete())
-                val spool = PcmSpool(file, resampler, targetRate, maxSamples)
+                val spool = PcmSpool(file, resampler, targetRate, maxSamples, onProgress)
                 feed(spool)
                 return spool.finish()
             } catch (error: Throwable) {

@@ -14,6 +14,8 @@ object ModelCatalog {
     private const val V3_REPO = "https://huggingface.co/istupakov/gigaam-v3-onnx/resolve/main"
     private const val MULTILINGUAL_REPO =
         "https://huggingface.co/istupakov/gigaam-multilingual-ctc-onnx/resolve/main"
+    private const val V4_CTC_REPO =
+        "https://huggingface.co/guest363/gigaam-v4-e2e-ctc-int8-onnx/resolve/cba7ac76a55dc9aaa3a6982e16d71552d266e8cc"
     private const val V4_REPO = "https://huggingface.co/guest363/gigaam-v4-e2e-rnnt-int8-onnx/resolve/main"
     private const val MULTILINGUAL_V2_REPO =
         "https://huggingface.co/DonYin/gigaam-multilingual-v2-onnx/resolve/main"
@@ -189,10 +191,30 @@ object ModelCatalog {
         vocabulary = multilingualVocabulary,
     )
 
+    /** E2E CTC с посимвольным словарём, 146 классов и шагом 40 мс. */
+    val v4Ctc = AsrModelSpec(
+        key = "v4_ctc",
+        title = "GigaAM v4 CTC",
+        note = "Русский и английский",
+        kind = AsrModelKind.CTC,
+        primary = ModelFile(
+            name = "gigaam_ctc_q.onnx",
+            url = "$V4_CTC_REPO/gigaam_ctc_q.onnx",
+            sizeBytes = 241_822_980L,
+            sha256 = "0123bcccbe25b4e6775b9350d87e8fb77812fd07ea80cbbaee0f4dbe243d3750",
+        ),
+        vocabulary = ModelFile(
+            name = "gigaam_ctc_vocab.txt",
+            url = "$V4_CTC_REPO/gigaam_ctc_vocab.txt",
+            sizeBytes = 841L,
+            sha256 = "4d2eff5a043cc91a9b42a58640acffd9081465067c300250dd261828b0cb6e86",
+        ),
+    )
+
     /** v4: новое поколение, лучше на дальней речи и шуме, английский и русский. */
     val v4Rnnt = AsrModelSpec(
         key = "v4_rnnt",
-        title = "GigaAM v4",
+        title = "GigaAM v4 RNN-T",
         note = "Русский и английский",
         kind = AsrModelKind.RNNT,
         primary = v4Encoder,
@@ -254,7 +276,7 @@ object ModelCatalog {
     )
 
     val models: List<AsrModelSpec> =
-        listOf(v3Ctc, v3E2eRnnt, multilingualCtc, v4Rnnt, multilingualV2Rnnt, tinyAsr)
+        listOf(v3Ctc, v3E2eRnnt, multilingualCtc, v4Ctc, v4Rnnt, multilingualV2Rnnt, tinyAsr)
 
     val default: AsrModelSpec = v3Ctc
 

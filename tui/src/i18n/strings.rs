@@ -944,8 +944,8 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ),
     (
         "usage.model",
-        "Использование: /model v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk",
-        "Usage: /model v3_e2e_rnnt|v4_rnnt|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk",
+        "Использование: /model v3_e2e_rnnt|v4_rnnt|v4_ctc|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk",
+        "Usage: /model v3_e2e_rnnt|v4_rnnt|v4_ctc|multilingual_v2_rnnt|multilingual_ctc|multilingual_large_ctc|tinyasr-en-ru-uk",
     ),
     (
         "usage.formats",

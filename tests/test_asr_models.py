@@ -19,6 +19,7 @@ def test_unknown_model_is_rejected():
         ("e2e_rnnt", "gigaam-v3-e2e-rnnt"),
         ("multilingual_ctc", "gigaam-multilingual-ctc"),
         ("multilingual_large_ctc", "gigaam-multilingual-large-ctc"),
+        ("v4_ctc", "guest363/gigaam-v4-e2e-ctc-int8-onnx"),
         ("v4_rnnt", "guest363/gigaam-v4-e2e-rnnt-int8-onnx"),
         ("multilingual_v2_rnnt", "DonYin/gigaam-multilingual-v2-onnx"),
     ],

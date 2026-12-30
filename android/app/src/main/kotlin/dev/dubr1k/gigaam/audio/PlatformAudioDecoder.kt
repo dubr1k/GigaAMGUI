@@ -1,5 +1,6 @@
 package dev.dubr1k.gigaam.audio
 
+import dev.dubr1k.gigaam.core.media.DecodeProgress
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -31,7 +32,7 @@ class PlatformAudioDecoder(
 ) {
 
     /** Декодирует первую аудиодорожку контейнера и возвращает её 1-индекс среди аудиодорожек. */
-    fun decodeWithTrack(uri: Uri): DecodedAudio {
+    fun decodeWithTrack(uri: Uri, onProgress: DecodeProgress? = null): DecodedAudio {
         val extractor = MediaExtractor()
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
@@ -56,7 +57,10 @@ class PlatformAudioDecoder(
             val mime = inputFormat.getString(MediaFormat.KEY_MIME)
                 ?: throw LocalizedError(R.string.error_codec)
 
-            val clip = PcmSpool.decode(context.cacheDir, resampler, targetSampleRate) { output ->
+            val clip = PcmSpool.decode(context.cacheDir, resampler, targetSampleRate, onProgress = onProgress) { output ->
+                if (inputFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                    output.reportDuration(inputFormat.getLong(MediaFormat.KEY_DURATION))
+                }
                 decodeTrack(extractor, inputFormat, mime, output)
             }
             return DecodedAudio(clip = clip, audioTrackIndex = audioOrdinal, decoderKind = DECODER_PLATFORM)

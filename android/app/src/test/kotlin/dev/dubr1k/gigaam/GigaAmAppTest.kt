@@ -123,12 +123,18 @@ class GigaAmAppTest {
     }
 
     @Test
+    fun readingAudioStartsWithVisibleProgress() {
+        setState(TranscriptionState.Decoding("meeting.wav", "GigaAM v4 CTC", fraction = 0.5f))
+        compose.onNodeWithText(context.getString(R.string.progress_percent, 5)).assertIsDisplayed()
+    }
+
+    @Test
     fun transcribingStateShowsFileNameAndProgress() {
         setState(TranscriptionState.Transcribing("интервью.m4a", 60.0, 30.0, "GigaAM v3 (CTC)"))
 
         compose.onNodeWithText("интервью.m4a").assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.state_transcribing)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.progress_percent, 50)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.progress_percent, 54)).assertIsDisplayed()
     }
 
     @Test
@@ -145,7 +151,7 @@ class GigaAmAppTest {
         ))
         compose.onNodeWithText(context.getString(R.string.state_transcribing)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.speaker_features)).assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.progress_percent, 25)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.progress_percent, 83)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.queue_position, 2, 3)).assertIsDisplayed()
         compose.onNodeWithText("реплика").assertIsDisplayed()
     }
@@ -157,7 +163,7 @@ class GigaAmAppTest {
         val store = dev.dubr1k.gigaam.core.history.HistoryStore(path)
         store.save(record)
         val vm = TranscriptionViewModel(history = store, io = kotlinx.coroutines.Dispatchers.Main.immediate,
-            decode = { error("decode") }, jobModel = { error("model") }, transcribe = { _, _, _ -> error("ASR") })
+            decode = { _, _ -> error("decode") }, jobModel = { error("model") }, transcribe = { _, _, _ -> error("ASR") })
         vm.openRecord(record.id)
         compose.setContent {
             GigaAmTheme(dynamicColor = false) {

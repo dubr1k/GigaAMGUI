@@ -137,7 +137,16 @@ static int decode_internal(
         }
         *selected_audio_track = audio_ordinal;
     }
-    AVCodecParameters *par = fmt->streams[index]->codecpar;
+    AVStream *stream = fmt->streams[index];
+    int64_t duration = stream->duration > 0
+        ? av_rescale_q(stream->duration, stream->time_base, AV_TIME_BASE_Q) : fmt->duration;
+    if (duration > 0) {
+        jmethodID report = (*env)->GetMethodID(env, cls, "reportDuration", "(J)V");
+        if (!report) goto done;
+        (*env)->CallVoidMethod(env, sink, report, (jlong)duration);
+        if ((*env)->ExceptionCheck(env)) goto done;
+    }
+    AVCodecParameters *par = stream->codecpar;
     const AVCodec *codec = avcodec_find_decoder(par->codec_id);
     if (!codec || codec->type != AVMEDIA_TYPE_AUDIO) goto done;
     ctx = avcodec_alloc_context3(codec);

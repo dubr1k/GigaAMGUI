@@ -14,6 +14,12 @@
 
 > «Авто» определяет русский, английский и украинский. Другие языки выбирайте вручную. Перед поездкой без интернета один раз обработайте запись с каждым нужным пакетом. В офлайн-сборку входит базовый пакет.
 
+### GigaAM v4 CTC и прогресс обработки
+
+Для сравнения с RNN-T выберите **GigaAM v4 CTC** (`v4_ctc`). Приложение скачает [экспорт ONNX INT8](https://huggingface.co/guest363/gigaam-v4-e2e-ctc-int8-onnx) и проверит контрольные суммы модели и словаря. Загрузка занимает около 242 МБ. Модель выдаёт таймкоды слов. Полнота расшифровки зависит от записи.
+
+В Android общий процент виден с начала чтения файла. На чтение отведены первые 10% шкалы. Если длительность неизвестна, видно, сколько секунд звука уже прочитано. При переходе к распознаванию и разделению голосов шкала продолжает расти.
+
 ### Время ожидания LLM
 
 В настройках LLM API укажите целое число секунд больше нуля ([#89](https://github.com/dubr1k/GigaAMGUI/issues/89)). По умолчанию это 180 секунд. Если локальная модель долго обдумывает ответ, попробуйте 600 секунд. При потоковом ответе отсчёт начинается заново с каждой порцией данных. Настройка относится к OpenAI-совместимым API и Anthropic. В TUI используйте `/llm-timeout 600`, в MCP доступна переменная `LLM_TIMEOUT`.
@@ -39,6 +45,12 @@ The [Telegram TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) engine 
 3. Choose a language and start transcription. The app downloads and verifies the required pack on first use. Languages in the same pack share the download.
 
 > Auto detects Russian, English and Ukrainian. Select other languages manually. Run each required pack once before working offline. Offline builds include the base pack.
+
+### GigaAM v4 CTC and file progress
+
+Choose **GigaAM v4 CTC** (`v4_ctc`) to compare results with RNN-T. The app downloads the [ONNX INT8 export](https://huggingface.co/guest363/gigaam-v4-e2e-ctc-int8-onnx) and verifies the model and vocabulary checksums. The download is about 242 MB. The model provides word timestamps. Transcription accuracy depends on the recording.
+
+On Android the progress bar starts when the app begins reading a file. Decoding accounts for the first 10%. When duration is unknown, the app shows the number of seconds decoded. Progress continues through recognition and speaker separation.
 
 ### LLM timeout
 
