@@ -87,6 +87,56 @@ def test_upgrades_only_a_verified_idle_service(host):
     assert host.events == ["status", "build", "status", "activate", "status"]
 
 
+def test_scheduled_upgrade_refuses_legacy_service_before_download(host, monkeypatch):
+    from scripts import update_web
+
+    def forbidden(*args):
+        pytest.fail("scheduled updater started downloading without a request guard")
+
+    monkeypatch.setattr(update_web.github, "download", forbidden)
+    with pytest.raises(UpdateError, match="GIGAAM_UPDATE_GUARD"):
+        update_web.apply(host, scheduled=True)
+    assert host.events == ["status"]
+
+
+@pytest.mark.parametrize("busy", [False, True])
+def test_scheduled_upgrade_holds_guard_while_rechecking_and_activating(host, monkeypatch, busy):
+    from contextlib import contextmanager
+
+    from scripts import update_web
+
+    current = host.current
+    guarded = False
+
+    @contextmanager
+    def pause_requests():
+        nonlocal guarded
+        guarded = True
+        host.events.append("pause")
+        try:
+            yield
+        finally:
+            guarded = False
+            host.events.append("resume")
+
+    def status():
+        if "build" in host.events:
+            assert guarded
+        return {**current(), "update_guard": True}
+
+    monkeypatch.setattr(host, "current", status)
+    monkeypatch.setattr(host, "pause_requests", pause_requests, raising=False)
+    host.busy_during_build = busy
+    if busy:
+        with pytest.raises(UpdateError, match="занят"):
+            update_web.apply(host, scheduled=True)
+        assert host.events == ["status", "build", "pause", "status", "resume"]
+    else:
+        update_web.apply(host, scheduled=True)
+        assert host.version == "3.4.0"
+        assert host.events == ["status", "build", "pause", "status", "activate", "status", "resume"]
+
+
 def test_new_job_during_build_blocks_replacement(host):
     from scripts import update_web
 

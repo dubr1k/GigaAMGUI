@@ -1,0 +1,7 @@
+[Unit]
+Description=Apply a verified GigaAM Web update for %f
+
+[Service]
+Type=oneshot
+WorkingDirectory=%f
+ExecStart=/usr/bin/env python3 scripts/update_web.py --scheduled
