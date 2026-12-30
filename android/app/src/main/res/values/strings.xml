@@ -41,7 +41,10 @@
     <string name="action_stop_record">Стоп и расшифровать</string>
     <string name="recording_permission_denied">Без доступа к микрофону запись невозможна</string>
     <string name="models_tiny_language">Язык TinyASR</string>
-    <string name="models_tiny_language_hint">Язык по умолчанию. Перед запуском его можно изменить. В режиме «Авто» распознавание займёт больше времени.</string>
+    <string name="models_tiny_language_hint">Авто определяет RU, EN или UK. Другие пакеты скачиваются при первом запуске.</string>
+    <string name="tiny_all_languages">Все языки · 75</string>
+    <string name="tiny_language_search">Название или код языка</string>
+    <string name="tiny_empty">Ничего не найдено</string>
     <string name="action_models">Модели</string>
     <string name="action_back_to_files">К файлам</string>
     <string name="models_needed_body">Нужно скачать модели: %1$s. После этого приложение работает без сети.</string>
@@ -99,8 +102,8 @@
     <string name="credits_project_label">Исходный код GigaAM GUI — MIT</string>
     <string name="credits_build_label">Условия распространения сборок с TinyASR/TinyLID — GPLv3</string>
     <string name="credits_licenses_label">Тексты лицензий компонентов</string>
-    <string name="credits_tinyasr_label">TinyASR — dkaraush и участники, GPL-3.0-or-later</string>
-    <string name="credits_tinylid_label">TinyLID — dkaraush и участники, GPL-3.0</string>
+    <string name="credits_tinyasr_label">TinyASR — dkaraush и участники, Apache-2.0</string>
+    <string name="credits_tinylid_label">TinyLID — dkaraush и участники, Apache-2.0</string>
     <string name="credits_gigaam_label">GigaAM — SaluteDevices: код модели под MIT</string>
     <string name="credits_gigaam_body">GigaAM от SaluteDevices: код модели распространяется под MIT. Веса моделей, которые скачиваются отдельно, и сторонние компоненты сохраняют собственные лицензии и условия; лицензии приложения на них не распространяются.</string>
 

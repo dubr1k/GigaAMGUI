@@ -300,7 +300,7 @@ fn licenses_text_names_components_and_public_urls() {
     for needle in [
         "GigaAM model code is provided under its separate MIT notice",
         "model weights and other model assets are NOT covered",
-        "TinyASR — by dkaraush and contributors, GPL-3.0-or-later",
+        "TinyASR — by dkaraush and contributors, Apache-2.0",
         "TinyLID — by dkaraush and contributors, GPL-3.0",
         "combined\nwork under GNU GPL version 3",
         "https://github.com/dubr1k/GigaAMGUI/blob/main/licenses/TinyASR-distribution.md",

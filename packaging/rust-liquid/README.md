@@ -351,11 +351,11 @@ The small oracle-regression checks, which do **not** execute a packaged app, are
 python -m pytest -q tests/test_rust_liquid_long_proof.py
 ```
 
-## TinyASR INT4 (CPU, RU/EN/UK)
+## TinyASR INT4 (CPU, 75 languages)
 
-The installed Rust Liquid candidate exposes the separate **TinyASR (RU / EN /
-UK, CPU INT4)** model in both Processing and Live, with automatic detection
-(TinyLID) or manual Russian, English and Ukrainian selection. All recognition
+The installed Rust Liquid candidate exposes the separate **TinyASR** model in both Processing and Live. Automatic detection covers
+Russian, English and Ukrainian. Search by name or code to select one of
+94 variants in 37 downloadable packs. All recognition
 runs in Rust on CPU; no Python process or external native library is used.
 File recognition uses bounded 60-second windows with context, the same
 verified FFmpeg PCM for diarization and absolute word times for export.
@@ -368,7 +368,7 @@ the Python user cache: `$GIGAAM_DATA_DIR/models/tinyasr/8ca4715e57fce38e7e48a3fc
 (or use `GIGAAM_CONFIG_DIR`, otherwise the platform configuration directory
 under `GigaAMTranscriber`). An already populated cache works offline with
 `HF_HUB_OFFLINE=1`; the app verifies all sizes and SHA-256 values before loading.
-An offline cache must contain the uncompressed `en-ru-uk.tzf`, `silero_vad.onnx`
+An offline cache must contain the selected pack (default `en-ru-uk.tzf`), `silero_vad.onnx`
 and `tinylid.bin` from the documented revisions. The Python offline bundle's
 `models/hf` directory is not searched automatically by Rust Liquid.
 

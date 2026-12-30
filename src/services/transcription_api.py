@@ -224,7 +224,8 @@ def run_transcription(file_path: Path, work_dir: Path, opts: TranscribeOptions, 
     """
     if not (opts.asr_backend and opts.onnx_provider):
         raise ValueError("run_transcription() expects options prepared by prepare_options()")
-    asr_selection = transcription_service.AsrSelection(opts.asr_backend, opts.model, opts.onnx_provider)
+    asr_selection = transcription_service.AsrSelection(
+        opts.asr_backend, opts.model, opts.onnx_provider, opts.language if opts.model == TINYASR_MODEL else None)
     request_loader, owns = transcription_service.acquire_request_model_loader(
         model_loader, asr_selection, loader_factory=loader_factory)
     try:

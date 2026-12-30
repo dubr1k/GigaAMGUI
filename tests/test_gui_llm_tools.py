@@ -161,7 +161,10 @@ def test_api_timeout_defaults_validates_and_restores_from_disk(window, monkeypat
     assert window._collect_llm_settings()["timeout"] == 180
     window.entry_llm_timeout.setText("1")
     assert window._collect_llm_settings()["timeout"] == 1
-    window.entry_llm_timeout.setText("600")
+    window.settings_llm_timeout.setValue(600)
+    window.settings_llm_timeout.editingFinished.emit()
+    assert window.entry_llm_timeout.text() == "600"
+    assert window.user_settings.get_value("llm_timeout") == 600
     assert window._collect_llm_settings()["timeout"] == 600
     saved = []
     messages = []

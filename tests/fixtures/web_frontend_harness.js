@@ -52,6 +52,9 @@ class El {
         this.files = [];
         this.webkitRelativePath = '';
     }
+    setCustomValidity(message) { this.error = message; }
+    reportValidity() { return !this.error; }
+    get validity() { return { valid: this.reportValidity() }; }
     get textContent() { return this._text; }
     set textContent(value) { this._text = String(value); this._html = escapeText(value); this.children = []; }
     get innerHTML() { return this._html; }
@@ -104,6 +107,7 @@ class SelectEl extends El {
     }
     set innerHTML(value) { super.innerHTML = value; this.options = []; }
     get innerHTML() { return super.innerHTML; }
+    replaceChildren(...options) { this.options = options; this.selectedIndex = 0; }
     appendChild(child) { this.options.push(child); return child; }
 }
 
@@ -126,7 +130,7 @@ const document = {
     documentElement: new El('html'),
     body: new El('body'),
     getElementById(id) {
-        if (!elements.has(id)) elements.set(id, ['llm-provider', 'asrModel'].includes(id) ? selectFromHtml(id) : new El('div', id));
+        if (!elements.has(id)) elements.set(id, ['llm-provider', 'asrModel', 'asrLanguage'].includes(id) ? selectFromHtml(id) : new El('div', id));
         return elements.get(id);
     },
     querySelector() { return new El(); },
@@ -188,6 +192,7 @@ const sandbox = {
     localStorage: { getItem: k => (k in storage ? storage[k] : null), setItem: (k, v) => { storage[k] = String(v); } },
     fetch: fetchStub,
     EventSource: EventSourceStub,
+    Option: OptionEl,
     FormData: FormDataStub,
     alert: msg => alerts.push(String(msg)),
     confirm: () => true,
@@ -235,6 +240,22 @@ function task(filename, status, message = '') {
 // ---------- сценарии ----------
 
 const scenarios = {
+    async tiny_languages() {
+        await boot();
+        routes['GET /api/asr-options'] = { json: {
+            models: { 'tinyasr-en-ru-uk': 'TinyASR' },
+            defaults: { asr_backend: 'auto', asr_model: 'tinyasr-en-ru-uk', onnx_provider: 'auto' },
+            tiny_languages: [['en', 'Английский', 'English', 'English', 33, true], ['de', 'Немецкий', 'Deutsch', 'German', 32, false]],
+        } };
+        await sandbox.loadAsrOptions();
+        const field = document.getElementById('asrLanguageSearch');
+        const language = document.getElementById('asrLanguage');
+        return ['Deutsch', 'немецкий', 'de', 'auto', 'unknown'].map(q => {
+            field.value = q;
+            field.dispatch('input');
+            return [language.value, field.reportValidity()];
+        });
+    },
     async asr_models() {
         await boot();
         const model = document.getElementById('asrModel');

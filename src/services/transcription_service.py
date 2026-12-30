@@ -99,6 +99,8 @@ def acquire_request_model_loader(
     matches_default = (
         selection.backend == default_loader.requested_backend
         and selection.model == default_loader.requested_model
+        and (selection.model != TINYASR_MODEL
+             or (selection.asr_language or "auto") == getattr(default_loader, "requested_language", "auto"))
         and (
             not provider_matters
             or selection.onnx_provider == default_loader.requested_provider
@@ -112,6 +114,7 @@ def acquire_request_model_loader(
             model_name=selection.model,
             model_revision=selection.model,
             onnx_provider=selection.onnx_provider,
+            **({"asr_language": selection.asr_language} if selection.model == TINYASR_MODEL else {}),
         ),
         True,
     )

@@ -44,6 +44,7 @@ class TinyASRBackend:
     repo_id = "dkaraush/tinyasr"
 
     def __init__(self):
+        self.language = "auto"
         self.model = None
         self.error = None
         self._lid = None
@@ -53,7 +54,7 @@ class TinyASRBackend:
                                    segmentation_mode="tinyasr_vad", quantization="int4")
 
     def missing_resources(self):
-        return missing_resources()
+        return missing_resources(self.language)
 
     def _bundled_download_root(self):
         # После загрузки показываем фактический каталог основного файла весов.
@@ -63,7 +64,7 @@ class TinyASRBackend:
         if self.is_loaded():
             return True
         try:
-            self.model = NativeTinyASR(logger)
+            self.model = NativeTinyASR(logger, language=self.language)
             self._lid = TinyLanguageIdentifier(logger)
             self.error = None
             return True
@@ -104,7 +105,9 @@ class TinyASRBackend:
         return self._lid.identify(pcm[start:end])
 
     def _decode_auto(self, pcm, offset, start, end, cancel_check=None):
-        decoded = list(self._decode(pcm, "auto", offset, start, end, cancel_check))
+        raise_if_cancelled(cancel_check)
+        initial = self._lid.identify(pcm) if self._lid is not None else None
+        decoded = list(self._decode(pcm, initial or "ru", offset, start, end, cancel_check))
         if not decoded or self._lid is None:
             return decoded
         estimates = []
@@ -135,8 +138,9 @@ class TinyASRBackend:
             left, right = segment["boundaries"]
             clip_start = max(0, round((left - offset - .5) * SAMPLE_RATE))
             clip_end = min(len(pcm), round((right - offset + .5) * SAMPLE_RATE))
+            previous_end = result[-1]["boundaries"][1] if result else start
             replacement = list(self._decode(pcm[clip_start:clip_end], language, offset + clip_start / SAMPLE_RATE,
-                                            left, right, cancel_check))
+                                            max(previous_end, left - .5), right, cancel_check))
             result.extend(replacement or [segment])
         return result
 

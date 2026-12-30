@@ -11,7 +11,7 @@ use crate::{
 pub(crate) const BACK_MENU_OPTION: &str = "← Back";
 pub(crate) const ENTER_MANUALLY_OPTION: &str = "Enter manually";
 
-pub(crate) const COMMANDS: [(&str, &str); 42] = [
+pub(crate) const COMMANDS: [(&str, &str); 43] = [
     (
         "/reconnect",
         "reconnect the worker without repeating processing",
@@ -23,7 +23,7 @@ pub(crate) const COMMANDS: [(&str, &str); 42] = [
     ("/backend", "select the ASR runtime"),
     ("/onnx-provider", "select the ONNX execution provider"),
     ("/model", "select the recognition model"),
-    ("/asr-language", "TinyASR speech language: auto, ru, en, uk"),
+    ("/asr-language", "search TinyASR languages by name or code"),
     ("/formats", "output formats, e.g. txt,srt"),
     ("/subtitle-split", "turn sentence splitting on or off"),
     ("/subtitle-lines", "set 1-4 lines per subtitle cue"),
@@ -57,6 +57,7 @@ pub(crate) const COMMANDS: [(&str, &str); 42] = [
     ("/llm-api-url", "set LLM API URL"),
     ("/llm-api-key", "set LLM API key"),
     ("/llm-model", "set LLM model"),
+    ("/llm-timeout", "set LLM API timeout in seconds"),
     ("/llm-temperature", "set LLM temperature"),
     (
         "/llm-provider-name",

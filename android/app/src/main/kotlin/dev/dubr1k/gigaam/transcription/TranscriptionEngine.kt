@@ -28,6 +28,10 @@ import dev.dubr1k.gigaam.core.media.PcmSpool
 import dev.dubr1k.gigaam.core.media.Resampler
 import dev.dubr1k.gigaam.core.media.WavDecoder
 import dev.dubr1k.gigaam.models.ModelStore
+import dev.dubr1k.gigaam.models.ModelDownloader
+import dev.dubr1k.gigaam.core.models.ModelFile
+import dev.dubr1k.gigaam.core.models.ModelVerifier
+import dev.dubr1k.gigaam.core.tinyasr.TinyAsrLanguage
 import dev.dubr1k.gigaam.recording.LiveWindowOutput
 import dev.dubr1k.gigaam.text.LocalizedError
 
@@ -136,11 +140,20 @@ class TranscriptionEngine(
             )
         }
 
+        // Загрузка только на рабочем потоке при первом запуске с этим языком.
+        val language = TinyAsrLanguage.fromCode(model.tinyLanguage)
+        val pack = language.pack
+        if (pack.file != model.spec.primary.name) {
+            val file = ModelFile(pack.file, pack.url, pack.size, pack.sha, gzipped = true)
+            synchronized(TinyAsrLanguage::class.java) {
+                ModelDownloader(ModelVerifier(models.ensureDirectory())).download(listOf(file))
+            }
+        }
         return TinyAsrEngine(
-            asrBytes = models.primary.readBytes(),
+            asrBytes = models.file(pack.file).readBytes(),
             vadBytes = (models.extra ?: throw LocalizedError(R.string.error_tinyasr_no_vad)).readBytes(),
             threads = TINY_THREADS,
-            languages = model.tinyLanguage,
+            languages = language.decoder,
         )
     }
 

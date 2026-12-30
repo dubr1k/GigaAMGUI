@@ -219,7 +219,8 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ("settings.model", "Модель", "Model"),
     ("settings.asr_language", "Язык речи TinyASR", "TinyASR speech language"),
     ("status.asr_language", "Язык речи: {value}", "Speech language: {value}"),
-    ("usage.asr_language", "/asr-language auto|ru|en|uk", "/asr-language auto|ru|en|uk"),
+    ("usage.asr_language", "/asr-language <код> · auto, ru, de, fr, ja…", "/asr-language <code> · auto, ru, de, fr, ja…"),
+    ("status.language_search", "Поиск по названию или коду · Enter для выбора", "Search by name or code · Enter to choose"),
     (
         "settings.diarization_backend",
         "Движок диаризации",
@@ -246,6 +247,10 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ("settings.llm_model", "LLM: модель", "LLM: model"),
     ("settings.llm_api_url", "LLM: API URL", "LLM: API URL"),
     ("settings.llm_api_key", "LLM: ключ API", "LLM: API key"),
+    ("settings.llm_timeout", "LLM: таймаут API, с", "LLM: API timeout, s"),
+    ("cmd.llm-timeout", "таймаут API в секундах (пауза при стриминге)", "API timeout in seconds (stream idle time)"),
+    ("status.llm_timeout_saved", "Таймаут API сохранён", "API timeout saved"),
+    ("status.timeout_range", "Укажите целое число секунд от 1 до 2147483647", "Enter whole seconds from 1 to 2147483647"),
     ("settings.llm_temperature", "LLM: температура", "LLM: temperature"),
     ("settings.llm_path", "LLM: путь к CLI", "LLM: CLI path"),
     (
@@ -285,8 +290,8 @@ pub(crate) const STRINGS: &[(&str, &str, &str)] = &[
     ),
     (
         "help.license_tinyasr",
-        "TinyASR — dkaraush и соавторы, GPL-3.0-or-later",
-        "TinyASR — dkaraush and contributors, GPL-3.0-or-later",
+        "TinyASR — dkaraush и соавторы, Apache-2.0",
+        "TinyASR — dkaraush and contributors, Apache-2.0",
     ),
     (
         "help.license_tinylid",

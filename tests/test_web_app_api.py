@@ -456,6 +456,19 @@ def test_llm_prompts_endpoint_requires_login(anon_client):
     assert anon_client.get("/api/llm/prompts").status_code == 401
 
 
+@pytest.mark.parametrize(("value", "expected"), [("", 180), ("600", 600), ("0", None), ("1.5", None)])
+def test_llm_api_timeout(client, llm_env, value, expected):
+    response = client.post("/api/llm/process", data={
+        "provider": "API", "summary_enabled": "true", "manual_text": "текст", "timeout": value,
+    })
+    if expected is None:
+        assert response.status_code == 400
+        assert "settings" not in llm_env
+    else:
+        assert response.status_code == 200, response.text
+        assert llm_env["settings"]["timeout"] == expected
+
+
 def test_llm_process_falls_back_to_the_shared_prompt(client, llm_env):
     """Пустое поле формы — промпт по умолчанию из llm_prompts, как у PyQt и MCP."""
     from src.services import llm_prompts
@@ -1142,3 +1155,12 @@ def test_web_update_drain_keeps_health_online_and_blocks_jobs(client, monkeypatc
     marker.unlink()
     assert client.post("/api/maintenance/models/bad").status_code == 404
     assert client.get("/health").json()["active_requests"] == 0
+
+
+def test_tiny_language_catalog_is_available_for_search(client):
+    result = client.get("/api/asr-options")
+    assert result.status_code == 200
+    options = {row[0]: row[1:] for row in result.json()["tiny_languages"]}
+    assert len(options) == 94
+    assert options["de"][:3] == ["Немецкий", "Deutsch", "German"]
+    assert options["fr"][3] == options["de"][3]

@@ -11,9 +11,11 @@ from urllib.request import urlopen
 
 from ..config import user_config_dir
 from .model_cache import hf_hub_offline
+from .tinyasr_catalog import ENGINE_REVISION, LANGUAGES, PACKS
 
 REVISION = "8ca4715e57fce38e7e48a3fc2558776dd29b1d53"
-ABI = 9
+# Веса и каталог кеша не менялись при переходе на API 10.
+ABI = 10
 LID_REVISION = "3aa39d3ffd3fd25c15be35de1fbc8c2646fef238"
 LID_ASSET = ("tinylid.bin", 3873157, "bdbe2aa4284e50a3e925e9d691288dfc1a5e30ae17a4239683029a191ba773c5",
              4438743, "866dcbc28e0c02df2ef06bed564d0b94ccb7c680baa835fcc3f06ab01e7c123b")
@@ -52,8 +54,34 @@ def _bundled_asset(name, size, digest) -> Path | None:
     return None
 
 
-def missing_resources() -> tuple[str, ...]:
-    return tuple(name for name, _, _, size, digest in (*ASSETS, LID_ASSET)
+def installed_packs() -> set[str]:
+    """Быстрая подсказка для UI. Перед загрузкой по-прежнему проверяем SHA-256."""
+    from .runtime_manager import bundled_hf_cache_dir
+
+    roots = [model_dir()]
+    if cache := bundled_hf_cache_dir():
+        roots.append(cache / "tinyasr" / REVISION)
+    found = set()
+    for name, (_, _, size, _) in PACKS.items():
+        for root in roots:
+            try:
+                if (root / name).stat().st_size == size:
+                    found.add(name)
+                    break
+            except OSError:
+                continue
+    return found
+
+
+def weights(language="auto"):
+    if language in ("auto", "ru", "en", "uk"):
+        return ASSETS[0]
+    name = LANGUAGES[language][1]
+    return (name, *PACKS[name])
+
+
+def missing_resources(language="auto") -> tuple[str, ...]:
+    return tuple(name for name, _, _, size, digest in (weights(language), ASSETS[1], LID_ASSET)
                  if not _bundled_asset(name, size, digest) and not _valid(model_dir() / name, size, digest))
 
 
@@ -92,8 +120,9 @@ def _ensure_assets(assets, repository, revision, prefix, logger=None, *, directo
     return tuple(resolved)
 
 
-def ensure_assets(logger=None, *, directory=None) -> tuple[Path, ...]:
-    return _ensure_assets(ASSETS, "tinyasr", REVISION, "models/", logger, directory=directory)
+def ensure_assets(logger=None, *, directory=None, language="auto") -> tuple[Path, ...]:
+    files = (weights(language), ASSETS[1])
+    return _ensure_assets(files, "tinyasr", ENGINE_REVISION, "models/", logger, directory=directory)
 
 
 def ensure_language_model(logger=None, *, directory=None) -> Path:

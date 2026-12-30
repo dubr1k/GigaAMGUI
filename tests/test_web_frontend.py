@@ -30,6 +30,10 @@ def _scenario(name: str) -> dict:
     return json.loads(proc.stdout)
 
 
+def test_tiny_language_search_filters_native_names_and_codes_and_rejects_unknown():
+    assert _scenario("tiny_languages") == [["de", True]] * 3 + [["auto", True], ["auto", False]]
+
+
 def test_asr_model_options_include_new_models_and_keep_server_default():
     result = _scenario("asr_models")
     assert {"v4_rnnt", "multilingual_v2_rnnt"} <= set(result["fallback"])

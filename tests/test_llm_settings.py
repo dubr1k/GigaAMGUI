@@ -76,3 +76,11 @@ def test_desktop_timeout_is_resolved_and_invalid_values_use_default(tmp_path, mo
     for value, expected in ((600, 600), (" 42 ", 42), (0, 180), ("bad", 180), (True, 180)):
         path.write_text(json.dumps({"llm_timeout": value}))
         assert llm_settings.resolve(config_dir=tmp_path, env={})["timeout"] == expected
+
+
+def test_timeout_precedence(tmp_path):
+    (tmp_path / "tui_settings.json").write_text('{"llm_timeout":600}')
+    assert llm_settings.resolve(config_dir=tmp_path, env={})["timeout"] == 600
+    (tmp_path / "user_settings.json").write_text('{"llm_timeout":300}')
+    assert llm_settings.resolve(config_dir=tmp_path, env={"LLM_TIMEOUT": "invalid"})["timeout"] == 300
+    assert llm_settings.resolve(config_dir=tmp_path, env={"LLM_TIMEOUT": "900"})["timeout"] == 900

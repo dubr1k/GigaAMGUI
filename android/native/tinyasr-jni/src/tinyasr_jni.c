@@ -1,4 +1,4 @@
-/* JNI-обёртка над TinyASR (C-API из dkaraush/tinyasr, GPLv3).
+/* JNI-обёртка над TinyASR (C-API из dkaraush/tinyasr, Apache-2.0).
  *
  * Слой намеренно тонкий: вся работа остаётся в статической библиотеке,
  * здесь только перевод Java-типов в C и обратно. Указатели на модели и на
@@ -14,6 +14,9 @@
 #include <string.h>
 
 #include "tinyasr.h"
+#include "tinylid.h"
+
+extern const uint8_t lid_start[], lid_end[];
 
 /* Текст последней ошибки: C-API отдаёт NULL без причины, причина — в буфере. */
 static char last_error[512];
@@ -105,9 +108,29 @@ Java_dev_dubr1k_gigaam_core_tinyasr_TinyAsrNative_fileNew(
         language_list = (*env)->GetStringUTFChars(env, languages, NULL);
     }
 
+    char detected[32] = {0}, error[512] = {0};
+    if (languages != NULL && language_list == NULL) {
+        free(audio);
+        return 0;
+    }
+    if (language_list == NULL) {
+        TinylidModel *lid = tinylid_load(lid_start, (uintptr_t) lid_end - (uintptr_t) lid_start);
+        int status = tinylid_detect(lid, audio, (size_t) samples, "ru,en,uk", detected, sizeof detected, NULL);
+        tinylid_free(lid);
+        if (status < 0) {
+            free(audio);
+            set_error("TinyLID не смог определить язык");
+            return 0;
+        }
+        if (status == 0) strcpy(detected, "ru");
+    }
     tinyasr_file *file = tinyasr_file_new(
-        (const tinyasr_models *) (intptr_t) models, audio, (size_t) samples, language_list,
-        (uint32_t) (beam > 0 ? beam : 0));
+        (const tinyasr_models *) (intptr_t) models, language_list ? language_list : detected,
+        (uint32_t) (beam > 0 ? beam : 0), error, sizeof error);
+    if (file != NULL) {
+        tinyasr_file_push(file, audio, (size_t) samples);
+        tinyasr_file_finish(file);
+    }
 
     if (language_list != NULL) {
         (*env)->ReleaseStringUTFChars(env, languages, language_list);
@@ -115,7 +138,7 @@ Java_dev_dubr1k_gigaam_core_tinyasr_TinyAsrNative_fileNew(
     free(audio);
 
     if (file == NULL) {
-        set_error("TinyASR не смог начать разбор файла");
+        set_error(error[0] ? error : "TinyASR не смог начать разбор файла");
         return 0;
     }
     return (jlong) (intptr_t) file;
@@ -171,5 +194,5 @@ Java_dev_dubr1k_gigaam_core_tinyasr_TinyAsrNative_isAvailable(
     JNIEnv *env, jclass cls) {
     (void) env;
     (void) cls;
-    return tinyasr_version() != 0 ? JNI_TRUE : JNI_FALSE;
+    return tinyasr_version() == 10 ? JNI_TRUE : JNI_FALSE;
 }

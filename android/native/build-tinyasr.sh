@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Linux x86_64. TinyASR с многопоточным std и C-обёрткой JNI (GPLv3).
+# Linux x86_64. TinyASR с многопоточным std и C-обёрткой JNI (Apache-2.0).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 source "$root/native/targets.sh"
-rev=8ca4715e57fce38e7e48a3fc2558776dd29b1d53
+rev=c2e03f26442ab2e4b9e14c3919a85eede2f86d84
 work=${GIGAAM_NATIVE_WORK:-"$root/build/tinyasr"}
 mkdir -p "$work"
 cd "$work"
@@ -36,10 +36,24 @@ unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 cargo build --offline --release --lib --features c-api --target "$rust_target" \
     --manifest-path "$src/Cargo.toml" --target-dir "$PWD/target" -j "${JOBS:-2}"
 mkdir -p "$out"
+# API 10 требует один язык. Встраиваем проверенный TinyLID в JNI, чтобы
+# режим «Авто» работал и со старыми офлайн-комплектами из двух файлов.
+git --git-dir=upstream.git show "$rev:models/tinylid.bin.gz" | gzip -dc > tinylid.bin
+echo 'fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc  tinylid.bin' | sha256sum -c -
+cat > tinylid.S <<'ASM'
+.section .rodata
+.balign 16
+.global lid_start, lid_end
+.hidden lid_start, lid_end
+lid_start:
+.incbin "tinylid.bin"
+lid_end:
+.section .note.GNU-stack,"",%progbits
+ASM
 # C-слой не вносит второй аллокатор Rust. Неразрешённые символы — ошибка сборки.
 "$cc" -shared -fPIC -O2 -Wall -Werror -I"$src/include" \
     -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,defs -Wl,-soname,libtinyasr_jni.so \
-    "$root/native/tinyasr-jni/src/tinyasr_jni.c" "target/$rust_target/release/libtinyasr.a" \
+    tinylid.S "$root/native/tinyasr-jni/src/tinyasr_jni.c" "target/$rust_target/release/libtinyasr.a" \
     -lm "${link[@]}" -o "$out/libtinyasr_jni.so"
 echo "==> $out/libtinyasr_jni.so"
 

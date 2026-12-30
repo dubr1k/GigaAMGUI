@@ -22,7 +22,7 @@ def parse_llm_timeout(value: object) -> int:
         timeout = int(value)
     except ValueError as exc:
         raise ValueError("Timeout must be a positive whole number of seconds") from exc
-    if timeout <= 0:
+    if not 1 <= timeout <= 2_147_483_647:
         raise ValueError("Timeout must be a positive whole number of seconds")
     return timeout
 

@@ -463,7 +463,7 @@ fn run_session(
     // Keep preparation on this worker: dropping an invoking webview cannot
     // release the lease while a download or a native call is still running.
     let prepared: Result<bool, String> = tauri::async_runtime::block_on(async {
-        let prepare = job.prepare(app, &request.model);
+        let prepare = job.prepare(app, &request.model, asr::validate_language(&request.model, request.language.as_deref())?);
         tokio::pin!(prepare);
         loop {
             if control.stopping() {
@@ -486,7 +486,7 @@ fn run_session(
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut zapformer = job.zapformer_stream(app, &request.model)?;
     #[cfg(any(target_os = "linux", target_os = "windows"))]
-    let tinyasr_model = job.tinyasr_model(&request.model)?;
+    let tinyasr_model = job.tinyasr_model(&request.model, asr::validate_language(&request.model, request.language.as_deref())?)?;
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     let mut tinyasr = tinyasr_model.as_ref().map(|model| {
         asr::validate_language(&request.model, request.language.as_deref()).map(|language| model.stream(language))

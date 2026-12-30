@@ -16,6 +16,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QAbstractTextDocumentLayout, QTextDocument, QTextOption
 from PyQt6.QtWidgets import (
     QComboBox,
+    QCompleter,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -32,7 +33,10 @@ from PyQt6.QtWidgets import (
 )
 
 from ..core.asr.models import ASR_MODELS, TINYASR_MODEL
+from ..utils.llm_client import DEFAULT_LLM_TIMEOUT, parse_llm_timeout
 from ..utils.model_cache import hf_hub_cache_dir
+from ..utils.tinyasr_assets import installed_packs
+from ..utils.tinyasr_catalog import LANGUAGES, PACKS
 
 
 class _PathView(QTextEdit):
@@ -197,9 +201,26 @@ class PreferencesMixin:
         self.settings_model_combo.currentIndexChanged.connect(self._set_settings_model)
         self._form_row(form, ("Модель", "Model"), self.settings_model_combo)
         self.settings_asr_language_combo = QComboBox()
-        for code, title in (("auto", "Auto"), ("ru", "Русский"), ("en", "English"), ("uk", "Українська")):
-            self.settings_asr_language_combo.addItem(title, code)
-        self._bilingual(lambda title: self.settings_asr_language_combo.setItemText(0, title), "Автоматически", "Auto")
+        combo = self.settings_asr_language_combo
+        combo.addItem("Auto", "auto")
+        combo.setEditable(True)
+        combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(18)
+        combo.completer().setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+        combo.completer().setFilterMode(Qt.MatchFlag.MatchContains)
+        combo.completer().setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        combo.lineEdit().setClearButtonEnabled(True)
+        def confirm_code():
+            code = combo.currentText().strip().lower()
+            index = combo.findData(code)
+            if index >= 0:
+                combo.setCurrentIndex(index)
+            combo.setEditText(combo.itemText(combo.currentIndex()))
+
+        combo.lineEdit().editingFinished.connect(confirm_code)
+        self._bilingual(combo.lineEdit().setPlaceholderText, "Название или код языка", "Language name or code")
+        self._bilingual(lambda _: self._refresh_tiny_languages(), "ru", "en")
         self.settings_asr_language_combo.currentIndexChanged.connect(self._set_settings_asr_language)
         self._form_row(form, ("Язык речи (TinyASR)", "Speech language (TinyASR)"), self.settings_asr_language_combo)
         self.settings_backend_button = QPushButton()
@@ -274,6 +295,14 @@ class PreferencesMixin:
         self.settings_llm_temperature = QLineEdit()
         self.settings_llm_temperature.editingFinished.connect(self._save_settings_llm_fields)
         self._form_row(form, ("Температура", "Temperature"), self.settings_llm_temperature)
+        self.settings_llm_timeout = QSpinBox()
+        self.settings_llm_timeout.setRange(1, 2_147_483_647)
+        self.settings_llm_timeout.setValue(DEFAULT_LLM_TIMEOUT)
+        self._bilingual(self.settings_llm_timeout.setToolTip,
+                        "При стриминге это пауза между порциями ответа.",
+                        "For streaming, this is the wait between chunks.")
+        self.settings_llm_timeout.editingFinished.connect(self._save_settings_llm_timeout)
+        self._form_row(form, ("Таймаут API, с", "API timeout, s"), self.settings_llm_timeout)
         layout.addLayout(form)
         advanced = QPushButton()
         self._bilingual(advanced.setText, "Расширенные настройки LLM…", "Advanced LLM settings…")
@@ -367,6 +396,23 @@ class PreferencesMixin:
         self.user_settings.set_value("asr_model", model)
         self._sync_support_surface_settings()
 
+    def _refresh_tiny_languages(self) -> None:
+        combo = self.settings_asr_language_combo
+        selected = combo.currentData() or "auto"
+        previous = combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(self._t("Авто", "Auto") + " · RU / EN / UK", "auto")
+        installed = installed_packs()
+        for code, (_, name, ru, native, en) in LANGUAGES.items():
+            label = self._t(ru, en)
+            if self._lang == "ru" and native.casefold() != label.casefold():
+                label += f" · {native}"
+            size = round(PACKS[name][0] / 1e6)
+            hint = "✓" if name in installed else f"↓ {size} MB"
+            combo.addItem(f"{label} · {code}  {hint}", code)
+        combo.setCurrentIndex(max(0, combo.findData(selected)))
+        combo.blockSignals(previous)
+
     def _set_settings_asr_language(self) -> None:
         if self._refuse_model_change_while_busy(self._t("Смена языка речи", "Speech language change")):
             self._sync_support_surface_settings()
@@ -422,6 +468,11 @@ class PreferencesMixin:
                 self.combo_llm_provider.setCurrentIndex(index)
                 self._update_llm_provider_fields(self.combo_llm_provider.currentText())
         self.user_settings.set_value("llm_provider", self._normalize_llm_provider(provider))
+
+    def _save_settings_llm_timeout(self) -> None:
+        timeout = self.settings_llm_timeout.value()
+        self.entry_llm_timeout.setText(str(timeout))
+        self.user_settings.set_value("llm_timeout", timeout)
 
     def _save_settings_llm_fields(self) -> None:
         fields = (
@@ -499,6 +550,11 @@ class PreferencesMixin:
             target = getattr(self, target_name, None)
             if source is not None and target is not None:
                 target.setText(source.text())
+        if hasattr(self, "entry_llm_timeout") and hasattr(self, "settings_llm_timeout"):
+            try:
+                self.settings_llm_timeout.setValue(parse_llm_timeout(self.entry_llm_timeout.text().strip() or DEFAULT_LLM_TIMEOUT))
+            except ValueError:
+                pass
         if hasattr(self, "settings_data_dir_value"):
             pending_data_dir = getattr(self, "_pending_data_dir", None)
             if pending_data_dir:

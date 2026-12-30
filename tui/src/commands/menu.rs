@@ -31,7 +31,30 @@ pub(crate) fn command_menu_options(app: &App) -> Vec<String> {
         .collect(),
         Some("/backend") => with_back(selectable_backends().iter().copied()),
         Some("/onnx-provider") => with_back(ONNX_PROVIDERS),
-        Some("/asr-language") => with_back(["auto", "ru", "en", "uk"]),
+        Some("/asr-language") => {
+            let query = app.language_query.to_lowercase();
+            let query = query.trim();
+            let mut rows = Vec::new();
+            if "auto ru en uk авто".contains(query) {
+                rows.push("auto · RU / EN / UK".to_owned());
+            }
+            for &(code, decoder, _, ru, native, en, size) in crate::options::TINY_LANGUAGES {
+                if [code, decoder, ru, native, en]
+                    .iter()
+                    .any(|value| value.to_lowercase().contains(query))
+                {
+                    let title = if app.lang == Lang::Ru { ru } else { en };
+                    let row = format!("{code} · {title} · {native} · {size} MB");
+                    if code == query {
+                        rows.insert(0, row);
+                    } else {
+                        rows.push(row);
+                    }
+                }
+            }
+            rows.push(BACK_MENU_OPTION.to_owned());
+            rows
+        }
         Some("/model") => MODEL_OPTIONS
             .iter()
             .map(|(id, label)| format!("{id} · {label}"))
@@ -147,6 +170,7 @@ pub(crate) fn open_command_menu(app: &mut App, command: &str) -> bool {
             | "/settings-provider"
             | "/settings-model"
     ) {
+        app.language_query.clear();
         app.command_menu = Some(command.to_owned());
         app.command_menu_index = if command == "/backend" {
             command_menu_options(app)
@@ -173,7 +197,11 @@ pub(crate) fn open_command_menu(app: &mut App, command: &str) -> bool {
         } else {
             0
         };
-        app.status = t(app.lang, "status.choose_option").into();
+        app.status = if command == "/asr-language" {
+            t(app.lang, "status.language_search").into()
+        } else {
+            t(app.lang, "status.choose_option").into()
+        };
         true
     } else {
         false

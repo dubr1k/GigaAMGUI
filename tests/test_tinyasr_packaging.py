@@ -14,10 +14,10 @@ def _load(path):
 
 
 def test_native_build_pins_match_runtime_and_platforms():
-    from src.utils.tinyasr_assets import LID_REVISION, REVISION
+    from src.utils.tinyasr_assets import ENGINE_REVISION, LID_REVISION
 
     builder = _load(Path("packaging/tinyasr/build.py"))
-    assert builder.REVISIONS == {"tinyasr": REVISION, "tinylid": LID_REVISION}
+    assert builder.REVISIONS == {"tinyasr": ENGINE_REVISION, "tinylid": LID_REVISION}
     for platform, prefix, extension in (
         ("darwin", "lib", ".dylib"), ("linux", "lib", ".so"), ("win32", "", ".dll"),
     ):
@@ -184,3 +184,23 @@ def test_multilingual_smoke_fixtures_are_hash_verified_and_license_documented(tm
             total += clip.getnframes()
     with wave.open(str(tmp_path / "mixed.wav"), "rb") as mixed:
         assert mixed.getnframes() == total
+
+
+def test_language_tables_match_the_same_verified_packs():
+    from src.core.asr.models import tinyasr_decoder_language, tinyasr_language
+    from src.utils.tinyasr_assets import LANGUAGES, PACKS, weights
+
+    catalog = _load(Path("packaging/tinyasr/catalog.py"))
+    assert len(LANGUAGES) == 94
+    assert len(PACKS) == 37
+    assert {row[1] for row in LANGUAGES.values()} == PACKS.keys()
+    for code, (native, name, *labels) in LANGUAGES.items():
+        assert tinyasr_language(native) == code
+        assert tinyasr_decoder_language(code).decode() == native
+        assert weights(code) == (name, *PACKS[name])
+        assert all(labels)
+    for path, body in catalog.generate():
+        assert Path(path).read_text(encoding="utf-8") == catalog.header + body + "\n", path
+    assert weights("de") == weights("fr") != weights("auto")
+    with pytest.raises(ValueError):
+        tinyasr_language("../de")

@@ -15,7 +15,7 @@ public enum SettingsSchema {
         return models.filter { $0 != "v4_rnnt" && $0 != "multilingual_v2_rnnt" }
         #endif
     }
-    public static let asrLanguages = ["auto", "ru", "en", "uk"]
+    public static let asrLanguages = ["auto"] + TinyLanguages.rows.map(\.code)
     public static let tinyASRModel = "tinyasr-en-ru-uk"
     public static let onnxProviders = ["auto", "cpu", "cuda", "tensorrt", "coreml", "directml"]
     public static let diarizationEngines = ["pyannote-community", "pyannote-3.1", "onnx", "sortformer"]

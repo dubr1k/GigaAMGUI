@@ -55,7 +55,7 @@ impl Setting {
                 Ok(Self::OnnxProvider(lower))
             }
             "/onnx-provider" => usage("usage.onnx-provider"),
-            "/asr-language" if ["auto", "ru", "en", "uk"].contains(&lower.as_str()) => {
+            "/asr-language" if crate::options::is_asr_language(&lower) => {
                 Ok(Self::AsrLanguage(lower))
             }
             "/asr-language" => usage("usage.asr_language"),
@@ -115,7 +115,7 @@ impl Setting {
             "/backend" => Self::Backend(option.into()),
             "/onnx-provider" => Self::OnnxProvider(option.into()),
             // The menu shows `id · label`.
-            "/asr-language" => Self::AsrLanguage(option.into()),
+            "/asr-language" => Self::AsrLanguage(option.split_whitespace().next()?.into()),
             "/model" => Self::Model(
                 option
                     .split_whitespace()

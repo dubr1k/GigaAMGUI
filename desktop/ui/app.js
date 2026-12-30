@@ -443,6 +443,7 @@ function setupProcessing() {
   });
   start.addEventListener("click", async () => {
     if (activeJob || activeImport || selectionBusy) return;
+    if (document.querySelector("#asr-language-field input")?.reportValidity() === false) return;
     const formats = [...document.querySelectorAll(".output-card input:checked")].map((input) => input.value);
     if (!selectedFiles.length || !output.value || !formats.length) {
       showToast("Выберите файлы, папку и хотя бы один формат.");
@@ -569,6 +570,7 @@ function setupLive() {
   }
   start.addEventListener("click", async () => {
     if (session) return;
+    if (document.querySelector("#live-language-field input")?.reportValidity() === false) return;
     const sessionId = crypto.randomUUID();
     session = sessionId;
     finalSeen = false;
@@ -653,7 +655,7 @@ function setupLive() {
 
 function setupLlm() {
   const provider = document.querySelector("#llm-provider");
-  const fields = ["model", "url", "cli-path", "cli-args", "cli-provider"];
+  const fields = ["model", "url", "timeout", "cli-path", "cli-args", "cli-provider"];
   const preferencesKey = "gigaam-desktop-llm-v1";
   let preferences;
   try { preferences = JSON.parse(localStorage.getItem(preferencesKey)) || {}; }
@@ -670,6 +672,9 @@ function setupLlm() {
   function loadProvider() {
     const values = preferences.providers?.[provider.value] || {};
     for (const field of fields) document.querySelector(`#llm-${field}`).value = values[field] || "";
+    const timeout = document.querySelector("#llm-timeout");
+    timeout.disabled = provider.value !== "API";
+    if (!timeout.value) timeout.value = "180";
     document.querySelector("#llm-allow-tools").checked = false;
     document.querySelector("#llm-key").value = "";
   }
@@ -714,6 +719,8 @@ function setupLlm() {
   run.addEventListener("click", async () => {
     const text = document.querySelector("#llm-source").value.trim();
     if (!text) { showToast("Добавьте исходный текст перед запуском LLM-обработки."); return; }
+    const timeout = document.querySelector("#llm-timeout");
+    if (provider.value === "API" && !timeout.reportValidity()) return;
     let cliArgs;
     try {
       cliArgs = JSON.parse(document.querySelector("#llm-cli-args").value || "[]");
@@ -735,6 +742,7 @@ function setupLlm() {
         settings: {
           provider: document.querySelector("#llm-provider").value,
           model: document.querySelector("#llm-model").value,
+          timeout: provider.value === "API" ? Number(timeout.value || 180) : 180,
           api_url: document.querySelector("#llm-url").value,
           api_key: document.querySelector("#llm-key").value,
           cli_path: document.querySelector("#llm-cli-path").value,
@@ -809,6 +817,7 @@ reading = setupReading({
   saveSettings,
   onLanguageChange: (nextLanguage) => {
     settings.language = nextLanguage;
+    modelSelectors.localize();
     processingLog.localize();
     libraryLog.localize();
     transcript?.localize?.();

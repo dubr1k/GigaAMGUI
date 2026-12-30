@@ -271,15 +271,24 @@ extension AppController {
         return view
     }
 
-    func asrLanguagePopup() -> NSPopUpButton {
-        let control = popup(SettingsSchema.asrLanguages, key: "settings.asrLanguage")
-        let labels = [L10n.text("Автоматически"), "Русский", "English", L10n.text("Українська")]
-        for (index, item) in control.itemArray.enumerated() {
-            item.representedObject = SettingsSchema.asrLanguages[index]
-            item.title = labels[index]
-        }
+    func asrLanguagePopup() -> NSButton {
+        let key = "settings.asrLanguage"
+        let code = option(key, values: SettingsSchema.asrLanguages)
+        let control = button(TinyLanguagePicker.title(code), action: #selector(chooseTinyLanguage(_:)), height: 30)
+        control.identifier = NSUserInterfaceItemIdentifier(key)
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         control.isEnabled = option("settings.model", values: SettingsSchema.availableModels) == SettingsSchema.tinyASRModel
         return control
+    }
+
+    @MainActor @objc private func chooseTinyLanguage(_ sender: NSButton) {
+        let key = "settings.asrLanguage"
+        let picker = TinyLanguagePicker()
+        guard let code = picker.choose(current: option(key, values: SettingsSchema.asrLanguages)) else { return }
+        defaults.set(code, forKey: key)
+        saveRecognitionChoices([key: code])
+        sender.title = TinyLanguagePicker.title(code)
+        refreshProcessingControls()
     }
 
     func popup(_ values: [String], key: String) -> NSPopUpButton {

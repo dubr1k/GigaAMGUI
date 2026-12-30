@@ -8,7 +8,7 @@ TinyLID libraries are distributed as a combined work under GNU GPL version 3.
 The original copyright and license notices of the individual components
 remain applicable. The GPL text is included in `TinyASR-GPL-3.0.txt`.
 
-- TinyASR by [dkaraush and contributors](https://github.com/dkaraush/tinyasr), GPL-3.0-or-later.
+- TinyASR by [dkaraush and contributors](https://github.com/dkaraush/tinyasr), [Apache-2.0](TinyASR-Apache-2.0.txt).
 - TinyLID by [dkaraush and contributors](https://github.com/dkaraush/tinylid), GPL-3.0.
 - GigaAM model code is provided under its separate MIT notice.
 - Silero VAD is distributed under its original MIT license, included in
@@ -35,10 +35,13 @@ used by the distributed build.
 | Component | Source revision |
 | --- | --- |
 | GigaAM GUI | The Git commit identified by the release tag |
-| TinyASR | [8ca4715e57fce38e7e48a3fc2558776dd29b1d53](https://github.com/dkaraush/tinyasr/tree/8ca4715e57fce38e7e48a3fc2558776dd29b1d53) |
+| TinyASR | [c2e03f26442ab2e4b9e14c3919a85eede2f86d84](https://github.com/dkaraush/tinyasr/tree/c2e03f26442ab2e4b9e14c3919a85eede2f86d84) |
 | TinyLID | [3aa39d3ffd3fd25c15be35de1fbc8c2646fef238](https://github.com/dkaraush/tinylid/tree/3aa39d3ffd3fd25c15be35de1fbc8c2646fef238) |
 
-The model files are fetched from these exact revisions by their SHA-256 hashes
+The unchanged en-ru-uk and Silero files use the existing cache key
+`8ca4715e57fce38e7e48a3fc2558776dd29b1d53`. Android embeds the TinyLID model
+from the TinyASR revision above (see `android/native/build-tinyasr.sh`).
+The desktop model files are checked against SHA-256 hashes
 in `src/utils/tinyasr_assets.py`. The corresponding build scripts are
 `packaging/tinyasr/`, the PyInstaller specs, the Rust Liquid Cargo manifest and
 lockfile, and the CI workflow definitions. Model redistribution follows the
