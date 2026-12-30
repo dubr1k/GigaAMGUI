@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "gigaam-desktop"
-version = "4.0.1"
+version = "4.0.2"
 dependencies = [
  "audioadapter-buffers",
  "base64 0.22.1",

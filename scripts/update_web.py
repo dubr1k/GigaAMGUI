@@ -108,7 +108,7 @@ def idle(status):
         raise UpdateError("Сервер занят или ещё не готов. Установка отложена.")
 
 
-def apply(host: Compose, *, check_only=False):
+def apply(host: Compose, *, check_only=False, scheduled=False):
     status = host.current()
     version = status["version"]
     version_key(version)
@@ -118,6 +118,8 @@ def apply(host: Compose, *, check_only=False):
         return
     if offer.asset.target != SOURCE or version_key(offer.latest) <= version_key(version):
         raise UpdateError("Для этого сервера обновление неприменимо")
+    if scheduled and not status.get("update_guard"):
+        raise UpdateError("Плановое обновление требует защиту от новых запросов (GIGAAM_UPDATE_GUARD=1).")
     idle(status)
     image, target = host.image()
     # Отдельная метка на время сборки не меняет образ работающего сервиса.
@@ -151,14 +153,16 @@ def main():
     from filelock import FileLock, Timeout
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--apply", action="store_true", help="применить доступное обновление")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="применить доступное обновление")
+    mode.add_argument("--scheduled", action="store_true", help="обновиться по расписанию только с защитой запросов")
     args = parser.parse_args()
     key = hashlib.sha256(os.fsencode(ROOT)).hexdigest()[:16]
     lock = Path.home() / ".cache/gigaam" / f"web-{key}.lock"
     try:
         lock.parent.mkdir(parents=True, exist_ok=True)
         with FileLock(str(lock), timeout=0):
-            apply(Compose(ROOT), check_only=not args.apply)
+            apply(Compose(ROOT), check_only=not (args.apply or args.scheduled), scheduled=args.scheduled)
     except Timeout:
         parser.exit(1, "Обновление сервера уже запущено\n")
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, tarfile.TarError, UpdateError) as exc:

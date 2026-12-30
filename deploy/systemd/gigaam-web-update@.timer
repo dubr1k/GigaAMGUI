@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a GigaAM Web update daily for %f
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

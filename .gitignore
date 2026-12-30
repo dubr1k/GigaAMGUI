@@ -93,7 +93,11 @@ cache/
 
 # Project directories (документация, конфигурация развертывания, Postman коллекции)
 postman/
-deploy/
+deploy/*
+!deploy/systemd/
+deploy/systemd/*
+!deploy/systemd/gigaam-web-update@.service
+!deploy/systemd/gigaam-web-update@.timer
 docs/*
 !docs/RELEASE_NOTES_2.6.9.md
 !docs/RELEASE_NOTES_2.7.0.md
@@ -110,6 +114,7 @@ docs/*
 !docs/RELEASE_NOTES_3.3.3.md
 !docs/RELEASE_NOTES_4.0.0.md
 !docs/RELEASE_NOTES_4.0.1.md
+!docs/RELEASE_NOTES_4.0.2.md
 !docs/UPDATES.md
 
 # Rust build artifacts
